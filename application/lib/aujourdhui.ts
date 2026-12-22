@@ -63,7 +63,7 @@ export function sujetDe(a: string | null, b: string | null, famille: Readonly<Re
   return i !== null && Object.hasOwn(SUJETS, i) ? SUJETS[i as keyof typeof SUJETS] : SUJETS.autre_sav;
 }
 
-export interface MessageLu { date: number; adresse: string; texte: string; brouillon: boolean }
+export interface MessageLu { date: number; adresse: string; texte: string; brouillon: boolean; automatique?: boolean }
 
 const EXTRAIT_MAX = 280; // l'écran en montre deux lignes ; le reste est coupé par le style, le texte n'a pas à être plus long
 
@@ -99,8 +99,10 @@ export function extraitDeLaCliente(messages: readonly MessageLu[], boite: string
 export function reponduDansGmail(messages: readonly MessageLu[], boite: string | null, depuis: Date): boolean {
   const b = (boite ?? '').trim();
   if (b === '') return false;
-  const dernier = messages.filter((m) => !m.brouillon).sort((x, y) => x.date - y.date).at(-1);
-  return dernier !== undefined && estAdresseBrowX(dernier.adresse.trim(), b) && dernier.date > depuis.getTime();
+  const deNous = (m: MessageLu): boolean => estAdresseBrowX(m.adresse.trim(), b);
+  // L'accusé automatique de notre boîte n'est pas une réponse (ACCUSE-AUTOMATIQUE-1222) ; un message automatique reçu garde sa place.
+  const dernier = messages.filter((m) => !m.brouillon && !(m.automatique === true && deNous(m))).sort((x, y) => x.date - y.date).at(-1);
+  return dernier !== undefined && deNous(dernier) && dernier.date > depuis.getTime();
 }
 
 // Nom à lire au lecteur d'écran : le vrai nom, sinon null (« cette demande ») ; jamais « Nom indisponible » ni « Cliente sans compte Shopify ».

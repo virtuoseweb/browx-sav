@@ -110,6 +110,12 @@ describe('vous avez répondu dans Gmail', () => {
   it('réponse antérieure à l’exception (réponse du service, puis envoi incertain) : pas « vous avez répondu »', () => {
     assert.equal(reponduDansGmail([m(5, 'c@example.test'), m(8, boite)], boite, depuis), false);
   });
+  it('l’accusé automatique de la boîte n’est pas une réponse ; un message automatique reçu garde sa place', () => {
+    const auto = (date: number, adresse: string) => ({ ...m(date, adresse), automatique: true });
+    assert.equal(reponduDansGmail([m(15, 'c@example.test'), auto(20, boite)], boite, depuis), false);
+    assert.equal(reponduDansGmail([m(15, boite), auto(20, 'c@example.test')], boite, depuis), false);
+    assert.equal(reponduDansGmail([m(15, 'c@example.test'), auto(16, boite), m(20, boite)], boite, depuis), true);
+  });
   it('boîte inconnue ou fil vide : jamais affirmé', () => {
     assert.equal(reponduDansGmail([m(20, boite)], null, depuis), false);
     assert.equal(reponduDansGmail([], boite, depuis), false);

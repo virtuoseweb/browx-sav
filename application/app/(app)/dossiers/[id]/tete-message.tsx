@@ -19,6 +19,8 @@ const ICONES: Record<Qui, ReactNode> = {
   nous: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" {...TRAIT} /></>,
   service: <><path d="M13 2 3 14h9l-1 8 10-12h-9z" {...TRAIT} /></>,
   futurlog: <><path d="M1 7h13v10H1zM14 10h4l3 3v4h-7z" {...TRAIT} /><circle cx="5.5" cy="18.5" r="1.5" {...TRAIT} /><circle cx="17.5" cy="18.5" r="1.5" {...TRAIT} /></>,
+  aFuturlog: <><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" {...TRAIT} /></>,
+  accuse: <><circle cx="12" cy="12" r="9" {...TRAIT} /><path d="M12 7v5l3 2" {...TRAIT} /></>,
   autre: <><rect x="3" y="5" width="18" height="14" rx="2" {...TRAIT} /><path d="m3 7 9 6 9-6" {...TRAIT} /></>,
 };
 

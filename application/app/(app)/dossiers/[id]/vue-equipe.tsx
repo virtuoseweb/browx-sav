@@ -74,7 +74,9 @@ import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
-import { EchangesFuturlog } from './echanges-futurlog.tsx';
+import { EchangesFuturlog, MessageFuturlog, lireEchangesFuturlog } from './echanges-futurlog.tsx';
+import { intercaler, messagesFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
+import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { EnvoisProgrammes } from './envoi-programme.tsx';
 import { NotesDemande } from './notes.tsx';
 import { LiensDirects } from './liens-directs.tsx';
@@ -304,10 +306,23 @@ function MessagesSansCorps({ chronologie, supprimee = false }: { chronologie: El
   );
 }
 
-async function ConversationLue({ demande, lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse }: {
+// Une ligne de la conversation déjà rendue, avec son heure : les messages Futurlog s'y intercalent sans changer son ordre ni ses rangs.
+interface LigneDuFil { le: Date; premier: boolean; rendu: ReactNode }
+function ListeDuFil({ lignes, futurlog, maintenant }: { lignes: LigneDuFil[]; futurlog: MessageFuturlogDuFil[]; maintenant: Date }) {
+  return (
+    <ol className="dm-messages" data-source="gmail">
+      {intercaler(lignes, futurlog).map((e) => (e.de === 'futurlog' ? <MessageFuturlog key={e.x.cle} m={e.x} maintenant={maintenant} /> : e.x.rendu))}
+    </ol>
+  );
+}
+async function FilAvecFuturlog({ lignes, echanges, maintenant }: { lignes: LigneDuFil[]; echanges: Promise<EchangesLus>; maintenant: Date }) {
+  return <ListeDuFil lignes={lignes} futurlog={messagesFuturlogDuFil(await echanges)} maintenant={maintenant} />;
+}
+
+async function ConversationLue({ demande, lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse, echanges }: {
   demande: DonneesDemande;
   lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; boite: string | null; demandeur: string | null; maintenant: Date; dossierId: number;
-  cartesParReponse: ReadonlyMap<string, string>;
+  cartesParReponse: ReadonlyMap<string, string>; echanges: Promise<EchangesLus>;
 }) {
   const l = await lecture;
   // Conversation supprimée dans Gmail (404) : dite comme telle, jamais « réessayez » ; le service ne la redemande plus.
@@ -347,17 +362,19 @@ async function ConversationLue({ demande, lecture, chronologie, boite, demandeur
   // Réunion du 21/12 : Gmail range parfois les formulaires de deux clientes dans la même conversation (même objet, même minute) : on le dit.
   const melangees = clientesDesFormulaires(l.valeur, boite);
   if (messages.length === 0) return <p className="secondaire marge-nulle">{DEMANDE.conversationVide}</p>;
+  const lignes = filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i): LigneDuFil => (x.genre === 'origine'
+    ? { le: x.le, premier: true, rendu: <Origine key={i} e={x} rang={i + 1} /> }
+    : { le: new Date(x.m.message.date), premier: false, rendu: <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
+      traduction={traductionDe(x.m.message.id)}
+      enregistrer={<Suspense fallback={null}><EnregistrerLu x={demande} texte={texteAEnregistrer(x.m.message.texte)} /></Suspense>}
+      carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} /> }));
   return (
     <>
       {melangees.length > 1 && <p className="message-etat etat-attention" role="status" data-clientes-melangees>{DEMANDE.clientesMelangees(derniere?.de ?? null)}</p>}
-      <ol className="dm-messages" data-source="gmail">
-        {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
-          ? <Origine key={i} e={x} rang={i + 1} />
-          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
-            traduction={traductionDe(x.m.message.id)}
-            enregistrer={<Suspense fallback={null}><EnregistrerLu x={demande} texte={texteAEnregistrer(x.m.message.texte)} /></Suspense>}
-            carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} />)}
-      </ol>
+      {/* Les tickets lents ou illisibles ne retiennent jamais la conversation : elle s'affiche d'abord sans eux. */}
+      <Suspense fallback={<ListeDuFil lignes={lignes} futurlog={[]} maintenant={maintenant} />}>
+        <FilAvecFuturlog lignes={lignes} echanges={echanges} maintenant={maintenant} />
+      </Suspense>
       {l.valeur.nonLus > 0 && <p className="caption secondaire marge-nulle">{DEMANDE.conversationsNonLues(l.valeur.nonLus)}</p>}
     </>
   );
@@ -670,6 +687,9 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
   const bref = enBref(sujet);
+  // HISTORIQUE-FUTURLOG-1222 : une seule lecture des tickets, pour la conversation et pour « Échanges avec Futurlog » ; ne rejette jamais.
+  const commandesFuturlog = [...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])];
+  const echanges = lireEchangesFuturlog(d.id, commandesFuturlog);
   const numeros = numerosAffiches([...x.verifiees.numeros, d.commande]);
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
@@ -765,13 +785,13 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             <h2 id="titre-conversation" className="display-sm">{DEMANDE.conversation}</h2>
             {x.lecture === null ? <MessagesSansCorps chronologie={chronologie} /> : (
               <Suspense fallback={<ConversationAttente />}>
-                <ConversationLue demande={x} lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} />
+                <ConversationLue demande={x} lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} echanges={echanges} />
               </Suspense>
             )}
           </section>
           {/* FIL-FUTURLOG-1218 : tickets Futurlog du dossier, leurs messages, et l'écriture à Futurlog. */}
           <Suspense fallback={null}>
-            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])]} recherche={x.recherche} maintenant={maintenant} />
+            <EchangesFuturlog dossierId={d.id} commandes={commandesFuturlog} lus={echanges} recherche={x.recherche} maintenant={maintenant} />
           </Suspense>
           {validation}
           {remboursement}
