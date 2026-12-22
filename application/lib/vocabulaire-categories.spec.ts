@@ -92,7 +92,9 @@ describe('raisonExacte : ce qui manque, langue, état du message', () => {
     const src = readFileSync(new URL('../app/(app)/dossiers/[id]/vue-equipe.tsx', import.meta.url), 'utf8');
     assert.match(src, /const texteParle = groupe === 'aVous' && decision\?\.genre === 'decision' \? texteParleDe\(decision\.motif, \{ a: decision\.intentionA, b: decision\.intentionB \}\) : null;/);
     assert.match(src, /data-raison-laissee>\{raison\}<\/p>\}\s*\{texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>\{texteParle\}<\/p>\}/);
-    assert.match(src, /\(bref !== null \|\| raison !== null \|\| texteParle !== null\)/);
+    // RESUME-ENQUETE-1222 : le bloc paraît dès qu'une ligne existe, raison et « Le texte parle de » comprises (lib/resume-demande.spec.ts).
+    assert.match(src, /resumeDemande\(\{ groupe, sujet, demande: bref, raison, texteParle, enquete: enqueteEnMots, maintenant \}\)/);
+    assert.match(src, /\{!resumeVide\(resume\) && \(/);
   });
 
   it('repli : mêmes sorties que motifEquipe pour tout autre motif (inconnu : null, réservé : « Demande à lire »)', () => {

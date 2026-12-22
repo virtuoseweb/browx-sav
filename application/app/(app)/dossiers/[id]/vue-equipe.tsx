@@ -26,6 +26,8 @@ import { DocumentsCommande } from '../../../../components/documents-commande.tsx
 import { extraireTva } from '../../../../../core/tva.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
+import { resumeDemande, resumeVide } from '../../../../lib/resume-demande.ts';
+import type { EnqueteEquipe } from '../../../../lib/enquete-equipe.ts';
 import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
 import { ReponseSimulee } from '../../../../components/reponse-simulee.tsx';
 import { base } from '../../../../lib/base.ts';
@@ -683,8 +685,9 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 // `validation` : fiche de validation d'une réclamation Futurlog (components/fiche-validation.tsx, construite par la page), sous la conversation.
 // `remboursement` : fiches de feu vert du remboursement de la demande (components/fiche-remboursement.tsx, construites par la page), sous la fiche de validation.
 // `marketing` : marques « réponse à la campagne » du lot M3 (components/marques-marketing.tsx), sous l'en-tête ; null : rien de rendu.
-export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null, marketing = null }: {
-  x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
+// `enqueteEnMots` : la même enquête, pour « En bref » (lib/resume-demande.ts) ; null : la phrase du sujet et la raison seules.
+export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null, marketing = null, enqueteEnMots = null }: {
+  x: DonneesDemande; enqueteEnMots?: EnqueteEquipe | null; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
@@ -700,6 +703,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue, filDejaLu: filDejaLu(decision, chronologie.flatMap((e) => (e.genre === 'decision' ? [e] : []))) }) : null;
   // Pièce jointe non demandée : la pièce n'est jamais lue, le texte l'est ; la ligne dit le sujet quand les deux lectures s'accordent.
   const texteParle = groupe === 'aVous' && decision?.genre === 'decision' ? texteParleDe(decision.motif, { a: decision.intentionA, b: decision.intentionB }) : null;
+  const resume = resumeDemande({ groupe, sujet, demande: bref, raison, texteParle, enquete: enqueteEnMots, maintenant });
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
   const tousHumains = x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
   // Lot E1 : la réponse tapée dans Gmail, datée ; elle remplace la phrase générale ci-dessous (une seule ligne sur le même fait), et la reprend
@@ -772,12 +776,14 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
 
       <div className="dm-colonnes">
         <div className="dm-principal">
-          {(bref !== null || raison !== null || texteParle !== null) && (
+          {!resumeVide(resume) && (
             <section className="dm-bref" aria-labelledby="titre-bref" data-groupe={groupe}>
               <h2 id="titre-bref" className="dm-etiquette">{DEMANDE.enBref}</h2>
               {bref !== null && <p className="marge-nulle">{bref}</p>}
+              {resume.situation !== null && <p className="marge-nulle" data-bref-situation>{resume.situation}</p>}
               {raison !== null && <p className="marge-nulle secondaire" data-raison-laissee>{raison}</p>}
               {texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>{texteParle}</p>}
+              {resume.action !== null && <p className="marge-nulle" data-bref-action>{resume.action}</p>}
               {/* Réunion du 21/12 : de la raison au détail étape par étape (mis en évidence plus bas). */}
               {raison !== null && <a href="#service" className="dm-lien-detail">Voir le détail étape par étape</a>}
             </section>
