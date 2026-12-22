@@ -1306,7 +1306,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // VOIEC-PIECE-LUE (ombre seule : constat demandé, recours posé) : pièce LUE fermée par un veto de contradiction, de type ou de défaut
           // (core/exclusions-dures.ts pieceLueAccusable) : le fil entre aussi dans `classe`, pour que la voie C puisse écrire un accusé ; le routeur
           // y rend la même exception (route du jour inchangée), le recours et la base restent fermés par l'exclusion dure. En réel : rien ne change.
-          const accusable = constatDemande && r.entree.pieces !== undefined && pieceLueAccusable(r.entree, r.sortie) !== null;
+          // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-16 : « même si pièce jointe non demandée cela doit pas bloquer ») : aussi en passage réel quand la rédaction
+          // peut partir seule (redactionEnvoi) : la voie C accuse réception de la pièce lue et répond au texte ; la route du jour reste l'exception.
+          const accusable = (constatDemande || p.redactionEnvoi !== undefined) && r.entree.pieces !== undefined && pieceLueAccusable(r.entree, r.sortie) !== null;
           if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet || accusable)) {
             return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }), ...(commandeSeuleDuClient === undefined ? {} : { seule: commandeSeuleDuClient }) };
           }
