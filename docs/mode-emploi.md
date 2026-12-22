@@ -168,7 +168,10 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
   Une exception depuis le 16 novembre 2026 : une capture jointe à une question de suivi ne bloque plus la réponse type. Quand le texte appelle une réponse type de suivi, de livraison ou de retour, le service regarde aussi la pièce. Une capture d’écran, une facture, la photo du colis ou de l’étiquette, ou la photo d’un produit intact ne changent rien : la demande est traitée comme sans pièce.
   La demande reste à vous si la pièce montre un défaut, si c’est une attestation, une pièce d’identité ou un document illisible, si le service ne sait pas la lire (photo HEIC, document Word, e-mail joint, fichier trop lourd, plus de cinq pièces), ou si la réponse type redemanderait ce qui est joint. Pour une erreur de produit, un produit abîmé ou un message pas clair, la pièce n’est pas regardée : la demande reste à vous.
 - **La conversation** : ses messages et les réponses envoyées, du plus ancien au plus récent.
-  Chaque réponse porte sa mention : « réponse du service », « réponse de l’équipe » ou « écrite dans Gmail ».
+  Chaque message porte une pastille qui dit qui l’a écrit : « Cliente », « Équipe » (depuis l’application), « Équipe, dans Gmail », « Service automatique », ou « Réponse automatique » pour l’accusé de réception que la boîte envoie seule. Cette réponse automatique ne compte pas comme une réponse de votre équipe.
+  Les échanges avec Futurlog y sont aussi, à leur date : « Futurlog » pour ses messages, « Brow.X à Futurlog » pour les vôtres, avec le n° du ticket. La cliente ne les voit pas. Les messages de Futurlog arrivent dans l’application aux tournées du service.
+  Pour répondre à Futurlog, descendez à « Échanges avec Futurlog ». Les messages d’un ticket y sont repliés sous « Voir les … messages du ticket », sauf quand Futurlog attend votre réponse. Un message qui n’est pas encore parti y reste visible, avec « Annuler ».
+  Si Gmail ne répond pas, les messages de Futurlog se lisent seulement là. Si les tickets ne peuvent pas être lus, la conversation avec la cliente s’affiche quand même.
   Une pièce jointe est signalée « Pièce jointe » : ouvrez Gmail pour la voir.
 - **Notes**, dans la colonne de droite : « Ajouter une note » écrit un mot pour vos collègues (1 000 caractères au plus). Il n’est jamais envoyé à la cliente. « Retirer » l’efface.
   La note de la commande dans Shopify s’affiche au même endroit, et « Renvoyée avec la commande … » quand une autre commande de la cliente la cite. Un n° de commande écrit dans une note ouvre la commande.
@@ -315,7 +318,7 @@ Vous pouvez toujours répondre dans Gmail, comme avant.
 L’application le voit en deux temps.
 
 **Tout de suite :**
-- dans « La conversation », votre message porte « écrite dans Gmail » ;
+- dans « La conversation », votre message porte « Équipe, dans Gmail » ;
 - sur Aujourd’hui, la demande reste listée avec « Vous avez répondu dans Gmail ».
   Si une seule décision vous attend, « C’est réglé » est sur la ligne. Sinon, le bouton reste « Lire et répondre ».
 

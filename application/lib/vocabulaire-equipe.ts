@@ -1116,7 +1116,7 @@ export const DEMANDE = {
   texteSupprime: 'Un message de la cliente, supprimé depuis dans Gmail.',
   autreExpediteur: 'Autre expéditeur',
   // Historique (réunion du 17/12) : qui a écrit, d'un coup d'œil ; une pastille de couleur constante par auteur.
-  qui: { cliente: 'Cliente', equipe: 'Équipe', gmail: 'Équipe, dans Gmail', service: 'Service automatique', futurlog: 'Futurlog', nous: 'Brow.X', autre: 'Autre expéditeur' },
+  qui: { cliente: 'Cliente', equipe: 'Équipe', gmail: 'Équipe, dans Gmail', service: 'Service automatique', futurlog: 'Futurlog', aFuturlog: 'Brow.X à Futurlog', accuse: 'Réponse automatique', nous: 'Brow.X', autre: 'Autre expéditeur' },
   conversationVide: 'Aucun message pour l’instant.',
   clientesMelangees: (nom: string | null) => `Gmail a rangé ici les messages de deux clientes différentes. « Envoyer » répond à ${nom ?? 'la dernière'}. Répondez à l’autre depuis Gmail.`,
   conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,

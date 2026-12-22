@@ -152,7 +152,12 @@ export const deNotreCoteBrut = (m: MessageGmail, boite: string): boolean => estA
 // donc qu'un filet (accusé sans en-tête) : texte exact de l'accusé, et TOUTES doivent être présentes.
 export const ACCUSES_PAR_DEFAUT: readonly string[] = ['Nous avons bien reçu votre message et notre équipe vous répondra dans les meilleurs délais', 'Nous nous efforçons de répondre à toutes les demandes sous 2 jours ouvrés'];
 export function estAccuseAutomatique(m: MessageGmail, boite: string, phrases: readonly string[] = ACCUSES_PAR_DEFAUT): boolean {
-  if (!deNotreCoteBrut(m, boite) || m.labelIds.includes('DRAFT')) return false;
+  return deNotreCoteBrut(m, boite) && porteAccuse(m, phrases);
+}
+// Le contenu seul (en-tête automatique, ou texte exact de l'accusé), sans dire de quel côté il vient (ACCUSE-AUTOMATIQUE-1222 : l'application, qui
+// connaît l'auteur, l'affiche « Réponse automatique » au lieu de « Équipe, dans Gmail »).
+export function porteAccuse(m: MessageGmail, phrases: readonly string[] = ACCUSES_PAR_DEFAUT): boolean {
+  if (m.labelIds.includes('DRAFT')) return false;
   if (estReponseAutomatique(m)) return true;
   if (phrases.length === 0) return false;
   const t = plierAccuse(stripQuoted(normaliserEspaces(m.texte)));

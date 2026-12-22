@@ -48,6 +48,9 @@ describe('bouton « Enregistrer comme réponse type » sur un message de la conv
   });
   it('absent sur une réponse automatique du service, sur un message de la cliente et sur celui d\'un tiers', () => {
     assert.doesNotMatch(rendreMessage({ de: 'nous', par: 'service' }), /data-enregistrer/);
+    const accuse = rendreMessage({ de: 'nous', par: 'accuse' });
+    assert.doesNotMatch(accuse, /data-enregistrer/);
+    assert.match(accuse, /Réponse automatique/);
     assert.doesNotMatch(rendreMessage({ de: 'cliente' }), /data-enregistrer/);
     // Un tiers (transporteur, copie) est, pour la conversation, un auteur « cliente » (lib/conversation.ts) : seule l'équipe porte le bouton.
     const tiers = renderToStaticMarkup(createElement(Message, {
