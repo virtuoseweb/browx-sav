@@ -77,6 +77,9 @@
 .dm-choix { flex: 1 1 240px; min-width: 0; }
 .dm-statut { display: grid; gap: var(--e-2); }
 .dm-statut:empty { display: none; }
+.dm-retouches { display: grid; gap: var(--e-2); }
+.dm-retouches [data-retouche-issue='repos'] { display: none; }
+.dm-consigne { min-height: 0; height: auto; resize: vertical; }
 .dm-badge { display: inline-block; padding: 0 var(--e-2); border-radius: var(--r-sm); background: var(--link-soft); color: var(--link-deep); font-size: 12px; line-height: 20px; }
 .dm-enregistrer, .dm-apercu { display: grid; gap: var(--e-2); }
 .dm-message-geste { display: grid; gap: var(--e-2); justify-items: start; margin-top: var(--e-2); }
@@ -89,7 +92,7 @@
 @media (max-width: 600px) {
   .dm-outils { padding: var(--e-3); }
   .dm-apercu .bouton { justify-self: stretch; }
-  /* Lot UI 11 : au téléphone, « Dites-lui… » prend toute la ligne (l'exemple était coupé), « Réécrire » passe dessous. */
+  /* Lot UI 11 : au téléphone, la consigne prend toute la ligne (l'exemple était coupé), « Réécrire » passe dessous. */
   .dm-retouches .dm-choix { flex-basis: 100%; }
 }
 
@@ -413,13 +416,14 @@
   .dm-liste-outils .dm-compte { margin-left: 0; }
 }
 /* Historique lisible (réunion du 17/12, « à l'œil, c'est pas assez lisible ») : une couleur par auteur, la même partout (conversation, Futurlog) :
-   la cliente en bleu, l'équipe en vert, le service automatique en violet, Futurlog en orange, une autre adresse en gris. Pastille en tête du
+   la cliente en bleu, l'équipe en vert, le service automatique en violet, Futurlog (et ce que nous lui écrivons, en retrait) en orange,
+   l'accusé automatique et une autre adresse en gris. Pastille en tête du
    message (tete-message.tsx) et filet à gauche de la carte ; nos messages restent en retrait, à droite, sur fond doux. Jetons seulement. */
 .dm-message { --qui: var(--hairline-strong); --qui-fond: var(--canvas-soft-2); --qui-texte: var(--body); box-shadow: var(--o-1), inset 3px 0 0 var(--qui); }
 .dm-message[data-qui='cliente'] { --qui: var(--link); --qui-fond: var(--link-soft); --qui-texte: var(--link-deep); }
 .dm-message[data-qui='equipe'], .dm-message[data-qui='gmail'], .dm-message[data-qui='nous'] { --qui: var(--success); --qui-fond: var(--success-soft); --qui-texte: var(--success-deep); }
 .dm-message[data-qui='service'] { --qui: var(--beta-deep); --qui-fond: var(--beta-soft); --qui-texte: var(--beta-deep); }
-.dm-message[data-qui='futurlog'] { --qui: var(--warning); --qui-fond: var(--warning-soft); --qui-texte: var(--warning-deep); }
+.dm-message[data-qui='futurlog'], .dm-message[data-qui='aFuturlog'] { --qui: var(--warning); --qui-fond: var(--warning-soft); --qui-texte: var(--warning-deep); }
 .dm-message[data-auteur='nous'] { box-shadow: inset 3px 0 0 var(--qui); }
 .dm-message[data-auteur='futurlog'] { background: var(--canvas); }
 .dm-origine { box-shadow: var(--o-1), inset 3px 0 0 var(--hairline-strong); }

@@ -17,7 +17,7 @@ import type { ModePassage, StatutEnvoi, StatutPassage } from '../../store/schema
 import type { LigneFile } from '../../store/tableau.ts';
 import type { Indisponible } from './lecture-directe.ts';
 import { MarqueurCategorie, MentionClient } from './categorie.tsx';
-import { MODE_PASSAGE, STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale } from './libelles.ts';
+import { STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale, modeDuPassage } from './libelles.ts';
 import type { Famille, Statut } from './libelles.ts';
 import type { Role } from '../../store/reglages.ts';
 import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE } from './vocabulaire-equipe.ts';
@@ -62,7 +62,7 @@ export const familleMode = (mode: string | null | undefined): Famille =>
   mode === null || mode === undefined ? 'etat-echec' : Object.hasOwn(FAMILLE_MODE, mode) ? FAMILLE_MODE[mode as ModePassage] : 'etat-ombre';
 
 export const StatutPassageMarqueur = ({ statut }: { statut: StatutPassage }) => <StatutMarqueur s={STATUT_PASSAGE[statut]} />;
-export const ModeMarqueur = ({ mode }: { mode: ModePassage }) => <StatutMarqueur s={MODE_PASSAGE[mode]} />;
+export const ModeMarqueur = ({ mode, comptes }: { mode: ModePassage; comptes?: Record<string, unknown> | null }) => <StatutMarqueur s={modeDuPassage(mode, comptes)} />;
 
 // Valeur absente : écrite moins fort que les valeurs (caption, couleur body), jamais laissée vide.
 export const Vide = ({ children = 'aucun' }: { children?: ReactNode }) => <span className="vide">{children}</span>;

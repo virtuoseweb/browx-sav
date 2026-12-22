@@ -109,6 +109,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   la voie C répond à chaque question d'un message, une demande d'argent nommée sans être tranchée (`DEMANDES-MULTIPLES-1221`) ; les fiches « À vérifier » écrites par une personne, celles écrites dans le dépôt (`core/connaissance-generales.ts`, sept de plus le 2026-12-21 : `REPONSES-MANQUANTES-1221`) et celles de la boutique
   sont lues (jamais une recherche web ni une fiche tirée seule par le service, tant qu'elles ne sont pas vérifiées, pour un envoi seul), le brouillon relu et la réécriture lisent aussi les fiches « équipe » (`BASE-NON-VALIDEE-1221`, remplace « vérifiées seules » du 2026-12-15) ;
   une relance de la cliente sans les pièces demandées reçoit T24 une fois (`RELANCE-PIECES-REPONSE-1221`) ; une citation en écriture non latine ne ferme plus un e-mail (`NON-LATINE-CITATION-1221`).
+  Amendé le 2026-12-22 (Brow.X : « la réécriture doit bien modifier même le message préparé et ne pas se bloquer », `REECRITURE-SANS-BLOCAGE-1222` ; « Prévenir sans bloquer », `BROUILLON-PREVENIR-1222`) :
+  « Dites à l'IA quoi répondre » rend toujours un texte (chiffre sans source nommé « À vérifier », lien sans source retiré), jamais envoyé sans clic ; un brouillon Gmail de l'équipe avertit sans bloquer un envoi fait par une
+  personne, il retient toujours un envoi automatique ou une campagne.
   Positions du lancement (Brow.X, 2026-12-20) : `moteur_envoi = envoi` ; 13 sujets en envoi ; remboursement, annulation et partenariat à l'équipe.
   Amendé le 2026-12-22 (Brow.X : « un écran pour pouvoir définir les emails automatique qu'on veut selon les évènements possible de shopify », `EMAILS-AUTO-1222`, reprend `FACTURE-AUTO-1221`) :
   des e-mails écrits par l'équipe partent seuls à une étape de commande (`core/emails-auto.ts`, `jobs/emails-auto.ts`), un par e-mail, commande et remboursement, coupés par défaut, activés par l'administration ;

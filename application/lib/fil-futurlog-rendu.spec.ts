@@ -1,0 +1,56 @@
+// Message Futurlog dans la conversation (HISTORIQUE-FUTURLOG-1222), rendu par react-dom/server : qui parle, à quel ticket, en texte seul ; et la lecture
+// partagée des tickets ne rejette jamais (base injoignable : la conversation de la cliente s'affiche quand même).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+import { createElement } from 'react';
+import type { ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+
+registerHooks({
+  resolve: (s, c, n) => (s === 'server-only' ? { url: 'data:text/javascript,export {}', shortCircuit: true } : n(/^next\/[a-z-]+$/.test(s) ? `${s}.js` : s, c)),
+  load: (url, context, nextLoad) => {
+    if (url.startsWith('file:') && url.endsWith('.css')) return { format: 'module', source: 'export default {};', shortCircuit: true };
+    if (!url.startsWith('file:') || !url.endsWith('.tsx')) return nextLoad(url, context);
+    const { outputText } = ts.transpileModule(readFileSync(fileURLToPath(url), 'utf8'), {
+      fileName: fileURLToPath(url), compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  },
+});
+
+const charger = (chemin: string) => import(new URL(chemin, import.meta.url).href);
+const { MessageFuturlog, lireEchangesFuturlog } = await charger('../app/(app)/dossiers/[id]/echanges-futurlog.tsx') as {
+  MessageFuturlog: ComponentType<Record<string, unknown>>; lireEchangesFuturlog: (id: number, commandes: string[]) => Promise<{ tickets: unknown; manuels: unknown[] }>;
+};
+const rendre = (p: Record<string, unknown>): string => renderToStaticMarkup(createElement(MessageFuturlog, {
+  maintenant: new Date('2026-12-02T10:00:00Z'),
+  m: { cle: 'p1', le: new Date('2026-12-01T10:00:00Z'), sens: 'futurlog', ticket: '900', commande: '#15400', sujet: null, texte: 'Enquête ouverte.', pieces: 0, statut: null, ...p },
+}));
+
+describe('MessageFuturlog', () => {
+  it('Futurlog et nous se distinguent ; ticket et commande dits', () => {
+    const f = rendre({});
+    assert.match(f, /data-qui="futurlog"/);
+    assert.match(f, /ticket n°\u00a0900 · commande #15400/);
+    const n = rendre({ sens: 'aFuturlog', statut: 'planifie' });
+    assert.match(n, /Brow\.X à Futurlog/);
+    assert.match(n, /data-auteur="nous"/);
+    assert.match(n, /part au prochain passage/);
+  });
+  it('texte de Futurlog jamais interprété, aucun geste dans la conversation', () => {
+    const f = rendre({ texte: '<img src=x onerror=alert(1)>' });
+    assert.doesNotMatch(f, /<img|<form/);
+    assert.match(f, /&lt;img/);
+  });
+});
+
+describe('lireEchangesFuturlog', () => {
+  it('base non configurée ou injoignable : tickets null, aucune erreur', async () => {
+    for (const k of Object.keys(process.env)) if (/DATABASE_URL/.test(k)) delete process.env[k];
+    assert.deepEqual(await lireEchangesFuturlog(7, ['#15400']), { tickets: null, manuels: [] });
+  });
+});

@@ -7,6 +7,10 @@ import type { Base } from './db.ts';
 import * as s from './schema.ts';
 import { ecarterNotification, notificationsDejaEcartees, reglerDemandes, rouvrirDemande } from './regler-demandes.ts';
 import { notificationsEquipe, notificationsTechniques } from '../application/lib/notifications.ts';
+import { compterAVousDeRepondre, compterDemandes } from '../application/lib/demandes-base.ts';
+import { demandesARemettreEnAttente } from '../application/lib/rouvrir-en-attente.ts';
+import { remiseEnAttenteDuPassage } from '../jobs/passage.ts';
+import { ticketsManuels } from './schema-fils.ts';
 import { cloreAnciennes } from '../application/lib/clore-anciennes.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -95,5 +99,112 @@ describe('régler des demandes, notifications : sur Postgres', { skip: URL_BASE 
     assert.deepEqual(await notificationsEquipe(base.db, maintenant), [], 'plus rien du passé');
     const encore = await cloreAnciennes(base.db, { avant: maintenant, appliquer: true, auteur: EQUIPE }, maintenant);
     assert.equal(encore.a_clore + encore.closes, 0, 'idempotent');
+  });
+
+  // Brow.X, 2026-12-22 : « assure toi que les changements d'état fonctionnent pour les demandes et que tout est bien comptabilisé ». Une demande suivie de bout en
+  // bout ; après chaque geste, la catégorie et TOUS les compteurs (onglets, pastille « À traiter ») sont relus.
+  it('REGLEES-JUSTES-1222 : chaque geste change la catégorie et les compteurs, une demande n\'est jamais comptée deux fois', async () => {
+    await base.sql`truncate fils, decisions, dossiers, dossiers_fils, envois, envois_manuels, tickets_manuels, tickets_portail, exceptions_traitees, journal_reglages, notifications_ecartees, alertes restart identity cascade`;
+    const t0 = Date.now();
+    const temoin = await demande({ joursDepuis: 2, auteur: 'cliente' });
+    const d = await demande({ joursDepuis: 1, auteur: 'cliente' });
+    const [lien] = await base.db.select().from(s.dossiersFils).where(eq(s.dossiersFils.dossierId, d.dossier));
+    const filId = lien!.filId;
+    let pas = 0;
+    // Un instant après tous les précédents (les gestes utilisent l'horloge de la base, now()).
+    const apres = async () => { await new Promise((r) => setTimeout(r, 15)); pas += 1; return new Date(); };
+    const compter = async (attendu: string, quoi: string) => {
+      const c = await compterDemandes(base.db, null, new Date());
+      const plein = Object.fromEntries(Object.entries(c).filter(([, n]) => n > 0));
+      assert.deepEqual(plein, attendu === 'aVous' ? { aVous: 2 } : { aVous: 1, [attendu]: 1 }, `${quoi} (${pas})`);
+      assert.equal(await compterAVousDeRepondre(base.db, new Date()), c.aVous, `pastille : ${quoi}`);
+    };
+    const ecrit = async (auteur: 'cliente' | 'equipe') => {
+      const le = await apres();
+      await base.db.update(s.fils).set({ dernierAuteur: auteur, dernierMessageLe: le, dernierAuteurReleveLe: new Date(le.getTime() + 1) } as never).where(eq(s.fils.id, filId));
+    };
+    const lue = async () => {
+      const le = await apres();
+      await base.db.insert(s.decisions).values({
+        passageId, filId, messageGmail: `m-suite-${pas}`, versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: [],
+        motif: 'formulaire_non_conforme', regle: '§4', urgente: false, dossierId: d.dossier, decideLe: le,
+      });
+    };
+    const envoyer = async (statut: 'planifie' | 'envoye') => {
+      const le = await apres();
+      const [e] = await base.db.insert(s.envoisManuels).values({
+        filId, dossierId: d.dossier, auteur: EQUIPE, messageGmail: `m-${pas}`, demandeurHache: 'h', empreinte: `e${pas}`, messageId: `<e-${pas}@example.test>`, statut, creeLe: le, envoyeLe: statut === 'envoye' ? le : null,
+      } as never).returning();
+      return e!.id;
+    };
+    const regler = async () => { await apres(); assert.equal(await reglerDemandes(base.db, { auteur: EQUIPE, dossierIds: [d.dossier] }), 1); };
+
+    await compter('aVous', 'message reçu');
+    const e1 = await envoyer('planifie');
+    await compter('attente', 'réponse programmée');
+    await base.db.update(s.envoisManuels).set({ statut: 'annule' }).where(eq(s.envoisManuels.id, e1));
+    await compter('aVous', 'envoi annulé');
+    await envoyer('envoye');
+    await ecrit('equipe');
+    await compter('attente', 'réponse partie');
+    await ecrit('cliente'); await lue();
+    await compter('aVous', 'la cliente a répondu');
+    const le = await apres();
+    await base.db.insert(ticketsManuels).values({ dossierId: d.dossier, commande: '#10001', sujet: 'Colis', texte: 'Où est le colis ?', auteur: EQUIPE, statut: 'envoye', creeLe: le, envoyeLe: le });
+    await compter('futurlog', 'message à Futurlog');
+    await regler();
+    await compter('reglees', '« C\'est réglé »');
+    await ecrit('cliente');
+    await compter('aVous', 'la cliente réécrit après la clôture');
+    await regler();
+    await compter('reglees', '« C\'est réglé » de nouveau');
+    await envoyer('envoye');
+    await compter('attente', 'nous réécrivons après la clôture');
+    await regler();
+    await compter('reglees', 'réglée une troisième fois');
+    const le2 = await apres();
+    await base.db.insert(ticketsManuels).values({ dossierId: d.dossier, commande: '#10001', sujet: 'Colis', texte: 'Du nouveau ?', auteur: EQUIPE, statut: 'planifie', creeLe: le2 });
+    await compter('futurlog', 'message à Futurlog après la clôture');
+    // Réponse programmée, puis « C'est réglé » avant qu'elle parte : son départ ne rouvre rien.
+    const e2 = await envoyer('planifie');
+    await regler();
+    const parti = await apres();
+    await base.db.update(s.envoisManuels).set({ statut: 'envoye', envoyeLe: parti }).where(eq(s.envoisManuels.id, e2));
+    await ecrit('equipe');
+    await compter('reglees', 'réponse demandée avant la clôture, partie après');
+    assert.equal(await reglerDemandes(base.db, { auteur: EQUIPE, dossierIds: [temoin.dossier] }), 1);
+    const fin = await compterDemandes(base.db, null, new Date());
+    assert.deepEqual([fin.aVous, fin.reglees], [0, 2]);
+    assert.ok(Date.now() - t0 < 60_000);
+  });
+
+  it('REGLEES-JUSTES-1222 : la clôture en bloc garde celles qui attendent la cliente ; celles closes à tort se remettent en attente, les autres non', async () => {
+    await base.sql`truncate fils, decisions, dossiers, dossiers_fils, envois, envois_manuels, tickets_manuels, exceptions_traitees, journal_reglages, notifications_ecartees restart identity cascade`;
+    const enAttente = [];
+    for (let i = 0; i < 3; i += 1) {
+      const d = await demande({ joursDepuis: 5, auteur: 'equipe' });
+      // La lecture date de la veille de notre réponse, comme en vrai.
+      await base.db.update(s.decisions).set({ decideLe: new Date(maintenant.getTime() - 6 * JOUR) }).where(eq(s.decisions.id, d.decision));
+      enAttente.push(d.dossier);
+    }
+    const aNous = [];
+    for (let i = 0; i < 20; i += 1) aNous.push((await demande({ joursDepuis: 5, auteur: 'cliente' })).dossier);
+    assert.equal((await compterDemandes(base.db, null, maintenant)).attente, 3);
+    const essai = await cloreAnciennes(base.db, { avant: maintenant, appliquer: false }, maintenant);
+    assert.deepEqual([...essai.ids].sort((a, b) => a - b), aNous, 'celles qui attendent la cliente restent ouvertes');
+
+    // La clôture du 20 décembre, sans cette garde : tout est clos d'un coup.
+    assert.equal(await reglerDemandes(base.db, { auteur: EQUIPE, dossierIds: [...enAttente, ...aNous] }), 23);
+    assert.equal((await compterDemandes(base.db, null, new Date())).reglees, 23);
+    assert.deepEqual(await demandesARemettreEnAttente(base.db, new Date()), [], 'un geste donné depuis la correction n\'est jamais défait');
+    const bientot = new Date(Date.now() + JOUR);
+    assert.deepEqual(await demandesARemettreEnAttente(base.db, new Date(), bientot), enAttente);
+    const partout = { rejeu: null, fil: null, campagne: null };
+    for (const p of [{ ...partout, rejeu: 7 }, { ...partout, fil: 'f' }, { ...partout, campagne: 1 }]) assert.deepEqual(await remiseEnAttenteDuPassage(base.db, p, new Date(), bientot), {});
+    assert.deepEqual(await remiseEnAttenteDuPassage(base.db, partout, new Date(), bientot), { demandes_remises_en_attente: 3 });
+    assert.equal((await base.db.select().from(s.journalReglages)).filter((j) => j.auteur === 'service' && j.cle === 'demande_rouverte').length, 3);
+    const c = await compterDemandes(base.db, null, new Date());
+    assert.deepEqual([c.attente, c.reglees, c.aVous], [3, 20, 0]);
+    assert.deepEqual(await remiseEnAttenteDuPassage(base.db, partout, new Date(), bientot), {}, 'une seule fois');
   });
 });

@@ -65,7 +65,7 @@ async function Synthese() {
           ? (
             <span className="rangee" data-mesure="dernier-passage">
               <Link href={`/passages/${dernier.id}`}>Dernier : {dateParis(dernier.debut)}</Link>
-              <StatutPassageMarqueur statut={dernier.statut} /><ModeMarqueur mode={dernier.mode} />
+              <StatutPassageMarqueur statut={dernier.statut} /><ModeMarqueur mode={dernier.mode} comptes={dernier.comptes} />
             </span>
           )
           : <Vide>aucun passage</Vide>}
@@ -128,7 +128,7 @@ async function DerniersPassages() {
               <td data-libelle="N°" className="tp-num"><Link href={`/passages/${p.id}`} className="code">n°&nbsp;{p.id}</Link></td>
               <td data-libelle="Début" className="code tp-debut">{dateParis(p.debut)}</td>
               <td data-libelle="Statut" className="tp-etat"><StatutPassageMarqueur statut={p.statut} /></td>
-              <td data-libelle="Mode" className="tp-etat"><ModeMarqueur mode={p.mode} /></td>
+              <td data-libelle="Mode" className="tp-etat"><ModeMarqueur mode={p.mode} comptes={p.comptes} /></td>
               <td data-libelle="Origine" className="secondaire tp-origine">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement || p.comptes?.campagne_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
               <td data-libelle="Fils listés" className="nombre tp-compte">{compte(p.comptes, 'fils_listes')}</td>
               <td data-libelle="Décisions" className="nombre tp-compte">{compte(p.comptes, 'decisions')}</td>

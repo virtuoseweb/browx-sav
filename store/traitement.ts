@@ -120,7 +120,8 @@ export async function marqueDeLaDecision(db: Pick<Db, 'select'>, decisionId: num
 
 // « C'est réglé » sur une ou plusieurs demandes (NOTIFICATIONS-1215, Simon, 2026-12-15 : « l'utilisateur puisse indiquer quand il est clôturé ») :
 // dans une transaction par demande, chaque exception encore à traiter est marquée traitée (même marque et même journal que marquerTraitee) et la
-// demande est close (`clos_le`), journalisée `demande_reglee`. Une demande déjà close sans exception ouverte ne bouge pas. Rouvrir retire `clos_le`.
+// demande est close (`clos_le`), journalisée `demande_reglee`. Une demande déjà close sans exception ouverte ne bouge pas, sauf si un message est
+// parti ou arrivé depuis (REGLEES-JUSTES-1222 : elle est ressortie de « Réglées », le geste l'y remet). Rouvrir retire `clos_le`.
 export const CLE_DEMANDE_REGLEE = 'demande_reglee';
 export const CLE_DEMANDE_ROUVERTE = 'demande_rouverte';
 export const REGLER_MAX = 100;
@@ -139,7 +140,11 @@ export async function reglerDemandes(db: Db, d: { auteur: string; dossierIds: nu
           .onConflictDoUpdate({ target: exceptionsTraitees.decisionId, set: { traiteeLe: sql`now()`, traiteePar: auteur } });
         await tx.insert(journalReglages).values({ auteur, cle: CLE_EXCEPTION_TRAITEE, avant: 'a_traiter', apres: 'traitee', motif: `decision ${o.id}` });
       }
-      const [close] = await tx.update(dossiers).set({ closLe: sql`now()` }).where(and(eq(dossiers.id, id), isNull(dossiers.closLe))).returning({ id: dossiers.id });
+      const [close] = await tx.update(dossiers).set({ closLe: sql`now()` }).where(and(eq(dossiers.id, id), sql`(${dossiers.closLe} is null
+        or exists (select 1 from "dossiers_fils" "df" join "fils" "f" on "f"."id" = "df"."fil_id" where "df"."dossier_id" = ${id} and "f"."dernier_message_le" > ${dossiers.closLe})
+        or exists (select 1 from "envois" "e" where "e"."dossier_id" = ${id} and "e"."cree_le" > ${dossiers.closLe})
+        or exists (select 1 from "envois_manuels" "em" where "em"."dossier_id" = ${id} and "em"."cree_le" > ${dossiers.closLe})
+        or exists (select 1 from "tickets_manuels" "tm" where "tm"."dossier_id" = ${id} and "tm"."cree_le" > ${dossiers.closLe}))`)).returning({ id: dossiers.id });
       if (close === undefined && ouvertes.length === 0) return 0;
       await tx.insert(journalReglages).values({ auteur, cle: CLE_DEMANDE_REGLEE, avant: 'ouverte', apres: 'reglee', motif: `dossier ${id}` });
       return 1;
@@ -158,3 +163,17 @@ export async function rouvrirDemande(db: Db, d: { auteur: string; dossierId: num
   });
 }
 
+// REGLEES-JUSTES-1222 : défait une clôture en bloc. `clos_le` retiré, et seulement les marques posées par la même transaction de clôture (reglerDemandes : même now()).
+// `service` : le passage le fait seul (Brow.X, 2026-12-22 : « je veux que ça soit automatique »).
+export async function rouvrirDemandesCloses(db: Db, d: { auteur: string; dossierIds: readonly number[] }): Promise<number> {
+  const auteur = d.auteur === 'service' ? 'service' : exigerMembre(d.auteur);
+  if (d.dossierIds.length === 0) return 0;
+  return db.transaction(async (tx) => {
+    const cibles = [...new Set(d.dossierIds)];
+    await tx.delete(exceptionsTraitees).where(sql`exists (select 1 from "decisions" "dx" join "dossiers" "do" on "do"."id" = "dx"."dossier_id"
+      where "dx"."id" = ${exceptionsTraitees.decisionId} and "do"."clos_le" = ${exceptionsTraitees.traiteeLe} and ${inArray(sql`"do"."id"`, cibles)})`);
+    const l = await tx.update(dossiers).set({ closLe: null }).where(and(inArray(dossiers.id, cibles), isNotNull(dossiers.closLe))).returning({ id: dossiers.id });
+    if (l.length > 0) await tx.insert(journalReglages).values(l.map((x) => ({ auteur, cle: CLE_DEMANDE_ROUVERTE, avant: 'reglee', apres: 'ouverte', motif: `dossier ${x.id}` })));
+    return l.length;
+  });
+}

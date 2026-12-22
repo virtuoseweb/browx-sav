@@ -69,7 +69,7 @@ async function CloreAvant({ jour }: { jour: string | null }) {
         <>
           <p>{aClore.length === 0 ? 'Aucune demande à clore.' : `${aClore.length} ${aClore.length === 1 ? 'demande passera' : 'demandes passeront'} en Réglées.`}</p>
           {parGroupe.size > 0 && <ul className="secondaire">{[...parGroupe].map(([g, n]) => <li key={g}>{GROUPES_DEMANDES[g]} : {n}</li>)}</ul>}
-          {gardees > 0 && <p className="secondaire">{gardees} {gardees === 1 ? 'reste ouverte' : 'restent ouvertes'} : suivi Futurlog ou envoi en cours.</p>}
+          {gardees > 0 && <p className="secondaire">{gardees} {gardees === 1 ? 'reste ouverte' : 'restent ouvertes'} : en attente de la cliente, suivi Futurlog ou envoi en cours.</p>}
           {aClore.length > 0 && (
             <form action={cloreAvant} className="form-ligne">
               <input type="hidden" name="avant" value={choisi} />

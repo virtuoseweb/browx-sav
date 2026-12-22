@@ -350,7 +350,13 @@ describe('liste blanche des écritures Gmail (lot L6)', () => {
         && /fetch\(\s*'\/api\/agent'\s*,\s*\{[^}]*method:\s*'POST'/.test(c)
         && (c.match(/method:/g) ?? []).length === 1
         && !/XMLHttpRequest|sendBeacon|new\s+Request\b|globalThis\s*\[/.test(c);
-      if (f !== 'application/lib/declencheur.ts' && !versLAgentSeulement && /method:\s*['"](?:POST|DELETE|PUT|PATCH)/i.test(c)) fautes.push(`${f} écrit par fetch`);
+      // REECRITURE-SANS-BLOCAGE-1222 : la réécriture du champ Répondre poste à sa propre route, qui rend un texte et n'envoie rien ; mêmes bornes que l'agent.
+      const versLaRetoucheSeulement = f === 'application/components/reponses-types.tsx'
+        && (c.match(/\bfetch\b/g) ?? []).length === 1
+        && /fetch\(\s*'\/api\/retouche'\s*,\s*\{[^}]*method:\s*'POST'/.test(c)
+        && (c.match(/method:/g) ?? []).length === 1
+        && !/XMLHttpRequest|sendBeacon|new\s+Request\b|globalThis\s*\[/.test(c);
+      if (f !== 'application/lib/declencheur.ts' && !versLAgentSeulement && !versLaRetoucheSeulement && /method:\s*['"](?:POST|DELETE|PUT|PATCH)/i.test(c)) fautes.push(`${f} écrit par fetch`);
     }
     assert.deepEqual(fautes, []);
   });

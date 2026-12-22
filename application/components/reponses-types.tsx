@@ -15,8 +15,6 @@ import { ChampsDynamiques } from './champs-dynamiques.tsx';
 import { traduireReponse } from '../app/(app)/dossiers/[id]/commandes-traduction.ts';
 import type { EtatTraduction } from '../app/(app)/dossiers/[id]/commandes-traduction.ts';
 import { TRADUCTION } from '../lib/vocabulaire-traduction.ts';
-import { retoucherReponse } from '../app/(app)/dossiers/[id]/commandes-retouche.ts';
-import type { EtatRetouche } from '../app/(app)/dossiers/[id]/commandes-retouche.ts';
 import { RETOUCHE } from '../lib/vocabulaire-retouche.ts';
 
 // Champs posés par leur valeur dans la réponse à cette cliente (jamais e-mail, téléphone ni adresse : rien à recopier dans un message).
@@ -32,7 +30,6 @@ export type EtatPropositionClient = 'ouverte' | 'coupee' | 'plafond';
 
 const PROPOSER_VIDE: EtatProposer = { statut: 'repos', texte: '', message: '', restantes: [], version: 0 };
 const TRADUIRE_VIDE: EtatTraduction = { statut: 'repos', texte: '', message: '', version: 0 };
-const RETOUCHE_VIDE: EtatRetouche = { statut: 'repos', texte: '', message: '', version: 0 };
 
 const zone = (): HTMLTextAreaElement | null => document.getElementById('reponse-texte') as HTMLTextAreaElement | null;
 const filCourant = (): string => (document.querySelector('form[data-envoi-manuel] [name="fil"]') as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
@@ -194,55 +191,68 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
         {restantes.length > 0 && <p className="dm-raison marge-nulle" data-variables-restantes>{REPONDRE.restantes(restantes)}</p>}
         {enregistree !== null && <p className="marge-nulle" data-enregistree>{enregistree}</p>}
       </div>
-      <Retouches />
+      <Retouches dossierId={dossierId} />
       {ouvert && <PanneauEnregistrement valeurs={valeurs} onAnnuler={() => setOuvert(false)} onEnregistree={(m) => { setOuvert(false); setEnregistree(m); }} />}
     </div>
   );
 }
 
-// COPILOTE-1218 (idée 3 de l'audit IA) : « Plus court », « Plus chaleureux » et « Dites-lui… » réécrivent le texte du champ (réponse prête, réponse
-// type ou texte de l'équipe). Le résultat revient dans le champ, modifiable ; « Revenir au texte d'avant » repose l'ancien. Rien n'est envoyé d'ici.
-function Retouches() {
+// COPILOTE-1218 (idée 3 de l'audit IA) : « Plus court », « Plus chaleureux » et « Dites à l'IA quoi répondre » réécrivent le texte du champ (réponse
+// préparée, réponse type ou texte de l'équipe). Le résultat revient dans le champ, modifiable ; « Revenir au texte d'avant » repose l'ancien. Rien n'est
+// envoyé d'ici. REECRITURE-SANS-BLOCAGE-1222 : route /api/retouche (jamais derrière une autre action de la page), consigne gardée tant que le texte
+// n'est pas réécrit et reprise d'un clic, texte modifié pendant l'appel gardé dans « Revenir au texte d'avant ».
+type GenreRetouche = 'court' | 'chaleureux' | 'consigne';
+async function reecrire(corps: { genre: GenreRetouche; texte: string; consigne: string; dossierId: number; fil: string }): Promise<{ ok: boolean; texte: string; message: string }> {
+  try {
+    const r = await fetch('/api/retouche', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corps), cache: 'no-store' });
+    const v = await r.json() as { statut?: unknown; texte?: unknown; message?: unknown };
+    return { ok: v.statut === 'ok' && typeof v.texte === 'string', texte: typeof v.texte === 'string' ? v.texte : '', message: typeof v.message === 'string' ? v.message : RETOUCHE.indisponible };
+  } catch {
+    return { ok: false, texte: '', message: RETOUCHE.indisponible };
+  }
+}
+
+function Retouches({ dossierId }: { dossierId: number }) {
   const id = useId();
-  const [etat, lancer, enCours] = useActionState(retoucherReponse, RETOUCHE_VIDE);
+  const [enCours, setEnCours] = useState<GenreRetouche | null>(null);
+  const [issue, setIssue] = useState<{ ok: boolean; message: string } | null>(null);
   const [consigne, setConsigne] = useState('');
   const [avant, setAvant] = useState<string | null>(null);
-  const demander = (genre: 'court' | 'chaleureux' | 'consigne') => {
+  const demander = async (genre: GenreRetouche) => {
     const z = zone();
-    if (z === null) return;
-    const f = new FormData();
-    f.set('genre', genre);
-    f.set('texte', z.value);
-    f.set('consigne', genre === 'consigne' ? consigne : '');
-    setAvant(z.value);
-    startTransition(() => lancer(f));
+    if (z === null || enCours !== null || (genre === 'consigne' && consigne.trim() === '')) return;
+    setEnCours(genre);
+    setIssue(null);
+    const r = await reecrire({ genre, texte: z.value, consigne: genre === 'consigne' ? consigne : '', dossierId, fil: filCourant() });
+    if (r.ok) {
+      setAvant(zone()?.value ?? z.value);
+      poser(r.texte);
+      // Les passages « À vérifier » de la réponse préparée ne décrivent plus ce texte.
+      const perimes = document.querySelector<HTMLElement>('[data-reponse-prete] [data-a-verifier]');
+      if (perimes !== null) perimes.hidden = true;
+    }
+    setIssue(r);
+    setEnCours(null);
   };
-  const derniere = useRef(0);
-  useEffect(() => {
-    if (etat.version === derniere.current) return;
-    derniere.current = etat.version;
-    if (etat.statut === 'ok') { poser(etat.texte); setConsigne(''); } else setAvant(null);
-  }, [etat]);
   return (
-    <div className="dm-retouches" data-retouches>
+    <div className="dm-retouches" data-retouches aria-busy={enCours !== null}>
+      <label className="dm-etiquette" htmlFor={`${id}-consigne`}>{RETOUCHE.consigneTitre}</label>
       <div className="form-ligne dm-outils-ligne">
-        <button type="button" className="bouton bouton-secondaire" onClick={() => demander('court')} disabled={enCours} data-retouche="court">{RETOUCHE.plusCourt}</button>
-        <button type="button" className="bouton bouton-secondaire" onClick={() => demander('chaleureux')} disabled={enCours} data-retouche="chaleureux">{RETOUCHE.plusChaleureux}</button>
-        <label className="champ-etiquete dm-choix" htmlFor={`${id}-consigne`}>
-          <span className="masque">{RETOUCHE.consigne}</span>
-          <input id={`${id}-consigne`} className="champ" value={consigne} maxLength={1500} placeholder={RETOUCHE.consigneExemple}
-            onChange={(e) => setConsigne(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (consigne.trim() !== '') demander('consigne'); } }} data-consigne />
-        </label>
-        <button type="button" className="bouton bouton-secondaire" onClick={() => demander('consigne')} disabled={enCours || consigne.trim() === ''} data-retouche="consigne">
-          {enCours ? RETOUCHE.enCours : RETOUCHE.reecrire}
+        <textarea id={`${id}-consigne`} className="champ dm-choix dm-consigne" rows={2} value={consigne} maxLength={1500} placeholder={RETOUCHE.consigneExemple}
+          onChange={(e) => setConsigne(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void demander('consigne'); } }} data-consigne />
+        <button type="button" className="bouton bouton-secondaire" onClick={() => void demander('consigne')} disabled={enCours !== null || consigne.trim() === ''} data-retouche="consigne">
+          {enCours === 'consigne' ? RETOUCHE.enCours : RETOUCHE.reecrire}
         </button>
-        {avant !== null && etat.statut === 'ok' && !enCours && (
-          <button type="button" className="bouton bouton-secondaire" onClick={() => { poser(avant); setAvant(null); }} data-retouche-annuler>{RETOUCHE.annuler}</button>
+      </div>
+      <div className="form-ligne dm-outils-ligne">
+        <button type="button" className="bouton bouton-secondaire" onClick={() => void demander('court')} disabled={enCours !== null} data-retouche="court">{enCours === 'court' ? RETOUCHE.enCours : RETOUCHE.plusCourt}</button>
+        <button type="button" className="bouton bouton-secondaire" onClick={() => void demander('chaleureux')} disabled={enCours !== null} data-retouche="chaleureux">{enCours === 'chaleureux' ? RETOUCHE.enCours : RETOUCHE.plusChaleureux}</button>
+        {avant !== null && enCours === null && (
+          <button type="button" className="bouton bouton-secondaire" onClick={() => { poser(avant); setAvant(null); setIssue(null); }} data-retouche-annuler>{RETOUCHE.annuler}</button>
         )}
       </div>
-      {etat.statut !== 'repos' && !enCours && (
-        <p className={`marge-nulle${etat.statut === 'refus' ? ' dm-raison' : ''}`} role="status" data-retouche-issue={etat.statut}>{etat.message}</p>
-      )}
+      <p className={`marge-nulle${issue !== null && !issue.ok ? ' dm-raison' : ''}`} role="status" data-retouche-issue={issue === null ? 'repos' : issue.ok ? 'ok' : 'refus'}>{issue?.message ?? ''}</p>
     </div>
   );
 }
