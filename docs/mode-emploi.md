@@ -161,9 +161,11 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 
 ### Ce qu’on lit sur la page
 
-- **En bref** : une phrase sur le sujet, sur fond rose quand c’est à vous de répondre, vert quand la demande est traitée ou réglée. Exemple : « Elle demande où est son colis. »
+- **En bref** : trois lignes au plus, sur fond rose quand c’est à vous de répondre, vert quand la demande est traitée ou réglée. Ce qu’elle demande (« Elle demande où est son colis. »),
+  où ça en est (« Colis en chemin »), puis ce qui reste à faire (« À faire : répondre à la cliente. »). Les deux dernières lignes viennent du dernier passage : si la vérification date d’un autre jour, sa date suit.
+  Quand le service n’est pas sûr de l’état, il écrit « à confirmer ». S’il n’a rien vérifié, ou si la demande est traitée ou réglée, ces deux lignes manquent.
   Pour « Autre » et « Question à la cliente », il n’y a pas de phrase : rien n’est deviné.
-  Quand le service vous laisse la demande pour une raison précise, une seconde ligne la dit : « Je vous la laisse : photos à regarder. »
+  Quand le service vous laisse la demande pour une raison précise, une ligne la dit à la place de « À faire » : « Je vous la laisse : photos à regarder. »
   Quand la cliente a joint une pièce que nous n’avions pas demandée, la raison dit « pièce jointe non demandée ». Le service lit le texte du message ; si ses deux lectures s’accordent sur un sujet, une ligne de plus le dit : « Le texte parle de : erreur de produit. » Rien n’est répondu, la demande reste à vous.
   Une exception depuis le 16 novembre 2026 : une capture jointe à une question de suivi ne bloque plus la réponse type. Quand le texte appelle une réponse type de suivi, de livraison ou de retour, le service regarde aussi la pièce. Une capture d’écran, une facture, la photo du colis ou de l’étiquette, ou la photo d’un produit intact ne changent rien : la demande est traitée comme sans pièce.
   La demande reste à vous si la pièce montre un défaut, si c’est une attestation, une pièce d’identité ou un document illisible, si le service ne sait pas la lire (photo HEIC, document Word, e-mail joint, fichier trop lourd, plus de cinq pièces), ou si la réponse type redemanderait ce qui est joint. Pour une erreur de produit, un produit abîmé ou un message pas clair, la pièce n’est pas regardée : la demande reste à vous.
