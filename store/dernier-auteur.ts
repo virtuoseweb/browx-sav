@@ -67,3 +67,24 @@ export async function filsARelire(db: Pick<Db, 'selectDistinct'>, candidats: rea
     .sort((a, b) => (a.releveLe?.getTime() ?? -Infinity) - (b.releveLe?.getTime() ?? -Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, limite).map((l) => l.id);
 }
+
+// ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « on relit les anciens contenus, on vérifie ceux qui ont eu une intervention humaine […] si on n'a pas
+// répondu à un client […] on traite auto la suite ») : fils repris par l'équipe (HUMAIN) dont la cliente a écrit en dernier (auteur relevé `cliente`)
+// depuis au plus REPRISE_JOURS jours, rattachés à une demande ouverte, et que la reprise n'a pas encore vus sur ce dernier message (aucune décision de
+// version `…+reprise` sur lui). Les plus récents d'abord, au plus `limite`. Lecture seule.
+export const REPRISE_JOURS = 14;
+export const REPRISE_MAX = 10;
+export const SUFFIXE_REPRISE = '+reprise';
+export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite: number, maintenant: Date): Promise<string[]> {
+  if (limite <= 0) return [];
+  const depuis = new Date(maintenant.getTime() - REPRISE_JOURS * 24 * 3600 * 1000);
+  const lignes = await db.selectDistinct({ id: fils.id, le: fils.dernierMessageLe }).from(fils)
+    .innerJoin(dossiersFils, eq(dossiersFils.filId, fils.id))
+    .innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId))
+    .where(and(
+      eq(fils.etat, 'HUMAIN'), eq(fils.dernierAuteur, 'cliente'), isNotNull(fils.dernierMessage), sql`${fils.dernierMessageLe} >= ${depuis.toISOString()}::timestamptz`,
+      sql`not ${closEnSql(maintenant)}`,
+      sql`not exists (select 1 from "decisions" "xp" where "xp"."message_gmail" = ${fils.dernierMessage} and "xp"."version_routeur" like ${`%${SUFFIXE_REPRISE}`})`,
+    ));
+  return lignes.sort((a, b) => (b.le?.getTime() ?? 0) - (a.le?.getTime() ?? 0) || (a.id < b.id ? -1 : 1)).slice(0, limite).map((l) => l.id);
+}

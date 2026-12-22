@@ -626,3 +626,33 @@ describe('VOIEC-SECONDE-1124 : remise du recours à l\'équipe, raisons qui lais
     for (const r of ['reclamation']) assert.deepEqual(preparerRedaction(sortie, apres(r), entree), { nonTentee: `recours_equipe_${r}` });
   });
 });
+
+// ESCALIER-REDACTION-1222 : les quatre textes acceptés par le juge et bloqués par leur dernière phrase à marqueur (lecture prod du 22/12, anonymisés).
+describe('retirerMarqueurs (envoi seul)', () => {
+  it('retire la phrase à marqueur et garde le reste ; « … : [marqueur]. » garde son début', async () => {
+    const { retirerMarqueurs } = await import('./redaction.ts');
+    assert.equal(retirerMarqueurs('Merci pour votre message. L\'équipe vérifie vos envois et votre proposition. Pour une demande de partenariat, merci de vous adresser à [à personnaliser : service ou contact partenariats].'),
+      'Merci pour votre message. L\'équipe vérifie vos envois et votre proposition.');
+    assert.equal(retirerMarqueurs('Nous avons bien reçu votre demande. L\'équipe vérifie si ce changement est possible pour votre commande : [à personnaliser : règle de modification du point relais].'),
+      'Nous avons bien reçu votre demande. L\'équipe vérifie si ce changement est possible pour votre commande.');
+    assert.equal(retirerMarqueurs('Nous avons bien reçu votre message. L\'équipe vérifie l\'envoi de votre facture. [à personnaliser : où et comment la cliente peut retrouver ou recevoir sa]'),
+      'Nous avons bien reçu votre message. L\'équipe vérifie l\'envoi de votre facture.');
+    assert.equal(retirerMarqueurs('Nous avons bien reçu votre demande de modification d\'adresse. L\'équipe vérifie le montant facturé : [à personnaliser : règle des frais d\'envoi].'),
+      'Nous avons bien reçu votre demande de modification d\'adresse. L\'équipe vérifie le montant facturé.');
+  });
+  it('rien de lisible ne reste : null (le texte reste refusé, l\'équipe reprend)', async () => {
+    const { retirerMarqueurs } = await import('./redaction.ts');
+    assert.equal(retirerMarqueurs('La formation dure [à personnaliser : durée].'), null);
+  });
+});
+
+describe('preparerReprise (fil repris par l\'équipe)', () => {
+  it('hors fil_humain ou dossier validé par l\'équipe : non tentée', async () => {
+    const { preparerReprise } = await import('./redaction.ts');
+    const sortie = { route: 'exception', motif: 'autre', diagnostic: { etape: 'etat_fil' } } as never;
+    assert.deepEqual(preparerReprise(sortie, {} as never), { nonTentee: 'reprise_motif' });
+    const humain = { route: 'exception', motif: 'fil_humain', diagnostic: { etape: 'etat_fil' } } as never;
+    assert.deepEqual(preparerReprise(humain, { fil: { validationHumaine: true } } as never), { nonTentee: 'reprise_validation' });
+    assert.deepEqual(preparerReprise(humain, { fil: { validationHumaine: false }, A: null, B: null } as never), { nonTentee: 'reprise_classifieur' });
+  });
+});

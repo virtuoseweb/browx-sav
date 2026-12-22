@@ -112,7 +112,12 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Positions du lancement (Brow.X, 2026-12-20) : `moteur_envoi = envoi` ; 13 sujets en envoi ; remboursement, annulation et partenariat à l'équipe.
   Amendé le 2026-12-22 (Brow.X : « un écran pour pouvoir définir les emails automatique qu'on veut selon les évènements possible de shopify », `EMAILS-AUTO-1222`, reprend `FACTURE-AUTO-1221`) :
   des e-mails écrits par l'équipe partent seuls à une étape de commande (`core/emails-auto.ts`, `jobs/emails-auto.ts`), un par e-mail, commande et remboursement, coupés par défaut, activés par l'administration ;
-  l'IA peut proposer leur texte, jamais l'envoyer. Point d'envoi unique `expedierAuto` (Gmail aujourd'hui, un fournisseur d'e-mails plus tard); notes internes `NOTES-EQUIPE-1221` jamais lues par le service ni par l'IA (`docs/decisions-delegation.md`).
+  l'IA peut proposer leur texte, jamais l'envoyer. Point d'envoi unique `expedierAuto` (Gmail aujourd'hui, un fournisseur d'e-mails plus tard) ; notes internes `NOTES-EQUIPE-1221` jamais lues par le service ni par l'IA (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-22 (Brow.X, `ESCALIER-REDACTION-1222` : « plutôt que de repasser à l'équipe l'agent IA devrait créer lui-même la réponse », « même si avant pendant le dossier
+  un agent humain c'est occupé d'une partie du cas on traite auto la suite » ; remplace en réel, pour la voie C seule, « gel dès qu'une personne écrit ») : à chaque passage réel sous
+  `redaction_envoi = envoi`, un fil repris par l'équipe où la cliente a écrit en dernier (sans réponse depuis) est relu et la voie C y répond avec les échanges d'avant (équipe comprise),
+  jamais appris comme modèle ; Gmail relu avant l'envoi annule si l'équipe a écrit depuis ; dossier validé par l'équipe ou réclamation Futurlog ouverte restent à l'équipe.
+  Un texte qui part seul n'a ni marqueur ni date : la phrase à marqueur est retirée avant le juge (`core/redaction.ts retirerMarqueurs`).
 
 ## Secrets
 
