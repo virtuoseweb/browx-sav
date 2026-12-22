@@ -2,7 +2,7 @@
 // (transitions fermées, garde sur l'état que la personne a vu à l'écran), corriger montant et ticket, lister. Chaque écriture a sa ligne de
 // journal_reglages dans la même transaction (motif `litige <id>` : ni n° de commande, ni montant). Les candidats sont une LECTURE seule.
 // La table peut manquer (déploiement avant migration) : tableLitigesPresente, lue par l'écran, la page d'une demande et les actions.
-import { and, asc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { deriverPropositions, ETATS_CLOS, FORMAT_TICKET_LITIGE, MONTANT_LITIGE_MAX, transitionPermise } from '../core/litiges.ts';
 import type { CauseLitige, EtatLitige, Proposition } from '../core/litiges.ts';
 import type { Db } from './db.ts';
@@ -10,8 +10,7 @@ import { journalReglages, tickets, ticketsPortail } from './schema.ts';
 import { gestes } from './schema-gestes.ts';
 import { litigesFuturlog } from './schema-litiges.ts';
 import { fichesRemboursement } from './schema-remboursements.ts';
-import { ventesCommandes } from './schema-ventes.ts';
-import { normaliserNumeroCommande } from './ventes-calcul.ts';
+import { lireRembourseDesCommandes } from './ventes.ts';
 
 export const CLE_LITIGE = 'litige_futurlog';
 
@@ -125,18 +124,14 @@ export async function propositionsLitiges(db: Pick<Db, 'select'>, cle: (numero: 
   ]);
   const commandes = [...new Set([...duService, ...duPortail].map((c) => c.commande!))];
   if (commandes.length === 0) return [];
-  const parCle = new Map<string, string>();
-  for (const c of commandes) if (normaliserNumeroCommande(c) !== null) parCle.set(cle(c), c);
-  const v = ventesCommandes;
-  const [fiches, renvois, litigees, ventes] = await Promise.all([
+  const [fiches, renvois, litigees, shopify] = await Promise.all([
     db.select({ commande: f.commande, relue: f.differenceRelueCentimes, propose: f.montantProposeCentimes, dossierId: f.dossierId }).from(f)
       .where(and(eq(f.etat, 'faite'), eq(f.simulee, false), inArray(f.commande, commandes))),
     db.select({ commande: gestes.commande, dossierId: gestes.dossierId }).from(gestes)
       .where(and(eq(gestes.type, 'renvoi'), eq(gestes.etat, 'fait'), eq(gestes.simule, false), inArray(gestes.commande, commandes))),
     db.select({ commande: litigesFuturlog.commande }).from(litigesFuturlog).where(inArray(litigesFuturlog.commande, commandes)),
-    parCle.size === 0 ? [] : db.select({ cle: v.cleCommande, centimes: v.rembourseCentimes }).from(v).where(and(inArray(v.cleCommande, [...parCle.keys()]), gt(v.rembourseCentimes, 0))),
+    lireRembourseDesCommandes(db, commandes, cle),
   ]);
-  const shopify = new Map(ventes.map((x) => [parCle.get(x.cle!)!, x.centimes!]));
   // Ticket du portail rattaché à un ticket du service (par son id ou son n°) : il porte le code du service, pour écarter annulation, adresse et retour.
   const ids = duPortail.flatMap((x) => (x.ticketId === null ? [] : [x.ticketId]));
   const numeros = duPortail.map((x) => x.numero);
