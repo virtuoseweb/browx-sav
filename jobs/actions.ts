@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -209,6 +209,7 @@ export interface LigneAReconcilier {
   messageId: string;
   actions: CodeAction[];
   codeMessage: string; // réponse d'attente retrouvée envoyée : son exception (exceptionAttente)
+  redactionId?: number | null; // ATTENTE-IA-1222 : réponse de l'IA, son texte dit si elle fait attendre
   demandeurHache: string | null;
 }
 
@@ -818,7 +819,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // L'exception s'écrit dans la MÊME transaction que l'issue `envoye` : sinon le dossier sortirait de la file alors que personne n'a répondu. Clé
   // `attente:<Message-ID>` (store/tableau.ts, PREFIXES_EXECUTEUR), une par envoi ; jamais urgente. L'équipe répond depuis l'application
   // (jobs/envoi-manuel.ts, controlerFilManuel : cet envoi ne refuse pas sa réponse).
-  const estAttente = (code: string): boolean => (MESSAGES_ATTENTE as readonly string[]).includes(code);
+  // ATTENTE-IA-1222 : de même pour une réponse de l'IA qui annonce une vérification ou un geste (core/redaction.ts annonceUneSuite, texte relu par son id) ;
+  // illisible : tenue pour une attente (la demande reste visible, jamais une promesse sans personne).
+  const estAttente = async (l: { codeMessage: string; redactionId?: number | null }): Promise<boolean> => {
+    if ((MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage)) return true;
+    if (!estCodeRedaction(l.codeMessage)) return false;
+    const r = l.redactionId == null || o.redaction === undefined ? null : await o.redaction.relire(l.redactionId).catch(() => null);
+    return r === null || annonceUneSuite(r);
+  };
   const exceptionAttente = (l: { messageId: string; filId: string; demandeurHache: string | null }): ExceptionEnvoi => ({
     cle: `attente:${l.messageId}`, filId: l.filId, motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente (2026-11-16)', urgente: false,
     demandeurHache: l.demandeurHache,
@@ -1749,7 +1757,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (sur && arretGmail(e)) throw e;
       return;
     }
-    if (estAttente(code)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
+    if (await estAttente(l)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
     else await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
     reels++;
     compter('envoi_envoye');
@@ -3013,7 +3021,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
         const issue: IssueEnvoi = { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) };
-        if (estAttente(l.codeMessage)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
+        if (await estAttente(l)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
         else await o.depot.issue(l.id, issue, ['prevu', 'ambigu']);
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {

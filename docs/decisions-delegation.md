@@ -1575,6 +1575,9 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   au remboursement de votre commande »). Sans cette annonce, un remboursement reste « nous étudions votre demande ». Jamais « déjà fait », ni montant, ni date.
 - `VOIX-SAV-1222` : la consigne demande « nous » et interdit « l'équipe vérifie », « notre équipe » et « je transmets » (consigne seulement, le code ne les refuse pas). Cinq modèles déjà appris
   gardent l'ancienne tournure : à relire par l'équipe dans « Réponses types », section « Appris par le service ».
+- `ATTENTE-IA-1222` (relecture des dossiers 746, 765 et 826) : après un « nous vérifions » ou un « nous étudions votre demande » de l'IA, la demande passait en « Traitée par le service » et personne
+  ne faisait la vérification. Un texte qui annonce une vérification ou un geste (`core/redaction.ts annonceUneSuite`) est une réponse d'attente, comme une T15 : l'exécuteur écrit avec l'envoi
+  l'exception `reponse_attente_suite_equipe`, la demande revient dans « À vous de répondre », et l'équipe peut répondre derrière. Les réponses parties avant la mise en production ne sont pas reprises.
 - `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
   partie ou prévue, et ne dit plus « la demande vous attend ».
 - Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».

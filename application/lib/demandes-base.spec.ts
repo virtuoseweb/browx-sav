@@ -498,6 +498,31 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     });
     assert.equal((await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${o!.id}`))[0]!.g, 'aVous');
   });
+  it('ATTENTE-IA-1222 : réponse de l\'IA qui fait attendre (exception `attente:` écrite avec elle) : « À vous de répondre », puis « En attente » après la réponse de l\'équipe ; sans cette marque : « Traitée »', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(4), fin: h(4), comptes: {} }).returning();
+    const demande = async (cle: string, attente: boolean) => {
+      await db.insert(s.fils).values({ id: `fil-${cle}`, etat: 'AUTO', dernierAuteur: 'service', dernierMessageLe: h(2.5), dernierAuteurReleveLe: MAINTENANT });
+      const [d] = await db.insert(s.dossiers).values({ etat: 'AUTO', flux: null, ouvertLe: h(3), majLe: h(2.5) }).returning();
+      await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: `fil-${cle}` });
+      const exception = { passageId: p!.id, filId: `fil-${cle}`, versionRouteur: 'v-test', route: 'exception' as const, routeAujourdhui: 'exception' as const, codeMessage: null, actions: [], regle: '§test', urgente: false, dossierId: d!.id };
+      const [x] = await db.insert(s.decisions).values({ ...exception, messageGmail: `m-${cle}`, motif: 'mixed', decideLe: h(3) }).returning();
+      await db.insert(s.envois).values({
+        passageId: p!.id, decisionId: x!.id, filId: `fil-${cle}`, messageGmail: `m-${cle}`, codeMessage: 'REDACTION' as never, modele: 'redaction', messageId: `<${cle}@example.test>`,
+        statut: 'envoye', demandeurHache: 'h', dossierId: d!.id, redactionId: 990_000 + d!.id, creeLe: h(2.9), envoyeLe: h(2.5),
+      });
+      if (attente) await db.insert(s.decisions).values({ ...exception, messageGmail: `attente:<${cle}@example.test>`, motif: 'reponse_attente_suite_equipe', decideLe: h(2.5) });
+      return d!.id;
+    };
+    const groupe = async (id: number) => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!.g;
+    const avec = await demande('ia-attente', true);
+    assert.equal(await groupe(await demande('ia-reponse', false)), 'traitees', 'témoin : une vraie réponse sort de la liste');
+    assert.equal(await groupe(avec), 'aVous');
+    await db.insert(s.envoisManuels).values({
+      filId: 'fil-ia-attente', dossierId: avec, auteur: 'equipe@example.test', messageGmail: 'm-ia-attente', demandeurHache: 'h', empreinte: 'e', messageId: '<ia-attente-eq@example.test>', statut: 'envoye', creeLe: h(1), envoyeLe: h(1),
+    });
+    assert.equal(await groupe(avec), 'attente');
+  });
   it('revue adverse du lot 3 : une demande sans activité depuis 45 jours dont la réclamation Futurlog attend encore sa réponse n\'est jamais « Réglée » (G13 dans la liste) ; sans ticket : réglée', async () => {
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(1200), fin: h(1200), comptes: {} }).returning();

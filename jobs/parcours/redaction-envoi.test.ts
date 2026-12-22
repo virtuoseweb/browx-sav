@@ -11,6 +11,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
+import { envoisDuFil } from '../../store/db.ts';
 import { BOITE, baseDuHarnais, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
@@ -110,6 +111,18 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.comptes.envoi_planifie_redaction, 1);
     assert.deepEqual([i.exceptions, i.aTraiter], [1, 0], 'décision gardée en exception, sortie de « à traiter » par l\'envoi');
     assert.equal((await h.sql`select count(*)::int as n from appels_ia where usage in ('redaction', 'juge_redaction')`)[0]!.n, 2, 'coûts écrits');
+  });
+
+  // ATTENTE-IA-1222 (dossiers 746, 765, 826) : la réponse dit « nous vérifions », la demande sortait de la liste de l'équipe et personne ne vérifiait.
+  it('2 bis. réponse de l\'IA qui annonce une vérification : envoyée, et la demande revient à l\'équipe, qui peut répondre derrière', async () => {
+    const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, redaction: redige('Merci pour votre message. Nous vérifions les prochaines dates de nos formations au rehaussement de cils.') });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    const [e] = await h.sql`select message_id, fil_id from envois`;
+    const x = await h.sql`select motif, message_gmail, dossier_id is not null as range from decisions where route_aujourdhui = 'exception' order by id`;
+    assert.deepEqual([x.length, x[1]?.motif, x[1]?.message_gmail, x[1]?.range], [2, 'reponse_attente_suite_equipe', `attente:${e!.message_id}`, true]);
+    assert.equal(i.aTraiter, 1, 'l\'exception de l\'attente reste à traiter');
+    const { nos } = await envoisDuFil(h.db, e!.fil_id as string);
+    assert.ok(nos.attente.includes(e!.message_id as string), 'notre attente ne ferme pas la réponse de l\'équipe (« jamais deux réponses »)');
   });
 
   it('3. juge qui refuse : aucune ligne, rien d\'envoyé, l\'exception reste à traiter', async () => {
@@ -282,7 +295,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
 
   it('16. dossier 746, colis en route : l\'état et le lien de suivi sont ajoutés par le code, une seule fois', async () => {
     const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60) });
-    assert.deepEqual([...await h.sql`select motif from decisions`].map((x) => x.motif), ['veto_livreNonRecu'], JSON.stringify(i.comptes));
+    assert.deepEqual([...await h.sql`select motif from decisions order by id`].map((x) => x.motif), ['veto_livreNonRecu', 'reponse_attente_suite_equipe'], JSON.stringify(i.comptes));
     assert.match(faitsDonnes(i), /nous ajoutons nous-mêmes l'état du colis/);
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes[0]!.texte, `Bonjour,\n\nNous comprenons votre inquiétude pour votre commande #28746.\n\nVotre colis est en cours d’acheminement. Vous pouvez suivre son évolution ici : ${LIEN}\n\n${SIGNATURE_CODE}`);

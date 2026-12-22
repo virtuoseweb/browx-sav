@@ -309,7 +309,10 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
     const t15 = resumerEnvoisDuFil([{ ...l('envoye', '<q@x>', 'g9'), codeMessage: 'T15' }, l('envoye', '<a@x>', 'g1')]);
     assert.deepEqual(t15.nos.attente, ['<q@x>', 'g9']);
     // La requête lit les deux identifiants (sans eux, rien ne reconnaîtrait nos envois dans le fil).
-    assert.match(requeteEnvoisDuFil(db, 'f').toSQL().sql, /^select "code_message", "statut", coalesce\("envoye_le", "cree_le"\), "message_id", "gmail_message_id" from "envois"/);
+    assert.match(requeteEnvoisDuFil(db, 'f').toSQL().sql, /^select "code_message", "statut", coalesce\("envoye_le", "cree_le"\), "message_id", "gmail_message_id", exists \(select 1 from "decisions" "dat" where "dat"."message_gmail" = 'attente:' \|\| "envois"."message_id"\) from "envois"/);
+    // ATTENTE-IA-1222 : réponse de l'IA marquée attente par l'exécuteur, rangée comme une T15 ; sans la marque, une réponse.
+    const ia = resumerEnvoisDuFil([{ ...l('envoye', '<i@x>', 'g7'), codeMessage: 'REDACTION', attente: true }, { ...l('envoye', '<j@x>', 'g8'), codeMessage: 'REDACTION', attente: false }]);
+    assert.deepEqual(ia.nos.attente, ['<i@x>', 'g7']);
   });
 
   it('REPRISE-APRES-DEMANDE-1203 : dernière T9 envoyée du fil, jointe à sa décision (variante et message d origine), codes et identifiants seuls', () => {

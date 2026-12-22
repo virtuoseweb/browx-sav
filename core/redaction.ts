@@ -1318,6 +1318,11 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
 export const CODE_REDACTION = 'REDACTION';
 export const FICHIER_REDACTION = 'redaction'; // nom du modèle sur la ligne `envois`
 export interface LigneRedactionLue { id: number; filId: string; issue: string; juge: string | null; jugeCodes: readonly string[]; gabarit: string | null; versionOmbre?: string; faitsCites?: readonly string[] }
+// ATTENTE-IA-1222 (dossiers 746, 765, 826) : un texte qui annonce une vérification ou un geste (« nous vérifions… », « nous étudions votre demande », « l'équipe
+// vérifie ») n'est pas une réponse, c'est une attente : quelqu'un doit faire ce qui est promis. La demande revient à l'équipe à l'envoi (jobs/actions.ts,
+// exceptionAttente), comme après une T15. Large exprès : au pire, une demande déjà répondue reste dans la liste de l'équipe, jamais une promesse sans personne.
+const PROMESSE_DE_SUITE = /(?<!\p{L})(?:nous|on|[ée]quipe)\s+(?:[^.!?]{0,40}?\s)?(?:v[ée]rifi|[ée]tudi|examin|regard|recherch|contr[ôo]l|prenons|proc[ée]d|reviendr|revenons|occup|transmet|envo[iy]|relan[cç]|traitons|traite(?!\p{L})|not(?:é|ons)(?!\p{L}))/iu;
+export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit'>): boolean => l.gabarit !== null && PROMESSE_DE_SUITE.test(l.gabarit.normalize('NFC'));
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
 // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « même si avant pendant le dossier un agent humain c'est occupé d'une partie du cas on traite auto la
 // suite ») : rédaction d'une conversation reprise par l'équipe où la cliente attend une réponse, clé de simulation `reprise-passage-<id>`. Seule une telle

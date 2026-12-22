@@ -130,7 +130,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-12-22 (Brow.X : « cela doit être lui l'équipe », « il se sert pas des informations qu'il obtient lors de ses passages », `VOIX-SAV-1222`, `NUMERO-CONNU-1222`,
   `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`) : la voie C écrit « nous », jamais « l'équipe vérifie » ; elle ne redemande jamais un n° de commande connu ; si la cliente demande où
   est son colis, le CODE ajoute sous le texte l'état lu chez Futurlog et le lien de suivi conforme, relus à l'envoi (jamais écrits par l'IA, un état changé annule l'envoi) ; un remboursement
-  déjà annoncé par l'équipe peut être rappelé, sans montant ni date (`docs/decisions-delegation.md`).
+  déjà annoncé par l'équipe peut être rappelé, sans montant ni date (`docs/decisions-delegation.md`). `ATTENTE-IA-1222` : une réponse de l'IA qui annonce une vérification ou un geste est une
+  réponse d'attente, la demande revient à l'équipe avec l'envoi (`core/redaction.ts annonceUneSuite`, `jobs/actions.ts estAttente`).
 
 ## Secrets
 

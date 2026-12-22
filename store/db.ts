@@ -600,11 +600,13 @@ export interface EnvoiLu {
   intention?: string | null; // intention A de la décision de l'envoi (R4, doublon avant envoi) ; un nombre de codes, jamais un texte
   messageId?: string; // Message-ID choisi par nous (lu pour reconnaître nos envois dans le fil)
   gmailMessageId?: string | null; // id Gmail rendu à l'envoi (Gmail peut ne pas garder notre Message-ID, routage §10 question 16)
+  attente?: boolean; // ATTENTE-IA-1222 : l'exécuteur a écrit l'exception `attente:<Message-ID>` avec cet envoi (T15, ou réponse de l'IA qui fait attendre)
 }
 
 export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
   return db.select({
     codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, messageId: envois.messageId, gmailMessageId: envois.gmailMessageId,
+    attente: sqlBrut<boolean>`exists (select 1 from "decisions" "dat" where "dat"."message_gmail" = 'attente:' || "envois"."message_id")`,
   }).from(envois)
     .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_LUS])))
     .orderBy(desc(instantEnvoi));
@@ -642,7 +644,7 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
     nos: {
       messageIds: lignes.flatMap((l) => (l.messageId ? [l.messageId] : [])),
       gmailIds: lignes.flatMap((l) => (l.gmailMessageId ? [l.gmailMessageId] : [])),
-      attente: lignes.filter((l) => (MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage))
+      attente: lignes.filter((l) => l.attente === true || (MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage))
         .flatMap((l) => [...(l.messageId ? [l.messageId] : []), ...(l.gmailMessageId ? [l.gmailMessageId] : [])]),
     },
   };
@@ -884,7 +886,7 @@ export function requeteEnvoisAReconcilier(db: Pick<Db, 'select'>, depuis: Date) 
   // codeMessage et demandeurHache (lot 5, 2026-11-16) : une réponse d'attente retrouvée envoyée écrit son exception (jobs/actions.ts, reconcilier).
   return db.select({
     id: envois.id, filId: envois.filId, statut: envois.statut, messageId: envois.messageId, creeLe: envois.creeLe, actions: decisions.actions,
-    codeMessage: envois.codeMessage, demandeurHache: envois.demandeurHache,
+    codeMessage: envois.codeMessage, demandeurHache: envois.demandeurHache, redactionId: envois.redactionId,
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(inArray(envois.statut, ['prevu', 'ambigu']), gt(envois.creeLe, depuis)));
 }

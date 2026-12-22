@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { annonceUneSuite, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -702,6 +702,16 @@ describe('ELAGAGE-REDACTION-1222 : phrase refusée retirée à l\'envoi seul', (
     const c = ctrl('Votre colis arrivera dans trois jours.');
     assert.equal(elaguerPhrases(c, controlerRedaction(c).issue), null);
     assert.equal(elaguerPhrases(ctrl('Merci pour votre message, tout est noté de notre côté.'), 'sante'), null);
+  });
+});
+
+describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste laisse la demande à l\'équipe', () => {
+  it('« nous vérifions », « nous étudions », « l\'équipe vérifie », « que nous prenons en compte » : attente ; une réponse complète, une question, « nous comprenons » : non', () => {
+    const t = (gabarit: string | null) => annonceUneSuite({ gabarit });
+    for (const x of ['L\'équipe vérifie le suivi de votre colis.', 'Nous avons bien reçu la pièce jointe et nous la vérifions.', 'Nous étudions votre demande de remboursement.',
+      'Merci pour la confirmation de votre adresse, que nous prenons en compte.', 'Nous procédons bien au remboursement de votre commande.', 'Nous avons bien noté votre nouvelle adresse.']) assert.equal(t(x), true, x);
+    for (const x of ['Nous sommes ravis que cette solution vous convienne.', 'Pour cette vérification, merci de nous indiquer votre numéro de commande.', 'Vous pouvez vérifier votre espace client.',
+      'Nous comprenons votre souci. Vous retrouvez les factures dans votre espace client.', 'Nous restons à votre disposition.', null]) assert.equal(t(x), false, String(x));
   });
 });
 

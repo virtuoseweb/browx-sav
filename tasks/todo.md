@@ -3,7 +3,7 @@
 ## Premiers envois réels (Brow.X, 2026-12-22)
 
 - [x] `ACTUALISATION-NAVIGATION-1222` : naviguer pendant une actualisation (PR 66).
-- [x] `NUMERO-CONNU-1222`, `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`, `VOIX-SAV-1222`, `RESUME-REPONSE-IA-1222`, couleurs Futurlog (`docs/decisions-delegation.md`).
+- [x] `NUMERO-CONNU-1222`, `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`, `VOIX-SAV-1222`, `RESUME-REPONSE-IA-1222`, `ATTENTE-IA-1222`, couleurs Futurlog (`docs/decisions-delegation.md`).
 - [ ] `MOINS-A-L-EQUIPE-1222` : messages à plusieurs demandes, pièce jointe d'avance, second essai (lot suivant).
 - [ ] `LIVRAISON-APRES-REPONSE-1222`, `REMBOURSEMENT-PREPARE-1222`, `LITIGES-FUTURLOG-1222` : une PR chacun.
 
