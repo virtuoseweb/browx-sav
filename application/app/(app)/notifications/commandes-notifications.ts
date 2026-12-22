@@ -6,6 +6,7 @@ import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { roleDe } from '../../../../store/reglages.ts';
 import { cloreAnciennes, finDuJourParis } from '../../../lib/clore-anciennes.ts';
+import { remettreEnAttente } from '../../../lib/rouvrir-en-attente.ts';
 import { REGLER_MAX, ecarterNotification, reglerDemandes, rouvrirDemande } from '../../../../store/regler-demandes.ts';
 
 async function membre(): Promise<string> {
@@ -44,7 +45,7 @@ export async function ecarter(f: FormData): Promise<void> {
 }
 
 // Clore toutes les demandes d'avant une date (Brow.X, 2026-12-19) : administration seule, case de confirmation cochée, même geste et même journal
-// que « C'est réglé » (lib/clore-anciennes.ts). Réclamations Futurlog et envois en cours restent ouverts.
+// que « C'est réglé » (lib/clore-anciennes.ts). Réclamations Futurlog, envois en cours et demandes qui attendent la cliente restent ouverts.
 export async function cloreAvant(f: FormData): Promise<void> {
   const auteur = await membre();
   if (roleDe(auteur, autorisee(auteur), process.env.ADRESSES_ADMIN) !== 'admin') redirect('/notifications/anciennes');
@@ -54,4 +55,13 @@ export async function cloreAvant(f: FormData): Promise<void> {
   const bilan = await cloreAnciennes(base().db, { avant, appliquer: true, auteur });
   revalidatePath('/', 'layout');
   redirect(`/notifications/anciennes?reglees=${bilan.closes}`);
+}
+
+// Défaire la clôture en bloc pour les demandes qui attendaient la cliente (lib/rouvrir-en-attente.ts) : administration seule, sur son clic ; recalculé ici, jamais une liste reçue.
+export async function remettreEnAttenteAction(): Promise<void> {
+  const auteur = await membre();
+  if (roleDe(auteur, autorisee(auteur), process.env.ADRESSES_ADMIN) !== 'admin') redirect('/dossiers?vue=reglees');
+  const n = await remettreEnAttente(base().db, auteur);
+  revalidatePath('/', 'layout');
+  redirect(`/dossiers?vue=attente&remises=${n}`);
 }

@@ -77,6 +77,9 @@
 .dm-choix { flex: 1 1 240px; min-width: 0; }
 .dm-statut { display: grid; gap: var(--e-2); }
 .dm-statut:empty { display: none; }
+.dm-retouches { display: grid; gap: var(--e-2); }
+.dm-retouches [data-retouche-issue='repos'] { display: none; }
+.dm-consigne { min-height: 0; height: auto; resize: vertical; }
 .dm-badge { display: inline-block; padding: 0 var(--e-2); border-radius: var(--r-sm); background: var(--link-soft); color: var(--link-deep); font-size: 12px; line-height: 20px; }
 .dm-enregistrer, .dm-apercu { display: grid; gap: var(--e-2); }
 .dm-message-geste { display: grid; gap: var(--e-2); justify-items: start; margin-top: var(--e-2); }
@@ -89,7 +92,7 @@
 @media (max-width: 600px) {
   .dm-outils { padding: var(--e-3); }
   .dm-apercu .bouton { justify-self: stretch; }
-  /* Lot UI 11 : au téléphone, « Dites-lui… » prend toute la ligne (l'exemple était coupé), « Réécrire » passe dessous. */
+  /* Lot UI 11 : au téléphone, la consigne prend toute la ligne (l'exemple était coupé), « Réécrire » passe dessous. */
   .dm-retouches .dm-choix { flex-basis: 100%; }
 }
 

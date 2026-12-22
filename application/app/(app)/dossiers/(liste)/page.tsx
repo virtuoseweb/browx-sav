@@ -32,6 +32,8 @@ import { LegendeEtats } from '../../../../components/marqueur-etat.tsx';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
 import type { FiltreDossiers } from '../../../../../store/vue-client.ts';
+import { demandesARemettreEnAttente } from '../../../../lib/rouvrir-en-attente.ts';
+import { remettreEnAttenteAction } from '../../notifications/commandes-notifications.ts';
 import '../demandes.css';
 import '../suivi.css';
 
@@ -167,6 +169,9 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     clientesDesDossiers(db, idsAttentes).catch(() => []),
     numerosCites(db, idsAttentes).catch(() => new Map<number, string[]>()),
   ]);
+  // REGLEES-JUSTES-1222 : onglet Réglées, administration seule : les demandes closes en bloc qui attendaient la cliente, à remettre d'un clic. Rien à remettre : rien d'affiché.
+  const aRemettre = vue === 'reglees' && role === 'admin' ? (await demandesARemettreEnAttente(db, maintenant).catch(() => [])).length : 0;
+  const remises = typeof r.remises === 'string' && /^\d{1,5}$/.test(r.remises) ? Number(r.remises) : null;
   const vide = phraseVide(groupe, sujet, nonReglees, futurlog);
   const ordre = libelleTri(tri, vue);
   return (
@@ -177,6 +182,13 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           : <h1 className="display-md">{DEMANDES.titre}</h1>}
       </header>
       <ReglagesEcran ecran="demandes" q={r} />
+      {remises !== null && <p className="message-etat etat-envoi" role="status" data-remises>{DEMANDES.remises(remises)}</p>}
+      {aRemettre > 0 && (
+        <div className="message-etat etat-attention rangee" data-a-remettre={aRemettre}>
+          <span>{DEMANDES.aRemettre(aRemettre)}</span>
+          <form action={remettreEnAttenteAction} className="form-ligne"><button type="submit" className="bouton bouton-secondaire">{DEMANDES.remettre}</button></form>
+        </div>
+      )}
 
       <div className="dm-liste-outils">
         <nav className="segmente" aria-label={DEMANDES.vues}>

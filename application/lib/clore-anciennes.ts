@@ -3,15 +3,16 @@
 // (exceptions marquées traitées, `clos_le` posé), même journal (`demande_reglee`, `exception_traitee`, auteur et heure), aucune migration.
 // Cible : les demandes listées (pas un e-mail ignoré) qui ne sont pas déjà Réglées et dont la date affichée (dateDemandeEnBase) est avant `avant`.
 // Laissées ouvertes, jamais closes en masse : une réclamation ou un ticket chez Futurlog en cours (la relance tous les 4 jours la suit), un envoi
-// prévu ou planifié, un envoi à l'issue incertaine. Idempotent : une demande close sort de la cible. Rien d'externe : notre base seule.
+// prévu ou planifié, un envoi à l'issue incertaine, et (REGLEES-JUSTES-1222) une demande qui attend la réponse de la cliente : elle se ferme seule après 30 jours
+// sans message. La clôture du 20 décembre 2026 les avait rangées en « Réglées » (lib/rouvrir-en-attente.ts les remet). Idempotent : une demande close sort de la cible. Rien d'externe : notre base seule.
 import { and, asc, sql } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { REGLER_MAX, reglerDemandes } from '../../store/regler-demandes.ts';
 import { dossiers } from '../../store/schema.ts';
-import { attendFuturlogEnBase, dateDemandeEnBase, envoiIncertainEnBase, exclueEnBase, groupeEnBase } from './demandes-base.ts';
+import { attendFuturlogEnBase, dateDemandeEnBase, envoiIncertainEnBase, exclueEnBase, groupeEnBase, repondueDansGmailEnBase, reponseDepuisEnBase } from './demandes-base.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 
-export type RaisonGardee = 'futurlog' | 'envoi_en_cours' | 'envoi_incertain';
+export type RaisonGardee = 'futurlog' | 'envoi_en_cours' | 'envoi_incertain' | 'attente_cliente';
 export interface DemandeACLore { id: number; groupe: GroupeDemandes; le: Date; gardee: RaisonGardee | null }
 export interface BilanClore {
   avant: string; mode: 'essai' | 'appliquer';
@@ -27,13 +28,13 @@ export async function demandesAClore(db: Pick<Db, 'select'>, avant: Date, mainte
   const groupe = groupeEnBase(maintenant);
   const l = await db.select({
     id: dossiers.id, groupe: sql<GroupeDemandes>`${groupe}`, le: dateDemandeEnBase.mapWith(enDate),
-    futurlog: sql<boolean>`${attendFuturlogEnBase}`, enCours: envoiEnCoursEnBase, incertain: sql<boolean>`${envoiIncertainEnBase}`,
+    futurlog: sql<boolean>`${attendFuturlogEnBase}`, enCours: envoiEnCoursEnBase, incertain: sql<boolean>`${envoiIncertainEnBase}`, attendCliente: sql<boolean>`(${reponseDepuisEnBase} or ${repondueDansGmailEnBase})`,
   }).from(dossiers)
     .where(and(sql`not ${exclueEnBase}`, sql`${groupe} <> 'reglees'`, sql`${dateDemandeEnBase} < ${avant.toISOString()}::timestamptz`))
     .orderBy(asc(dossiers.id));
   return l.map((x) => ({
     id: x.id, groupe: x.groupe, le: x.le,
-    gardee: x.incertain ? 'envoi_incertain' : x.enCours ? 'envoi_en_cours' : x.futurlog ? 'futurlog' : null,
+    gardee: x.incertain ? 'envoi_incertain' : x.enCours ? 'envoi_en_cours' : x.futurlog ? 'futurlog' : x.groupe === 'attente' || (x.groupe === 'traitees' && x.attendCliente) ? 'attente_cliente' : null,
   }));
 }
 

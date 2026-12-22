@@ -864,6 +864,9 @@ export const ATTENTES_CONVERSATION = {
 } as const;
 
 export const DEMANDES = {
+  aRemettre: (n: number) => (n === 1 ? '1 demande close en bloc attendait en fait la réponse de la cliente.' : `${n} demandes closes en bloc attendaient en fait la réponse de la cliente.`),
+  remettre: 'Les remettre en attente',
+  remises: (n: number) => (n === 0 ? 'Rien à remettre en attente.' : n === 1 ? '1 demande remise en attente de la cliente.' : `${n} demandes remises en attente de la cliente.`),
   titre: 'À traiter',
   ongletNavigateur: 'À traiter · SAV Brow.X',
   vues: 'Afficher les demandes',
