@@ -752,6 +752,7 @@ export interface Ecriture {
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : après les décisions du passage (e-mails et portail
   // relus), jamais en rejeu, ni pour un fil ou une campagne. `mailsLus` : lecture Gmail du passage complète ; `depuis` : début du passage.
   relancerFuturlog?(o: { mailsLus: boolean; depuis: Date }): Promise<void>;
+  lireMontants?(numero: string): Promise<LectureMontants | null>; // REMBOURSEMENT-PREPARE-1222 (lecture seule, store/remboursement-annonce.ts)
 }
 
 // Relecture du fil d'un geste confirmé (`apres` : messages postérieurs au message du geste, hors nos envois ; null : message introuvable, fermé comme un
@@ -3289,6 +3290,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   return {
     comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog, reclamationsCampagnes, traiterTicketsManuels,
+    ...(o.gestes === undefined ? {} : { lireMontants: (numero: string) => o.gestes!.outils.montants(numero) }),
     async apresDecision(c) {
       await planifier(c);
       await preparer(c);

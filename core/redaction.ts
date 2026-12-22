@@ -171,6 +171,13 @@ export function remboursementAnnonce(echanges: string | undefined): boolean {
   return dernier !== undefined && dernier.slice('Équipe : '.length).split(/(?<=[.!?…])\s+|\n+/).map(plie).some((ph) => ANNONCE_REMBOURSEMENT.test(ph) && !ANNONCE_RESERVEE.test(ph));
 }
 
+// REMBOURSEMENT-PREPARE-1222 : dans le même message, l'équipe a écrit que les frais de livraison restent dus : le montant préparé les retire.
+const PORT_NON_REMBOURSE = /\bfrais (?:de )?(?:livraison|port|expedition|envoi)\b[^.!?]{0,60}\b(?:ne (?:sont|seront|peuvent)|non rembours|restent|deduits?|pas rembours)/;
+export function remboursementAnnonceSansPort(echanges: string | undefined): boolean {
+  if (!remboursementAnnonce(echanges)) return false;
+  return echanges!.split(/\n\n(?=(?:Cliente|Équipe|Service|Logisticien) : )/).filter((m) => m.startsWith('Équipe : ')).some((m) => PORT_NON_REMBOURSE.test(plie(m)));
+}
+
 // --- Exclusions fermées, avant tout appel ---
 
 // Consigne écrite au service : core/exclusions-dures.ts (partagée avec le moteur en dernier recours, core/recours.ts).

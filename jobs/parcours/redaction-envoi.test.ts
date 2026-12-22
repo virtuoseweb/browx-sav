@@ -13,7 +13,8 @@ import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } f
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
 import { envoisDuFil } from '../../store/db.ts';
 import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
-import { BOITE, baseDuHarnais, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
+import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } from '../../store/remboursement-annonce.ts';
+import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
 
@@ -399,6 +400,40 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.match(faitsDonnes(i), /déjà annoncé à la cliente que nous procédons au remboursement/);
     assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
     assert.match(i.m.envoyes[0]!.texte, /Nous procédons bien au remboursement de votre commande\./);
+  });
+
+  // REMBOURSEMENT-PREPARE-1222 (dossier 765, suite) : la fiche à confirmer, comme si l'équipe avait rempli le bouton « Rembourser ».
+  const PROMIS = 'Bonjour, nous procédons au remboursement de votre commande. Myriam';
+  const SANS_PORT = 'Bonjour, nous procédons au remboursement de votre commande. Les frais de livraison initiaux ne seront pas remboursés. Myriam';
+  const avecCommande = (texte: string, p: { rembourse?: number; numero?: string } = {}) => (m: Monde, fil: string, cliente: string): void => {
+    m.commandes.set('#15047', commande('#15047', cliente));
+    boutiqueGestes(m, '#15047', { totalCentimes: 4390, portCentimes: 590 }).rembourseCentimes = p.rembourse ?? 0;
+    annonce(texte)(m, fil, cliente);
+  };
+  const ACCORD_N = { ...ACCORD, textes: ['Bonjour, je suis d\'accord pour le remboursement de ma commande 15047. Le souci venait du point relais.'], sortie: { ...ACCORD.sortie, numero: '15047' } };
+  const fiches = async () => [...await h.sql`select commande, regle, etat, simulee, montant_propose_centimes as montant, motif_demande as motif, demandee_par as par from fiches_remboursement`].map((x) => ({ ...x }));
+
+  it('20 bis. remboursement annoncé, commande écrite par la cliente : fiche à confirmer du reste payé, une seule, rien ne part dans Shopify', async () => {
+    const i = await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(PROMIS) });
+    assert.deepEqual(await fiches(), [{ commande: '#15047', regle: 'demande_equipe', etat: 'a_valider', simulee: false, montant: 4390, motif: MOTIF_ANNONCE, par: BOITE }], JSON.stringify(i.comptes));
+    assert.equal(i.comptes.remboursement_annonce_creee, 1);
+    assert.equal(i.m.boutique.get('#15047')!.rembourseCentimes, 0);
+    const [{ fil }] = await h.sql`select fil_id as fil from decisions limit 1`;
+    await h.sql`update fiches_remboursement set etat = 'refusee', refusee_par = ${BOITE}, refusee_le = now(), motif_refus = 'essai'`;
+    assert.equal(await preparerRemboursementAnnonce(h.db, { filId: fil as string, sansPort: false }, { auteur: BOITE, lireMontants: async () => assert.fail('aucune lecture') }), 'deja_preparee', 'une fiche refusée ne revient pas');
+  });
+
+  it('20 ter. frais de livraison non remboursés écrits par l\'équipe : retirés du montant ; déjà remboursée, sans n° écrit ou seulement promise à l\'étude : aucune fiche', async () => {
+    await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(SANS_PORT) });
+    assert.deepEqual((await fiches()).map((f) => [f.montant, f.motif]), [[3800, MOTIF_ANNONCE_SANS_PORT]]);
+    for (const [rembourse, issue] of [[4390, 'non_payee'], [1000, 'deja_rembourse']] as const) {
+      const deja = await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(PROMIS, { rembourse }) });
+      assert.deepEqual([(await fiches()).length, deja.comptes[`remboursement_annonce_${issue}`]], [0, 1], JSON.stringify(deja.comptes));
+    }
+    const sans = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(PROMIS) });
+    assert.deepEqual([(await fiches()).length, sans.comptes.remboursement_annonce_sans_commande_ecrite], [0, 1], JSON.stringify(sans.comptes));
+    await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande('Bonjour, nous étudions votre demande de remboursement. Myriam') });
+    assert.equal((await fiches()).length, 0);
   });
 
   it('21. remboursement seulement à l\'étude chez l\'équipe : la même phrase de l\'IA est refusée, rien ne part', async () => {

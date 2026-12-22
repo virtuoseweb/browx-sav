@@ -50,9 +50,11 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, FLUX_REDACTION, MOTIFS_REPRISE, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, traiterRedaction } from '../core/redaction.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, FLUX_REDACTION, MOTIFS_REPRISE, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
+import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
+import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { CibleSuiteFuturlog } from '../store/redaction-envoi.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
@@ -2769,13 +2771,19 @@ export async function main(argv: string[], env: Record<string, string | undefine
         const avisLus = await (await import('./avis-fermants.ts')).consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });
         const voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });
         const avisFermants = avisLus === undefined ? {} : { consignes: avisLus };
+        const redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC);
+        // REMBOURSEMENT-PREPARE-1222 : conversations relues où l'équipe a annoncé un remboursement ; la fiche à confirmer se prépare après les décisions.
+        const annonces: AnnonceRemboursement[] = [];
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
           ...parametresDesReglages(reglages), moteur,
           // AVIS-REEL-1220 : corrections fermantes de l'équipe (consignesDuPassageReel).
           ...avisFermants,
           // REDACTION-ENVOI-1220 : voie C du passage réel, seulement sous `redaction_envoi` = `envoi`, hors rejeu et campagne (redactionEnvoiDuPassage).
-          redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC),
+          redactionEnvoi: redactionEnvoi === undefined ? undefined : (c) => {
+            if (remboursementAnnonce(c.echanges)) annonces.push({ filId: c.filId, sansPort: remboursementAnnonceSansPort(c.echanges) });
+            return redactionEnvoi(c);
+          },
           suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
@@ -2786,6 +2794,13 @@ export async function main(argv: string[], env: Record<string, string | undefine
         await noterEtape(base.db, passageId, 'envois');
         // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).
         if (campagneCible !== null && bilan.issues) bilan.comptes.cibles_ecrites = await ecrireIssuesPassage(base.db, campagneCible, bilan.issues);
+        const lireMontants = ecriture?.lireMontants;
+        if (lireMontants !== undefined) {
+          for (const a of annonces) {
+            const issue = await preparerRemboursementAnnonce(base.db, a, { auteur: config.SAV_MAILBOX, lireMontants }).catch((e: unknown) => { console.error(`remboursement à préparer en échec : ${erreurCourte(e)}`); return 'en_echec'; });
+            bilan.comptes[`remboursement_annonce_${issue}`] = (bilan.comptes[`remboursement_annonce_${issue}`] ?? 0) + 1;
+          }
+        }
         // LIVRAISON-APRES-REPONSE-1222 : colis livré après notre réponse, annoncé par les envois dus juste dessous (passage planifié ordinaire seulement).
         if (ecriture !== null && plan.dusApres && voieC !== undefined && filCible === null) {
           const compterLivraison = (cle: string): void => { bilan.comptes[cle] = (bilan.comptes[cle] ?? 0) + 1; };

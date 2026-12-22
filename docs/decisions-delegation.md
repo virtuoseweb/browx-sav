@@ -1586,6 +1586,10 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   Jamais si l'équipe a répondu ou repris la conversation, si la cliente a réécrit, si sa demande n'est pas une question de suivi, ni pour une livraison vue il y a plus de trois jours.
   Suit `redaction_envoi` et son plafond ; suspendu par le disjoncteur ou l'interrupteur du flux 1. Une annonce annulée ne crée aucune demande pour l'équipe.
   Non couvert, à décider : les conversations où l'équipe a répondu elle-même (25 questions de suivi en trois semaines, dont 20 livrées après la réponse).
+- `REMBOURSEMENT-PREPARE-1222` (dossier 765 : « il devrait préparer le remboursement avec le geste à confirmer ») : l'équipe a annoncé le remboursement dans la conversation et la cliente réécrit :
+  le passage pose la fiche à confirmer (règle `demande_equipe`, `store/remboursement-annonce.ts`), montant relu dans Shopify, moins le port si l'équipe a écrit qu'il n'est pas remboursé.
+  Seulement pour une commande dont le n° est écrit dans la demande (arbitrage 9 tenu), payée en euros et jamais remboursée ; une fiche refusée ne revient pas. Rien ne part sans « Je valide ».
+  Après « Je valide », le service rembourse dans Shopify si le remboursement est réglé sur « à confirmer » (réglage absent en production le 2026-12-22 : la personne le fait elle-même).
 
 ## Moins de demandes laissées à l'équipe (Brow.X, 2026-12-22, `MOINS-A-L-EQUIPE-1222`)
 
