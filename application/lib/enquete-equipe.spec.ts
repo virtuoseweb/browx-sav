@@ -146,6 +146,17 @@ describe('enquête en mots : table fermée', () => {
     assert.equal(l.etat, 'Colis en chemin');
   });
 
+  it('réponse de l\'IA partie (`repondueParIA`) : « reprise_equipe » et « repondre_client » remplacées, et elles seules', () => {
+    for (const a of ACTIONS_ENQUETE) {
+      const remplacee = a === 'reprise_equipe' || a === 'repondre_client';
+      assert.equal(mots({ prochaineAction: a }, { ...SANS, repondueParIA: true })!.action, remplacee ? ENQUETE_EQUIPE.repondueParIA : ENQUETE_EQUIPE.actions[a], a);
+      assert.equal(mots({ prochaineAction: a }, { ...SANS, repondueParIA: false })!.action, ENQUETE_EQUIPE.actions[a], a);
+      assert.equal(enqueteDeLaDemande(lecture({ enquete: enquete({ prochaineAction: a }), repondueParIA: true }), false)!.action,
+        remplacee ? ENQUETE_EQUIPE.repondueParIA : ENQUETE_EQUIPE.actions[a], a);
+      assert.equal(mots({ prochaineAction: a }, { traitee: true, lignesCommande: false, repondueParIA: true })!.action, null, `traitée : ${a}`);
+    }
+  });
+
   it('« indetermine » : une phrase d\'équipière, jamais suivie de « à confirmer » ; plus de titre « État incertain »', () => {
     const e = lignesEnquete(mots({ etat: 'indetermine', confiance: 10 })!);
     assert.equal(e.etat, 'Je n’ai pas pu savoir où en est sa commande');
@@ -169,7 +180,7 @@ describe('enquête en mots : table fermée', () => {
 
   it('aucun mot interdit dans les mots rendus (lib/mots-equipe.ts)', () => {
     const textes = [
-      ...Object.values(ENQUETE_EQUIPE.etats), ...Object.values(ENQUETE_EQUIPE.actions), ENQUETE_EQUIPE.aConfirmer, ENQUETE_EQUIPE.region,
+      ...Object.values(ENQUETE_EQUIPE.etats), ...Object.values(ENQUETE_EQUIPE.actions), ENQUETE_EQUIPE.aConfirmer, ENQUETE_EQUIPE.region, ENQUETE_EQUIPE.repondueParIA,
       ENQUETE_EQUIPE.modele('x'), ENQUETE_EQUIPE.verifieLe('13/11', '10 h 20'), DEMANDER_DEMANDE.titre, DEMANDER_DEMANDE.phrase,
       ...Object.values(ENQUETE_FAITS_EQUIPE).flatMap((v) => Object.values(v)).filter((m): m is string => m !== null),
       ...MODELES_CONSEILLES.flatMap((m) => mots({ modeleConseille: m })!.modele ?? []),

@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, redactionEnvoyable } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -1379,7 +1379,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   // REDACTION-ENVOI-1220 : rendu d'une ligne `REDACTION`, tout relu à l'instant (jamais un texte gardé sur la ligne `envois`) : la rédaction par son id (même
   // fil, issue `ok`, juge `accepte` sans code, gabarit sans marqueur), le filtre de la voie C rejoué, le prénom relu et la signature. Rend le motif, ou le rendu.
-  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string> {
+  // SUIVI-REPONSE-IA-1222 : rédaction d'une question de suivi (fait `suivi_joint`) : état et lien relus dans Futurlog à cet instant, ajoutés par le code. Futurlog
+  // illisible : `null`, la ligne attend le passage suivant (comme T11) ; lien ou état devenus impossibles à dire : l'équipe reprend.
+  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string | null> {
     const rd = o.redaction;
     if (rd === undefined || l.redactionId == null) return 'sans_redaction';
     const r = await rd.relire(l.redactionId);
@@ -1388,7 +1390,24 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Refus de la ligne relue : liste fermée de motifs (`issue_<x>` regroupés en `issue`), chacun avec son mot d'équipe (application/lib/motifs-executeur.ts).
     if (refus !== null) return refus.startsWith('issue_') ? 'issue' : refus;
     const texte = stripQuoted(message.texte);
-    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)]);
+    let suivi: string | null = null;
+    if (suiviAJoindre(r)) {
+      if (l.commande === null) return 'suivi';
+      let s: SuiviRelu | null;
+      try {
+        s = await o.outils.suivi(l.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthFuturlog) throw e;
+        compter('envoi_lecture_suivi_en_echec'); // reste planifie
+        journal(`fil ${hacherId(l.filId)} : relecture du suivi en échec (${cleErreurLecture(e)})`);
+        return null;
+      }
+      const lien = lienSuiviConforme(s?.colis);
+      suivi = s === null || !lien.ok ? null : paragrapheSuivi(s.etats, lien.lien);
+      if (suivi === null) return 'suivi';
+      compter('redaction_suivi_joint');
+    }
+    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi);
     if (corps === null) return 'rendu';
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces: [] };
   }
@@ -1585,6 +1604,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         rendu = b;
       } else if (estRedaction) {
         const b = await rendreRedaction(l, prenom, message);
+        if (b === null) return;
         if (typeof b === 'string') return annuler(`redaction_${b}`);
         rendu = b;
       } else rendu = geste !== undefined && (geste.code === 'T13' || geste.code === 'T170' || geste.code === 'T180')

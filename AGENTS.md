@@ -127,6 +127,10 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Une reprise prend le code d'envoi `REDACTION:<id>` (une par rédaction) ; l'exception « réponse de Futurlog à lire » reste (`jobs/passage.ts suivreMailFuturlog`).
   Amendé le 2026-12-22 (même demande, `ELAGAGE-REDACTION-1222`) : pour un texte qui part seul, une phrase refusée par le code (date, mot commercial, promesse, état non prouvé)
   est retirée ; le reste repasse tous les contrôles et le juge, qui exige une réponse à toute la demande, sinon l'équipe (`core/redaction.ts elaguerPhrases`).
+  Amendé le 2026-12-22 (Brow.X : « cela doit être lui l'équipe », « il se sert pas des informations qu'il obtient lors de ses passages », `VOIX-SAV-1222`, `NUMERO-CONNU-1222`,
+  `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`) : la voie C écrit « nous », jamais « l'équipe vérifie » ; elle ne redemande jamais un n° de commande connu ; si la cliente demande où
+  est son colis, le CODE ajoute sous le texte l'état lu chez Futurlog et le lien de suivi conforme, relus à l'envoi (jamais écrits par l'IA, un état changé annule l'envoi) ; un remboursement
+  déjà annoncé par l'équipe peut être rappelé, sans montant ni date (`docs/decisions-delegation.md`).
 
 ## Secrets
 

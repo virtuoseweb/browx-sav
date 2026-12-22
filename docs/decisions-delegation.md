@@ -1563,3 +1563,18 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   même fil. Les demandes closes à tort en bloc avant le 2026-12-22 sont remises en attente par le passage, sans clic (Brow.X, 2026-12-22 : « je veux que ça soit automatique », `jobs/passage.ts
   remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
 - « Pourquoi laissées » passe dans l'Espace Simon (administration seule).
+
+## Réponses de l'IA : ce que le service sait déjà (Brow.X, 2026-12-22, après les premiers envois réels)
+
+- `NUMERO-CONNU-1222` (« le service automatique demande la commande alors qu'il a le numéro ») : la rédaction reçoit le fait `commande_connue` dès qu'un n° est retenu, lu dans le fil ou rattaché à la
+  demande ; le code refuse un texte qui demande ce n° (`core/redaction.ts numeroDemande`), et l'envoi le relit une dernière fois.
+- `SUIVI-REPONSE-IA-1222` (« il se sert pas des informations qu'il obtient lors de ses passages ») : la voie C ne savait que « expédiée » et n'avait pas le droit d'écrire un lien. Quand la cliente
+  parle de son colis et qu'une seule expédition a un lien conforme, le code écrit sous le texte de l'IA l'état lu chez Futurlog (en préparation, en route, au point relais, livré) et le lien. Il est
+  recalculé au moment de l'envoi ; si l'état a changé, l'envoi est annulé (`redaction_suivi`) et la demande rejouée. Aucune date, aucun délai.
+- `REMBOURSEMENT-ANNONCE-1222` (« il procède au remboursement […] on devrait le rassurer ») : quand l'équipe a écrit dans la conversation qu'elle rembourse, l'IA peut le rappeler (« Nous procédons bien
+  au remboursement de votre commande »). Sans cette annonce, un remboursement reste « nous étudions votre demande ». Jamais « déjà fait », ni montant, ni date.
+- `VOIX-SAV-1222` : le texte dit « nous » ; « l'équipe vérifie », « notre équipe » et « je transmets » sont refusés par le code.
+- `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
+  partie ou prévue, et ne dit plus « la demande vous attend ».
+- Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
+- Reste ouvert : prévenir la cliente quand le colis devient livré APRÈS notre réponse (`LIVRAISON-APRES-REPONSE-1222`).
