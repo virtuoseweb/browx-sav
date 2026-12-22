@@ -729,6 +729,13 @@
       "when": 1801600000000,
       "tag": "0103_factures_envoyees_et_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1801650000000,
+      "tag": "0104_emails_automatiques",
+      "breakpoints": true
     }
   ]
 }

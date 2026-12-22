@@ -15,7 +15,7 @@ import { base } from '../../../../lib/base.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { lireCommandeShopify, lireLivraisonShopify } from '../../../../lib/lecture-directe.ts';
 import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vue-client.ts';
-import { factureEnvoyeeLe } from '../../../../../store/factures-envoyees.ts';
+import { envoisDeLaCommande } from '../../../../../store/emails-auto.ts';
 import { retoursDesCommandes } from '../../../../../store/logistique.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { BlocRetourCommande } from '../../../../components/retour-commande.tsx';
@@ -68,7 +68,7 @@ async function BlocShopify({ numero }: { numero: string }) {
 type LectureCommande = ReturnType<typeof lireCommandeShopify>;
 
 // La commande, pour l'équipe : cliente, date, expédition en mots, articles. La lecture Shopify est partagée avec l'expédition (une seule).
-async function CommandeEquipe({ lectureP, empreinte, facture }: { lectureP: LectureCommande; empreinte: string | null; facture: Date | null }) {
+async function CommandeEquipe({ lectureP, empreinte, emails }: { lectureP: LectureCommande; empreinte: string | null; emails: { intitule: string; le: Date }[] }) {
   const lecture = await lectureP;
   if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />;
   if (lecture.valeur === null) return <EtatVide variante="ligne">Shopify ne connaît aucune commande de ce numéro.</EtatVide>;
@@ -86,7 +86,7 @@ async function CommandeEquipe({ lectureP, empreinte, facture }: { lectureP: Lect
         <div><dt>Passée le</dt><dd>{passee === null ? <Vide>date inconnue</Vide> : dateCourte(passee, maintenant)}</dd></div>
         <div><dt>Expédition</dt><dd>{c.annuleeLe ? `${FICHE_CLIENTE.annulee}${annulee === null ? '' : ` le ${dateCourte(annulee, maintenant)}`}` : EXPEDITION_EQUIPE[c.statutExpedition] ?? 'état inconnu'}{c.remboursement && `, ${FICHE_CLIENTE.remboursee}`}{retour && `, ${retour}`}</dd></div>
         <div><dt>Articles</dt><dd>{c.lignes === null ? 'plus de 50 articles, non lus' : c.lignes.length === 0 ? <Vide>aucun</Vide> : <ul className="adresses">{c.lignes.map((l, i) => <li key={i}>{l}</li>)}</ul>}</dd></div>
-        {facture !== null && <div data-facture-envoyee><dt>Facture</dt><dd>envoyée le {dateCourte(facture, maintenant)}</dd></div>}
+        {emails.length > 0 && <div data-emails-auto><dt>E-mails automatiques</dt><dd><ul className="adresses">{emails.map((e, i) => <li key={i}>{e.intitule}, le {dateCourte(e.le, maintenant)}</li>)}</ul></dd></div>}
       </dl>
     </div>
   );
@@ -140,7 +140,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
   if (numero === null) notFound();
   const dossiers = await commande(lecteurSql(base().db), numero);
   const retours = await retourDeLaCommande(numero);
-  const facture = await factureEnvoyeeLe(base().db, numero).catch(() => null); // facture partie seule à l'expédition (FACTURE-AUTO-1221)
+  const emails = await envoisDeLaCommande(base().db, numero).catch(() => []); // e-mails partis seuls (EMAILS-AUTO-1222)
   const maintenant = new Date();
   if (((await roleCourant()) ?? 'equipe') === 'equipe') {
     const lectureP = lireCommandeShopify(process.env, numero);
@@ -156,7 +156,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
         <Suspense fallback={teteSeule}><EnTeteCommande numero={numero} lectureP={lectureP} /></Suspense>
         <div className="deux">
           <Section titre={FICHE_CLIENTE.titreCommande} id="titre-commande">
-            <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle="Lecture de la commande" />}><CommandeEquipe facture={facture} lectureP={lectureP} empreinte={dossiers.find((d) => d.client !== null)?.client ?? null} /></Suspense>
+            <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle="Lecture de la commande" />}><CommandeEquipe emails={emails} lectureP={lectureP} empreinte={dossiers.find((d) => d.client !== null)?.client ?? null} /></Suspense>
           </Section>
           <Section titre={FICHE_CLIENTE.titreExpedition} id="titre-expedition">
             <div className="carte"><Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture de l'expédition" />}><ExpeditionEquipe numero={numero} lectureP={lectureP} /></Suspense><ReclamationsCommande lignes={reclamations} /></div>

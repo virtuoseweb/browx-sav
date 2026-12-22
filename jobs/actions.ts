@@ -94,9 +94,9 @@ import { hmac } from '../core/hachage.ts';
 import { piecesDuManuel } from './pieces-manuel.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
-import { envoyerCourrier, envoyerFacture, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
+import { envoyerCourrier, envoyerAuto, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import { marquerFilLu } from '../connectors/gmail-lu.ts';
-import type { ConfigEnvoi, Courrier, CourrierFacture, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
+import type { ConfigEnvoi, Courrier, CourrierAuto, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
@@ -3973,6 +3973,7 @@ export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: 
 export type { ConfigEnvoi, CourrierMarketing };
 export const expedierMarketing = (c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string; threadId: string | null }> => envoyerMarketing(c, d);
 
-// Facture à l'expédition (FACTURE-AUTO-1221, réunion du 21/12) : appelé par jobs/factures.ts seulement, une fois la commande réservée `en_cours` ; jamais réessayé ici.
-export type { CourrierFacture };
-export const expedierFacture = (c: ConfigEnvoi, d: CourrierFacture): Promise<{ id: string; threadId: string | null }> => envoyerFacture(c, d);
+// E-mails automatiques d'un évènement de commande (EMAILS-AUTO-1222) : appelé par jobs/emails-auto.ts seulement, une fois l'envoi réservé `en_cours` ;
+// jamais réessayé ici. Point de passage unique : c'est ici qu'un autre fournisseur d'e-mails (Amazon SES…) remplacera Gmail, sans toucher au reste.
+export type { CourrierAuto };
+export const expedierAuto = (c: ConfigEnvoi, d: CourrierAuto): Promise<{ id: string; threadId: string | null }> => envoyerAuto(c, d);

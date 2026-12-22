@@ -432,6 +432,16 @@ Pour savoir comment va la boutique, sur la période de votre choix. Les chiffres
 
 ## 10. E-mails clientes
 
+**E-mails automatiques** (premier onglet). Chaque étape d’une commande est sur une ligne : passée, expédiée, livrée, annulée, remboursée… « Créer » ou « Ajouter un autre » prépare un e-mail : quand il part, après combien de jours, le document joint, l’objet et le texte. L’aperçu montre l’e-mail avec une commande d’exemple.
+
+- Un e-mail neuf est coupé. Toute l’équipe peut l’écrire et le couper ; Simon l’active. Seules les commandes concernées après l’activation le reçoivent.
+- « Ajouter » pose le prénom, le n° de commande ou le bouton de suivi. « Écrire avec l’IA » propose un texte : relisez-le, puis enregistrez.
+- Les e-mails partent de votre boîte Gmail à 11 h et 19 h 30, du dimanche au vendredi. La réponse de la cliente arrive comme une demande ordinaire.
+- Shopify peut déjà envoyer son propre e-mail pour la même étape : l’écran le rappelle avant l’activation.
+- Un envoi dont l’issue est inconnue n’est jamais refait seul : il est dit dans Aujourd’hui.
+
+**À un groupe** (second onglet) :
+
 L’application ne les envoie pas. Elle choisit le groupe et compte les clientes. **Shopify Email envoie**, et gère les désinscriptions.
 
 1. **Le groupe** : choisissez-le, puis « Choisir ce groupe ». Vous y arrivez aussi par « Préparer un e-mail » depuis Clientes ou depuis Mes chiffres (page Relances, fiche d’un produit).
@@ -517,7 +527,7 @@ L’application refuse aussi un lien qui ne commence pas par « https:// », des
 
 **Valeurs à renseigner.** Certaines réponses gardent une case « À renseigner », par exemple le pays desservi ou le lien d’une formation. Tant qu’une case reste dans le texte, la réponse ne part jamais. Pour la remplir : ouvrez la réponse, écrivez la valeur dans « Valeurs à renseigner » (un lien commence par « https:// »), cochez la confirmation et enregistrez. Une valeur fait au plus 120 signes (300 pour un lien) ; une adresse internet n’est acceptée que dans un champ de lien ; enregistrer sans aucune valeur écrite est refusé avec un message qui le dit. Ne retirez pas la case du texte : c’est la valeur écrite qui la remplace. Les informations « À préciser plus tard » (noms reconnus, produit du catalogue, pièce jointe) ne se saisissent pas encore ici.
 
-**Envoyer la facture quand la commande est expédiée.** Coupé au départ ; Simon l’ouvre le jour où vous arrêtez Simple Invoice (sinon la cliente reçoit deux factures). Ouvert, la cliente reçoit sa facture en PDF à la tournée qui suit l’expédition complète de sa commande. Une seule facture part par commande, jamais pour une commande annulée, gratuite ou remboursée. La page de la commande dit « Facture : envoyée le … ». Si un envoi est incertain, Aujourd’hui le dit dans « Ce qui n’a pas pu être fait » : regardez dans les messages envoyés de Gmail.
+**Envoyer la facture quand la commande est expédiée.** Cela se règle dans E-mails clientes, onglet « E-mails automatiques » (partie 10).
 
 ## 12 bis. Base de connaissance
 

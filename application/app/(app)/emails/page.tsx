@@ -21,6 +21,7 @@ import type { ConsentementSegment, Lecture } from '../../../lib/lecture-directe.
 import { roleCourant } from '../../../lib/role.ts';
 import type { Role } from '../../../lib/role.ts';
 import { ANGLES_GROUPES_EMAIL, EMAILS_EQUIPE as M } from '../../../lib/vocabulaire-equipe.ts';
+import { OngletsEmails } from './onglets.tsx';
 import './emails.css';
 
 export const dynamic = 'force-dynamic';
@@ -187,6 +188,7 @@ export default async function EmailsClientes({ searchParams }: { searchParams: P
   return (
     <>
       <EnTete titre={M.titre} phrase={M.phrase} />
+      <OngletsEmails actif="groupe" />
       <ol className="em-etapes carte" aria-label="Étapes">
         <Etape n={1} titre={M.etapeGroupe}>
           <ChoixGroupe g={g} />

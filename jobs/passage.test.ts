@@ -1804,7 +1804,7 @@ describe('mode ombre par construction', () => {
     'disjoncteur.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'veille.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'recapitulatif.ts': ['accesDiffusion', 'dateParis', 'diffuserRecapitulatif', 'diffusionReelle'],
-    'factures.ts': ['CourrierFacture', 'expedierFacture'], // facture à l'expédition (FACTURE-AUTO-1221) : une par commande réservée, réglage coupé par défaut
+    'emails-auto.ts': ['CourrierAuto', 'expedierAuto'], // e-mails automatiques (EMAILS-AUTO-1222) : un par e-mail et commande, réservé avant, coupés par défaut
     'marketing.ts': ['CourrierMarketing', 'expedierMarketing'], // module Marketing (lot M1) : un e-mail par destinataire réservé, jamais en ombre
   };
   const lu = (f: string): string => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
