@@ -14,7 +14,6 @@ import type { Db } from './db.ts';
 import { codesValides } from './modeles.ts';
 import { dossiers, dossiersFils, envois, envoisManuels, fils, parametres, tickets } from './schema.ts';
 import { conversations, etapesConversation } from './schema-conversations.ts';
-import { redactions } from './schema-redaction.ts';
 
 type Lecteur = Pick<Db, 'select'>;
 type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
@@ -208,8 +207,9 @@ export type RefusReservation = RefusEnvoi | 'sujet_pris';
 
 // ESCALIER-REDACTION-1222 : ligne `REDACTION` d'une rédaction de reprise (core/redaction.ts CODE_REDACTION, PREFIXE_REPRISE ; module non importé ici).
 async function redactionDeReprise(tx: Ecrivain, envoiId: number): Promise<boolean> {
-  const [l] = await tx.select({ id: envois.id }).from(envois).innerJoin(redactions, eq(redactions.id, envois.redactionId))
-    .where(and(eq(envois.id, envoiId), like(redactions.versionOmbre, 'reprise-%'))).limit(1);
+  // SQL brut : store/schema-redaction.ts importe core/redaction.ts (client d'IA), que ce module ne doit jamais charger (core/connaissance-isolement.test.ts).
+  const [l] = await tx.select({ id: envois.id }).from(envois)
+    .where(and(eq(envois.id, envoiId), sql`exists (select 1 from "redactions" "r" where "r"."id" = ${envois.redactionId} and "r"."version_ombre" like 'reprise-%')`)).limit(1);
   return l !== undefined;
 }
 
