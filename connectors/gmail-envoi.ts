@@ -191,6 +191,50 @@ export async function envoyerMarketing(c: ConfigEnvoi, d: CourrierMarketing): Pr
   return poster(c, construireMimeMarketing(c.boite, d));
 }
 
+// --- Facture à l'expédition (FACTURE-AUTO-1221, jobs/factures.ts par jobs/actions.ts) ---
+// Un message neuf de la boîte SAV vers la cliente de la commande, texte fixe (core/facture-envoi.ts) et un PDF joint, hors de tout fil. Mêmes barrières.
+export interface CourrierFacture {
+  destinataire: string;
+  sujet: string;
+  texte: string;
+  piece: PieceBrouillon;
+}
+
+export function construireMimeFacture(boite: string, d: CourrierFacture, frontiere = `sav-${randomUUID()}`): string {
+  if (!ADRESSE.test(boite)) throw new ErreurGmail(0, 'boîte SAV invalide', 'boite_invalide');
+  if (!ADRESSE.test(d.destinataire)) throw new ErreurGmail(0, 'destinataire invalide', 'destinataire_invalide');
+  if (d.destinataire.toLowerCase() === boite.toLowerCase()) throw new ErreurGmail(0, 'destinataire : notre propre adresse', 'destinataire_propre_adresse');
+  if (porteUnMarqueur(d.sujet) || porteUnMarqueur(d.texte)) throw new ErreurGmail(0, 'texte à personnaliser', 'texte_a_personnaliser');
+  if (d.piece.type !== 'application/pdf' || d.piece.contenu.length === 0) throw new ErreurGmail(0, 'facture absente', 'facture_absente');
+  const nom = nomSur(d.piece.nom);
+  return [
+    `From: ${boite}`,
+    `To: ${d.destinataire}`,
+    `Subject: ${encoderEntete(entete(d.sujet))}`,
+    `Message-ID: ${nouveauMessageId(boite)}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${frontiere}"`,
+    '',
+    `--${frontiere}`,
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lignes(Buffer.from(d.texte, 'utf8')),
+    `--${frontiere}`,
+    `Content-Type: application/pdf; name="${nom}"`,
+    `Content-Disposition: attachment; filename="${nom}"`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lignes(d.piece.contenu),
+    `--${frontiere}--`,
+    '',
+  ].join(CRLF);
+}
+
+export async function envoyerFacture(c: ConfigEnvoi, d: CourrierFacture): Promise<{ id: string; threadId: string | null }> {
+  return poster(c, construireMimeFacture(c.boite, d));
+}
+
 const normaliser = (id: string): string => id.trim().toLowerCase();
 
 // Relecture : le message du fil qui porte notre Message-ID (réconciliation d'une issue ambiguë), hors brouillon ; null sinon.

@@ -13,6 +13,7 @@ import { MESSAGES_ATTENTE, ROUTES, VARIANTE_MOTEUR } from '../core/route/types.t
 import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ticketSansReponseSql } from './conversations.ts';
 import { marketingDestinataires } from './schema-marketing.ts';
+import { facturesEnvoyees } from './schema-reunion.ts';
 import {
   MODES_PASSAGE, alertes, brouillons, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets, ticketsSimules,
 } from './schema.ts';
@@ -652,7 +653,11 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
 // compte (`marketing_destinataires.gmail_id`, fil noté à l'envoi) : il n'entre ni dans `dernierEnvoye`, ni dans `tente`, ni dans `attente`.
 export async function envoisMarketingDuFil(db: Pick<Db, 'select'>, filId: string): Promise<string[]> {
   const l = await db.select({ g: marketingDestinataires.gmailId }).from(marketingDestinataires).where(eq(marketingDestinataires.filId, filId));
-  return l.flatMap((x) => (x.g ? [x.g] : []));
+  // FACTURE-AUTO-1221 : de même pour la facture partie à l'expédition ; la cliente y répond, le service traite sa réponse.
+  // La table naît au premier passage après la mise en ligne (migration 0103), l'application lit avant : sans elle, aucune facture n'est partie.
+  const [t] = await db.select({ la: sqlBrut<boolean>`to_regclass('factures_envoyees') is not null` }).from(sqlBrut`(select 1) as "x"`);
+  const f = t?.la !== true ? [] : await db.select({ g: facturesEnvoyees.gmailId }).from(facturesEnvoyees).where(eq(facturesEnvoyees.filId, filId));
+  return [...l, ...f].flatMap((x) => (x.g ? [x.g] : []));
 }
 
 // REPRISE-APRES-DEMANDE-1203 : la dernière demande de précision (T9) partie dans ce fil, lue en base : identifiants de notre envoi (pour situer la demande

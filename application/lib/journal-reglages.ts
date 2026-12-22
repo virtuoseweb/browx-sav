@@ -189,6 +189,7 @@ export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   redaction_ombre_active: 'Réponses rédigées par le service (essai)',
   redaction_envoi: 'Envoi des réponses rédigées par le service',
   redaction_max_jour: 'Réponses rédigées en essai par jour',
+  factures_envoi_auto: 'Facture envoyée quand la commande est expédiée',
   redaction_envoi_max_jour: 'Réponses rédigées envoyées seules par jour',
   modeles_appris_actifs: 'Modèles appris proposés au service (essai)',
   modeles_appris_max: 'Modèles appris par sujet',
@@ -217,7 +218,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;
   if (cle === 'valeurs_relecture_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
-  if (cle === 'juge_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'juge_actif' || cle === 'factures_envoi_auto') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'portail_futurlog_actif') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'relance_futurlog_active') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
   if (cle === 'delai_relance_futurlog_jours') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'}` : v;

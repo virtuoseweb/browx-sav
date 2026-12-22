@@ -46,6 +46,8 @@ import { nomLuDuFil } from '../lib/nom-affiche.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
 import { nombreAValider } from '../../store/remboursements.ts';
+import { attendLaCliente } from '../lib/remboursements-attente.ts';
+import { facturesEnEchec } from '../../store/factures-envoyees.ts';
 import { nombreAConfirmer } from '../../store/gestes.ts';
 import { LienGestes } from './fiche-geste.tsx';
 import { LienRemboursements } from './fiche-remboursement.tsx';
@@ -437,7 +439,7 @@ async function BlocAgent() {
 // Une ligne seulement quand une fiche réelle attend le feu vert de l'équipe (les fiches d'essai n'attendent personne, store/remboursements.ts
 // nombreAValider) ; lecture en échec : dite (components/fiche-remboursement.tsx LienRemboursements).
 async function LienRemboursementsAujourdhui() {
-  const n = await nombreAValider(base().db).catch(() => null);
+  const n = await nombreAValider(base().db, attendLaCliente(new Date())).catch(() => null);
   return <LienRemboursements n={n} />;
 }
 
@@ -495,7 +497,9 @@ async function BlocReprises() {
   const p = dernier[0]?.statut === 'echec' ? dernier[0] : null;
   const passage = phrasePassageEnEchec(p, prochainPassage(maintenant, new Date(0)), maintenant);
   const abandon = phraseAbandons(abandonnes.length);
-  if (reprises.length === 0 && passage === null && abandon === null) return null;
+  // FACTURE-AUTO-1221 : une facture dont l'envoi a échoué n'est jamais renvoyée seule ; dite ici pendant 7 jours avec sa commande.
+  const factures = await facturesEnEchec(db, new Date(maintenant.getTime() - 7 * 86_400_000)).catch(() => []);
+  if (reprises.length === 0 && passage === null && abandon === null && factures.length === 0) return null;
   const filsEnEchec = ouvertes.filter((r) => r.source === 'gmail' && r.objet !== 'acces' && r.objet !== 'liste').map((r) => r.objet);
   const [nommesEchec, nommesSupprimes] = await Promise.all([filsNommes(filsEnEchec).catch(() => []), filsNommes(abandonnes).catch(() => [])]);
   return (
@@ -509,6 +513,12 @@ async function BlocReprises() {
             {r.source === 'gmail' && <ListeFilsNommes fils={nommesEchec} attr="echec" />}
           </li>
         ))}
+        {factures.length > 0 && (
+          <li className="message-etat etat-attention" data-reprise="factures">
+            <strong>{REPRISES.facturesEnEchec(factures.length)}</strong>{' '}
+            {factures.map((n, i) => <span key={n}>{i > 0 && ', '}<Link href={`/commandes/${encodeURIComponent(n)}`}>{n}</Link></span>)}
+          </li>
+        )}
         {abandon !== null && (
           <li className="caption" data-reprise="abandons">
             {abandon}

@@ -10,6 +10,9 @@ import { marquerTraitee } from '../../store/traitement.ts';
 import type { Base } from '../../store/db.ts';
 import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import * as s from '../../store/schema.ts';
+import { ajouterNote, notesDuDossier, retirerNote } from '../../store/notes-dossiers.ts';
+import { nombreAValider } from '../../store/remboursements.ts';
+import { attendLaCliente, fichesEnAttenteDeLaCliente } from './remboursements-attente.ts';
 import { ticketsManuels } from '../../store/schema-fils.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
@@ -540,5 +543,32 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal(await lire(d!.id), 'aVous', 'Futurlog a répondu dans MyFuturLog : à vous');
     await db.insert(ticketsManuels).values({ dossierId: d!.id, ticketCible: '777001', texte: 'Merci', auteur: 'equipe@exemple.fr', statut: 'planifie', creeLe: h(0.2) });
     assert.equal(await lire(d!.id), 'futurlog', 'on lui a répondu : de nouveau à Futurlog');
+  });
+
+  // ATTENTE-CLIENTE-1221 : un remboursement dont la demande attend la cliente sort de « À valider » 7 jours au plus ; jamais celui que l'équipe a demandé.
+  it('remboursements « En attente de la cliente » : attente de la cliente, 7 jours, règles exclues ; le compteur du menu les retire', async () => {
+    const fiche = async (dossier: string, regle: string, creeLe: Date, commande: string) => (await base.sql`insert into fiches_remboursement
+      (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, demandee_par, motif_demande, cree_le)
+      values (${ids[dossier]!}, ${commande}, ${regle}, false, 100, 100, 0, ${regle === 'demande_equipe' ? 'equipe@example.test' : null}, ${regle === 'demande_equipe' ? 'Motif fictif' : null}, ${creeLe.toISOString()}) returning id`)[0]!.id as number;
+    const [avant, avantTout] = [await nombreAValider(base.db, attendLaCliente(MAINTENANT)), await nombreAValider(base.db)];
+    const attend = await fiche('priseRepondue', 'perte_choix', h(24), '#15601');
+    const vieille = await fiche('priseRepondue', 'perte_choix', h(8 * 24), '#15602');
+    const equipe = await fiche('priseRepondue', 'demande_equipe', h(24), '#15603');
+    const aVous = await fiche('prise', 'perte_choix', h(24), '#15604');
+    assert.deepEqual([...await fichesEnAttenteDeLaCliente(base.db, [attend, vieille, equipe, aVous], MAINTENANT)], [attend]);
+    assert.equal(await nombreAValider(base.db) - avantTout, 4);
+    assert.equal(await nombreAValider(base.db, attendLaCliente(MAINTENANT)) - avant, 3);
+  });
+
+  it('notes internes (NOTES-EQUIPE-1221) : ajoutée, lue, retirée ; vide ou d’une autre demande : rien', async () => {
+    const [a, b] = [ids.prise!, ids.exception!];
+    await ajouterNote(base.db, { dossierId: a, note: '  Renvoi de la 19122  ', auteur: 'equipe@example.test' });
+    await ajouterNote(base.db, { dossierId: a, note: '   ', auteur: 'equipe@example.test' });
+    const [n, ...reste] = await notesDuDossier(base.db, a);
+    assert.deepEqual([n!.note, n!.creePar, reste.length], ['Renvoi de la 19122', 'equipe@example.test', 0]);
+    await retirerNote(base.db, { dossierId: b, id: n!.id });
+    assert.equal((await notesDuDossier(base.db, a)).length, 1);
+    await retirerNote(base.db, { dossierId: a, id: n!.id });
+    assert.equal((await notesDuDossier(base.db, a)).length, 0);
   });
 });

@@ -609,7 +609,11 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
     ? 'spam'
     : brute !== null && EXCLUSIONS_TRANSMISES.includes(brute) ? (brute as Exclusion) : null;
   const demandeurDe = (m: MessageGmail): string => (estFormulaire(m) ? m.repondreA?.adresse ?? '' : m.de.adresse).toLowerCase();
-  const demandeur = demandeurDe(premier);
+  // FORMULAIRES-MELES-1221 : Gmail range dans un même fil deux formulaires de même objet (même minute), donc deux clientes. L'identité est celle du dernier
+  // formulaire (celui auquel « Envoyer » répond) ; l'unité ne porte alors pas une seule identité : `authentifie` est faux et l'équipe garde la demande.
+  const formulaires = unite.filter((m) => estFormulaire(m));
+  const meles = new Set(formulaires.map(demandeurDe)).size > 1 && formulaires.length === unite.length;
+  const demandeur = demandeurDe(meles ? unite[unite.length - 1]! : premier);
   // R13 a sur chaque message de l'unité : tous lus sous la même identité, chacun authentifié pour son propre domaine.
   const authentifie = demandeur !== '' && unite.every((m) =>
     demandeurDe(m) === demandeur && (estFormulaire(m) && m.formulaireSigne === true

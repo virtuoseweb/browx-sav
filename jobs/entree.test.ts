@@ -193,6 +193,15 @@ describe('analyserFil : formulaire Shopify', () => {
     assert.equal(texteUnite(f).includes('Prénom Fictif'), false);
   });
 
+  it('FORMULAIRES-MELES-1221 : deux clientes rangées dans un même fil par Gmail : jamais authentifié, identité du dernier formulaire', () => {
+    const autre = { ...form(FORMULAIRE), id: 'm2', repondreA: { nom: '', adresse: 'autre@exemple.test' }, date: Date.parse('2026-11-09T12:00:00Z') };
+    const f = retenu(fil({ ...form(FORMULAIRE), id: 'm1', date: Date.parse('2026-11-09T10:00:00Z') }, autre));
+    assert.equal(f.demandeur, 'autre@exemple.test');
+    assert.equal(f.expediteur.authentifie, false);
+    const meme = retenu(fil({ ...form(FORMULAIRE), id: 'm1', date: Date.parse('2026-11-09T10:00:00Z') }, { ...form(FORMULAIRE), id: 'm2', date: Date.parse('2026-11-09T12:00:00Z') }));
+    assert.equal(meme.demandeur, CLIENTE);
+  });
+
   it('faits de la demande : n° bouche-trou absent du texte et des n° cités, écart e-mail du corps / Reply-To compté, faits en mémoire', () => {
     const avec = (commande: string, email = CLIENTE) => retenu(fil(form(FORMULAIRE.replace('Numéro de commande: 15400', `Numéro de commande: ${commande}`).replace('E-mail: cliente@exemple.test', `E-mail: ${email}`))));
     for (const n of ['0000', '00000', '12345', '11111']) {

@@ -144,6 +144,33 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  # Facture envoyée à la cliente quand sa commande est expédiée (jobs/factures.ts, FACTURE-AUTO-1221) : après chaque passage. Coupé tant que factures_envoi_auto
+  # ≠ oui en base : ni appel Shopify, ni envoi. Son échec ne fait jamais échouer le run.
+  factures:
+    needs: passage
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Factures
+        run: node jobs/factures.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
   # Route d'ombre fil_humain (jobs/ombre-humain.ts, docs/architecture.md) : job à part, après le passage (même run, donc même groupe de concurrence),
   # avec son propre délai : les 20 minutes du passage restent les siennes. Le nombre de conversations rejouées vient du réglage ombre_fils_par_passage
   # (page Réglages, 1 à 100) : ≈ 6 s par conversation mesurées (6 en 35 s), soit ≈ 10 min à 100 ; étape 20 min, juge 10 min, job 35 min (marge plus checkout et npm ci). Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :

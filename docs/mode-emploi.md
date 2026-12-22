@@ -161,7 +161,7 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 
 ### Ce qu’on lit sur la page
 
-- **En bref** : une phrase sur le sujet. Exemple : « Elle demande où est son colis. »
+- **En bref** : une phrase sur le sujet, sur fond rose quand c’est à vous de répondre, vert quand la demande est traitée ou réglée. Exemple : « Elle demande où est son colis. »
   Pour « Autre » et « Question à la cliente », il n’y a pas de phrase : rien n’est deviné.
   Quand le service vous laisse la demande pour une raison précise, une seconde ligne la dit : « Je vous la laisse : photos à regarder. »
   Quand la cliente a joint une pièce que nous n’avions pas demandée, la raison dit « pièce jointe non demandée ». Le service lit le texte du message ; si ses deux lectures s’accordent sur un sujet, une ligne de plus le dit : « Le texte parle de : erreur de produit. » Rien n’est répondu, la demande reste à vous.
@@ -170,9 +170,13 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 - **La conversation** : ses messages et les réponses envoyées, du plus ancien au plus récent.
   Chaque réponse porte sa mention : « réponse du service », « réponse de l’équipe » ou « écrite dans Gmail ».
   Une pièce jointe est signalée « Pièce jointe » : ouvrez Gmail pour la voir.
+- **Notes**, dans la colonne de droite : « Ajouter une note » écrit un mot pour vos collègues (1 000 caractères au plus). Il n’est jamais envoyé à la cliente. « Retirer » l’efface.
+  La note de la commande dans Shopify s’affiche au même endroit, et « Renvoyée avec la commande … » quand une autre commande de la cliente la cite. Un n° de commande écrit dans une note ouvre la commande.
+- **Deux clientes dans une conversation** : si Gmail a rangé ensemble deux formulaires de deux clientes, un avertissement le dit. Rien ne part seul : vérifiez à qui vous répondez.
 - **Ce que j’ai vérifié** : seulement des faits qui ont une source. Chaque ligne dit d’où elle vient : Shopify, Futurlog ou Service.
   - « Commande #15400 du 3 novembre, expédiée » ;
   - « Remise à Colis Privé le 8 novembre » ;
+  - « Colis déjà préparé chez Futurlog : trop tard pour changer l’adresse, le point relais ou les produits » : n’acceptez plus de modification ;
   - « Dernier mouvement il y a 2 jours », ou « Pas de mouvement depuis 5 jours » en orange (si cette ligne manque, ce n’est pas un signe que tout va bien) ;
   - « Réclamation envoyée à Futurlog le 13 novembre » ;
   - « Futurlog vérifié il y a 2 h », ou « Pas encore de nouvelle de Futurlog ».
@@ -218,7 +222,7 @@ Le service peut avoir déjà écrit une réponse dans « Votre réponse » (voir
 3. Cliquez « Envoyer ».
 
 Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 19 h 30. »
-**Annuler** est possible tant que la réponse n’a pas commencé à partir, dans le bloc « Répondre » ou dans la notification.
+**Annuler** est possible tant que la réponse n’a pas commencé à partir, dans le bloc « Répondre » ou dans la notification. Votre texte revient alors dans « Votre réponse » : corrigez-le et renvoyez-le.
 Si la page est restée ouverte longtemps, rechargez-la : un « Annuler » encore affiché peut répondre « Trop tard ».
 
 **Réponse préparée.** À chaque tournée, le service écrit une réponse pour les demandes qui vous attendent. Vous la trouvez déjà dans « Votre réponse », sous la phrase « Réponse préparée : relisez-la avant d’envoyer. ». Rien ne part : corrigez-la, effacez-la ou envoyez-la.
@@ -285,6 +289,8 @@ Quand le service n’a pas pu lire un montant, la fiche le dit (« Le service n�
 Le service ne prépare pas de fiche quand la cliente demande seulement où en est son remboursement, ni quand elle écrit qu’elle ne veut pas être remboursée.
 
 Les fiches à traiter se trouvent sur la page « À confirmer » (entrée du menu, et lien « … remboursement(s) à valider » sur Aujourd’hui, dans « À vous ») et sur la page de la demande, qui porte aussi le lien « Voir tous les remboursements à valider ». Elles comptent aussi dans « Un geste de votre équipe », même si la demande a été close. Tant qu’une fiche n’est pas faite, refusée ou close « Plus lieu d’être », la demande n’est jamais close faute de nouvelles ; une fiche close « Plus lieu d’être » laisse la demande se clore après 30 jours sans nouvelles, et ne se rouvre pas.
+
+**En attente de la cliente** : si vous lui avez répondu et qu’elle n’a pas encore écrit, la fiche passe dans cette partie, plus bas, et ne compte plus dans le menu. Elle revient dans « à valider » dès que la cliente répond, ou après 7 jours. Un remboursement que vous avez demandé vous-même n’y va jamais.
 
 1. **Je valide ce remboursement** : cochez « Je confirme : j’ai vérifié la commande et le montant », puis cliquez. Valider ne rembourse rien.
 2. La fiche passe à « À faire dans Shopify » et donne la marche à suivre : ouvrir la commande (lien « Ouvrir la commande dans Shopify »), vérifier ce qui a déjà été remboursé, rembourser le montant.
@@ -501,6 +507,8 @@ L’application refuse aussi un lien qui ne commence pas par « https:// », des
 **Ce qu’il me manque pour répondre seule.** En bas de la page « Réponses types », les informations qui ne se trouvent pas sur le site, de la plus demandée à la moins demandée, chacune avec son champ. Écrivez celles que vous connaissez et cliquez « Enregistrer » : elles sont gardées comme écrites par vous. Une information déjà écrite dans le texte de la réponse n’y figure plus. Un montant s’écrit comme « 14,99 € », ici comme dans le texte d’une réponse ; les frais de livraison de « Livraison dans un pays et ses îles » s’écrivent avec le pays, le service n’en propose aucun. Un document à joindre (PDF) ne s’ajoute pas encore ici. La réponse « Marque non distribuée » ne sert plus telle quelle : sa page ne se modifie pas, Simon la réécrira. Si la page dit « Les valeurs proposées ne peuvent pas être lues pour l’instant », réessayez dans quelques minutes : les comptes « à vérifier » ne sont pas faits.
 
 **Valeurs à renseigner.** Certaines réponses gardent une case « À renseigner », par exemple le pays desservi ou le lien d’une formation. Tant qu’une case reste dans le texte, la réponse ne part jamais. Pour la remplir : ouvrez la réponse, écrivez la valeur dans « Valeurs à renseigner » (un lien commence par « https:// »), cochez la confirmation et enregistrez. Une valeur fait au plus 120 signes (300 pour un lien) ; une adresse internet n’est acceptée que dans un champ de lien ; enregistrer sans aucune valeur écrite est refusé avec un message qui le dit. Ne retirez pas la case du texte : c’est la valeur écrite qui la remplace. Les informations « À préciser plus tard » (noms reconnus, produit du catalogue, pièce jointe) ne se saisissent pas encore ici.
+
+**Envoyer la facture quand la commande est expédiée.** Coupé au départ ; Simon l’ouvre le jour où vous arrêtez Simple Invoice (sinon la cliente reçoit deux factures). Ouvert, la cliente reçoit sa facture en PDF à la tournée qui suit l’expédition complète de sa commande. Une seule facture part par commande, jamais pour une commande annulée, gratuite ou remboursée. La page de la commande dit « Facture : envoyée le … ». Si un envoi est incertain, Aujourd’hui le dit dans « Ce qui n’a pas pu être fait » : regardez dans les messages envoyés de Gmail.
 
 ## 12 bis. Base de connaissance
 

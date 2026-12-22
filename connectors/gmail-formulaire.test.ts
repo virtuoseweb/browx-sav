@@ -127,6 +127,13 @@ describe('formulaire avec photos : message déposé', () => {
     assert.equal(corpsFormulaire([['Message', 'Texte'], ['Nom\r\nX: y', 'Z']]), 'Nom X  y:\nZ\nMessage:\nTexte\n');
   });
 
+  it('objet propre à chaque dépôt : deux clientes dans la même minute ne partagent pas une conversation Gmail', () => {
+    const objet = () => relu(construireMimeFormulaire(CLE, BOITE, demande()).mime).objet;
+    const [a, b] = [objet(), objet()];
+    assert.notEqual(a, b);
+    assert.match(a, /\([0-9a-f]{6}\)$/);
+  });
+
   it('typePhoto : signature du contenu', () => {
     assert.equal(typePhoto(JPEG), 'image/jpeg');
     assert.equal(typePhoto(PNG), 'image/png');

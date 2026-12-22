@@ -1115,6 +1115,7 @@ export const DEMANDE = {
   // Historique (réunion du 17/12) : qui a écrit, d'un coup d'œil ; une pastille de couleur constante par auteur.
   qui: { cliente: 'Cliente', equipe: 'Équipe', gmail: 'Équipe, dans Gmail', service: 'Service automatique', futurlog: 'Futurlog', nous: 'Brow.X', autre: 'Autre expéditeur' },
   conversationVide: 'Aucun message pour l’instant.',
+  clientesMelangees: (nom: string | null) => `Gmail a rangé ici les messages de deux clientes différentes. « Envoyer » répond à ${nom ?? 'la dernière'}. Répondez à l’autre depuis Gmail.`,
   conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,
   // Ce que j'ai vérifié : seulement les faits qui ont une source.
   verifie: 'Ce que j’ai vérifié',
@@ -1125,6 +1126,7 @@ export const DEMANDE = {
   commandeIntrouvable: (numero: string) => `Commande ${numero} introuvable dans Shopify`,
   remise: (transporteur: string, jour: string) => `Remise à ${transporteur} le ${jour}`,
   remiseSansNom: (jour: string) => `Remise au transporteur le ${jour}`,
+  colisPrepare: 'Colis déjà préparé chez Futurlog : trop tard pour changer l’adresse, le point relais ou les produits',
   immobile: (jours: number) => `Pas de mouvement depuis ${jours} jours`,
   suiviInterrompu: (jours: number) => `Suivi interrompu chez Futurlog\u00a0: expédiée il y a ${jours}\u00a0jours, sans nouvelle étape`,
   mouvement: (jours: number) => (jours === 0 ? 'Dernier mouvement aujourd’hui' : `Dernier mouvement il y a ${jours} jour${jours > 1 ? 's' : ''}`),
@@ -2035,6 +2037,14 @@ export const SIMULE = {
 
 // H9, tranche 5 : fiche de feu vert du remboursement (components/fiche-remboursement.tsx, page /remboursements, page d'une demande). Le service
 // prépare ; une personne valide ou refuse, puis rembourse elle-même dans Shopify. Rien ne part vers Shopify depuis l'application.
+// Notes internes d'une demande et note de la commande dans Shopify (NOTES-EQUIPE-1221, réunion du 21/12).
+export const NOTES = {
+  titre: 'Notes', interne: 'Visible par l’équipe seulement', ajouter: 'Ajouter une note', champ: 'Votre note', enregistrer: 'Enregistrer', retirer: 'Retirer',
+  shopify: (commande: string) => `Note de la commande ${commande} dans Shopify`,
+  renvoi: 'Renvoyée avec la commande',
+  illisibles: 'Vos notes n’ont pas pu être lues. Rechargez la page.',
+} as const;
+
 export const REMBOURSEMENT = {
   titreListe: 'Remboursements à valider',
   ongletNavigateur: 'Remboursements à valider · SAV Brow.X',
@@ -2046,6 +2056,8 @@ export const REMBOURSEMENT = {
   voirListe: 'Voir tous les remboursements à valider',
   titreAFaire: 'Validés, à rembourser',
   videAFaire: 'Aucun remboursement validé n’attend d’être fait.',
+  titreAttente: 'En attente de la cliente',
+  aideAttente: 'Rien à faire pour l’instant. Le remboursement remonte dans « à valider » dès qu’elle répond, ou après 7 jours sans réponse.',
   titreEssais: 'Préparés en essai',
   aideEssais: 'Le service a préparé ces remboursements pour vérifier ses calculs. La cliente n’a rien reçu et aucun geste n’est demandé.',
   titreFiche: 'Remboursement',

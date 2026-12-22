@@ -35,6 +35,11 @@
   display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); border-radius: var(--r-md); background: var(--canvas);
   box-shadow: var(--o-1), inset 2px 0 0 var(--ink);
 }
+/* Réunion du 21/12 : « En bref » se voit d'un coup d'œil ; bordeaux quand c'est à l'équipe de répondre, vert quand c'est réglé ou traité. */
+.dm-bref[data-groupe='aVous'] { background: var(--marque-pale); box-shadow: var(--o-1), inset 4px 0 0 var(--marque); }
+.dm-bref[data-groupe='aVous'] .dm-etiquette { color: var(--marque-deep); }
+.dm-bref[data-groupe='reglees'], .dm-bref[data-groupe='traitees'] { background: var(--success-soft); box-shadow: var(--o-1), inset 4px 0 0 var(--success-deep); }
+.dm-bref p:first-of-type { font-weight: 500; }
 .dm-bref p { font-size: 16px; line-height: 24px; letter-spacing: 0; } /* body-md (§3) ; lot U8 : -0,32 px hors échelle */
 .dm-bref .secondaire { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; }
 
@@ -472,3 +477,13 @@
 .dm-attente-texte { flex-basis: 100%; margin: 0; padding: var(--e-3); border-radius: var(--r-sm); background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* « À corriger » (Votre avis) a l'allure d'un bouton ; « Envoyer la correction » est noir plein (.bouton-encre, globals.css). */
 .dm-service-corriger > summary { width: fit-content; padding: 0 var(--e-3); border: 1px solid var(--ink); border-radius: var(--r-sm); font-weight: 600; }
+
+/* Notes de la demande (NOTES-EQUIPE-1221) : note de la commande dans Shopify et notes internes de l'équipe, dans la colonne de droite. */
+.dm-notes { gap: var(--e-2); padding: var(--e-3); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.dm-note { padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--warning-soft); }
+.dm-note-texte { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dm-note-pied { display: flex; align-items: center; justify-content: space-between; gap: var(--e-2); }
+.dm-note-ajout summary { cursor: pointer; font-weight: 500; }
+.dm-note-ajout form { display: grid; gap: var(--e-2); margin-top: var(--e-2); justify-items: start; }
+.dm-note-ajout .champ-etiquete, .dm-note-ajout textarea { width: 100%; }
+@media (max-width: 600px) { .dm-note-ajout summary, .dm-note-pied button { min-height: var(--cible-tactile); } .dm-note-ajout summary { display: flex; align-items: center; } }

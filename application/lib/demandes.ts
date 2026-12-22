@@ -295,6 +295,7 @@ export function notificationDemande(r: Recherche, f: FaitsNotification): Notific
 // service n'a pas revue depuis 3 jours ne dit plus rien ; immobile à partir de 5 jours. Recopiées ici pour garder ce fichier sans base : la
 // concordance est vérifiée par lib/demandes.spec.ts.
 export const ETATS_EN_ROUTE_DEMANDE: readonly number[] = [40, 55, 60];
+export const ETAT_COLISE_DEMANDE = 35; // jobs/entree.ts etatFuturlog : colisée, pas encore remise au transporteur
 export const FRAICHEUR_JOURS_DEMANDE = 3;
 export const SEUIL_IMMOBILE_DEMANDE = 5;
 // État 40 figé : au-delà de 15 jours sans nouvelle étape, « suivi interrompu » et non « immobile » (SEUIL_SUIVI_INTERROMPU_JOURS). Un enlèvement à
@@ -364,6 +365,8 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
       if (o.etat === 40 && j > SEUIL_SUIVI_INTERROMPU_DEMANDE) faits.push({ texte: DEMANDE.suiviInterrompu(j), source: 'futurlog', alerte: true });
       else faits.push(j >= SEUIL_IMMOBILE_DEMANDE ? { texte: DEMANDE.immobile(j), source: 'futurlog', alerte: true } : { texte: DEMANDE.mouvement(j), source: 'futurlog' });
     }
+    // Règle de Brow.X (2026-12-16 et réunion du 21/12) : colisée chez Futurlog, la commande ne se modifie plus, même si Shopify la dit encore « pas expédiée ».
+    if (o !== undefined && o.etat === ETAT_COLISE_DEMANDE) faits.push({ texte: DEMANDE.colisPrepare, source: 'futurlog', alerte: true });
     // Livré chez Futurlog (état 90) : dit en clair, avec le jour où le service l'a vu livré (sinon le jour de l'état), à côté de l'état Shopify.
     if (o !== undefined && o.etat === 90) faits.push({ texte: DEMANDE.livreFuturlog(jour(o.livreeVue ?? o.etatDepuis, maintenant)), source: 'futurlog' });
     for (const t of e.tickets.filter((x) => x.commande === numero).sort((a, b) => a.le.getTime() - b.le.getTime())) {
