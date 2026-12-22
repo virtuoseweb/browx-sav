@@ -125,6 +125,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   `redaction_envoi = envoi`, un e-mail de Futurlog laissé à l'équipe (hors premier e-mail du ticket) fait écrire par la voie C une suite à la cliente avec les échanges du fil et la réponse
   du logisticien (en mémoire, jamais gardée) ; un état n'y est dit que rapporté au logisticien ; rien de neuf, l'équipe ou la cliente ont écrit depuis, juge réservé : rien ne part.
   Une reprise prend le code d'envoi `REDACTION:<id>` (une par rédaction) ; l'exception « réponse de Futurlog à lire » reste (`jobs/passage.ts suivreMailFuturlog`).
+  Amendé le 2026-12-22 (même demande, `ELAGAGE-REDACTION-1222`) : pour un texte qui part seul, une phrase refusée par le code (date, mot commercial, promesse, état non prouvé)
+  est retirée ; le reste repasse tous les contrôles et le juge, qui exige une réponse à toute la demande, sinon l'équipe (`core/redaction.ts elaguerPhrases`).
 
 ## Secrets
 
