@@ -1,5 +1,5 @@
 // Réponses types Futurlog enregistrées par l'équipe (migration 0101, réunion du 21/12 : « permettre la sauvegarde des réponses types et des nouveaux
-// tickets Futurlog »). Enregistrées depuis « Échanges avec Futurlog » d'une demande (case « Garder comme réponse type Futurlog »), proposées ensuite dans
+// tickets Futurlog »). Écrites, modifiées et supprimées dans « Réponses types Futurlog » (/modeles/futurlog, 2026-12-22), ou enregistrées depuis « Échanges avec Futurlog » d'une demande (case « Garder comme réponse type Futurlog »), proposées ensuite dans
 // « Réponses types Futurlog » à côté de F1 à F9, remplies pour la commande choisie (application/lib/modeles-futurlog.ts remplirFuturlog), envoyées
 // seulement au clic. Le n° de commande et le n° de ticket du message deviennent {numero_commande} et {numero_ticket} : la réponse type sert pour
 // une autre commande. Aucun service, aucun job, ni l'IA ne lisent ce module.
@@ -34,14 +34,32 @@ export function listerModelesFuturlogEquipe(db: Pick<Db, 'select'>): Promise<Mod
   return db.select().from(modelesFuturlogEquipe).orderBy(asc(modelesFuturlogEquipe.titre), asc(modelesFuturlogEquipe.id));
 }
 
-export async function creerModeleFuturlogEquipe(db: Pick<Db, 'insert'>, d: { titre: string; sujet: string | null; texte: string; auteur: string }): Promise<IssueModeleFuturlog> {
+export async function lireModeleFuturlogEquipe(db: Pick<Db, 'select'>, id: number): Promise<ModeleFuturlogEquipe | null> {
+  return (await db.select().from(modelesFuturlogEquipe).where(eq(modelesFuturlogEquipe.id, id)))[0] ?? null;
+}
+
+interface SaisieModele { titre: string; sujet: string | null; texte: string }
+export function controlerModele(d: SaisieModele): { ok: true; valeurs: SaisieModele } | { ok: false; code: 'titre_invalide' | 'texte_invalide' } {
   const titre = net(d.titre);
   const sujet = d.sujet === null || net(d.sujet) === '' ? null : net(d.sujet);
   const texte = d.texte.replace(/\r\n?/g, '\n').trim();
   if (titre === '' || [...titre].length > TITRE_MODELE_FUTURLOG_MAX) return { ok: false, code: 'titre_invalide' };
   if (texte === '' || [...texte].length > 5000 || (sujet !== null && [...sujet].length > 200)) return { ok: false, code: 'texte_invalide' };
-  const [l] = await db.insert(modelesFuturlogEquipe).values({ titre, sujet, texte, creePar: d.auteur.slice(0, 200) }).returning({ id: modelesFuturlogEquipe.id });
+  return { ok: true, valeurs: { titre, sujet, texte } };
+}
+
+export async function creerModeleFuturlogEquipe(db: Pick<Db, 'insert'>, d: SaisieModele & { auteur: string }): Promise<IssueModeleFuturlog> {
+  const c = controlerModele(d);
+  if (!c.ok) return c;
+  const [l] = await db.insert(modelesFuturlogEquipe).values({ ...c.valeurs, creePar: d.auteur.slice(0, 200) }).returning({ id: modelesFuturlogEquipe.id });
   return { ok: true, id: l!.id };
+}
+
+export async function modifierModeleFuturlogEquipe(db: Pick<Db, 'update'>, id: number, d: SaisieModele): Promise<IssueModeleFuturlog> {
+  const c = controlerModele(d);
+  if (!c.ok) return c;
+  const l = await db.update(modelesFuturlogEquipe).set(c.valeurs).where(eq(modelesFuturlogEquipe.id, id)).returning({ id: modelesFuturlogEquipe.id });
+  return l.length === 0 ? { ok: false, code: 'introuvable' } : { ok: true, id };
 }
 
 export async function supprimerModeleFuturlogEquipe(db: Pick<Db, 'delete'>, id: number): Promise<IssueModeleFuturlog> {
