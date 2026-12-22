@@ -44,7 +44,7 @@ export async function ecarter(f: FormData): Promise<void> {
 }
 
 // Clore toutes les demandes d'avant une date (Brow.X, 2026-12-19) : administration seule, case de confirmation cochée, même geste et même journal
-// que « C'est réglé » (lib/clore-anciennes.ts). Réclamations Futurlog et envois en cours restent ouverts.
+// que « C'est réglé » (lib/clore-anciennes.ts). Réclamations Futurlog, envois en cours et demandes qui attendent la cliente restent ouverts.
 export async function cloreAvant(f: FormData): Promise<void> {
   const auteur = await membre();
   if (roleDe(auteur, autorisee(auteur), process.env.ADRESSES_ADMIN) !== 'admin') redirect('/notifications/anciennes');

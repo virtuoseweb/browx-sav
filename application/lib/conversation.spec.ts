@@ -175,7 +175,7 @@ describe('aperçu d\'un message', () => {
 });
 
 // Lot U4 : la conversation de l'équipe, sans décision ni identifiant.
-import { messagesEquipe } from './conversation.ts';
+import { messagesEquipe, reponseDeLEquipe } from './conversation.ts';
 describe('messagesEquipe (lot U4)', () => {
   const manuelEnvoye = (id: number, h: number): ElementChronologie => ({ ...(manuel(id, h, 'envoye') as Extract<ElementChronologie, { genre: 'envoi_manuel' }>) });
   it('cliente et nous, dans l\'ordre du temps ; un brouillon n\'est pas un message', () => {
@@ -192,5 +192,10 @@ describe('messagesEquipe (lot U4)', () => {
     const autre = { ...(envoi(2, 9, 1) as Extract<ElementChronologie, { genre: 'envoi' }>), filId: 'f2' };
     const r = messagesEquipe([envoi(1, 9, 1, 'planifie'), autre], [msg('n1', 9, BOITE)], BOITE);
     assert.deepEqual(r.map((x) => x.auteur), [{ de: 'nous', par: 'gmail' }]);
+  });
+  it('accusé automatique de la boîte : ni l\'équipe ni le service, et il ne prend pas l\'envoi du vrai message ; automatique chez la cliente : la cliente', () => {
+    const r = messagesEquipe([envoi(2, 9, 1)], [{ ...msg('c1', 8), automatique: true }, { ...msg('a1', 9, BOITE, 0), automatique: true }, msg('n1', 9, BOITE, 5)], BOITE);
+    assert.deepEqual(r.map((x) => x.auteur), [{ de: 'cliente' }, { de: 'nous', par: 'accuse' }, { de: 'nous', par: 'service' }]);
+    assert.deepEqual(r.map((x) => reponseDeLEquipe(x.auteur)), [false, false, false]);
   });
 });

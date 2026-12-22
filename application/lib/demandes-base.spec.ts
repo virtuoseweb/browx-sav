@@ -17,6 +17,7 @@ import { ticketsManuels } from '../../store/schema-fils.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
 import {
+  suiteApresClotureEnBase,
   attendFuturlogEnBase, futurlogARepondu, futurlogDepuisEnBase, closeEnBase, derniereDecisionAttenteEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
@@ -327,6 +328,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       repondueDansGmail: repondueDansGmailEnBase, reponsePrevueEnAttente: reponsePrevueEnAttenteEnBase,
       ombreTraite: ombreTraiteEnBase, serviceEnvoiDepuis: serviceEnvoiDepuisEnBase, ticketService: ticketServiceEnBase, derniereAttente: derniereDecisionAttenteEnBase,
       futurlogDepuis: futurlogDepuisEnBase, futurlogARepondu, attendFuturlog: attendFuturlogEnBase,
+      apresCloture: suiteApresClotureEnBase,
     }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'attente', reglee: 'reglees', service: 'autre', envoiIncertain: 'aVous',

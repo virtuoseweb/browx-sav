@@ -16,6 +16,8 @@ import { STATUT_TICKET_PORTAIL } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { ticketsDuDossier } from '../../../../../store/messages-portail.ts';
 import type { TicketDuDossier } from '../../../../../store/messages-portail.ts';
+import { manuelsDuTicket, nouveauxTickets, pasEncoreReleves } from '../../../../lib/fil-futurlog.ts';
+import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts';
 import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
 import { annulerMessageFuturlog, ecrireAFuturlog, retirerModeleFuturlog } from './commandes-futurlog.ts';
@@ -63,6 +65,36 @@ const ETAT_MANUEL: Record<TicketManuelLu['statut'], string> = {
   ambigu: 'issue incertaine : vérifiez dans MyFuturLog avant de le renvoyer', annule: 'retiré',
 };
 
+// Tickets et messages du dossier, lus une fois pour la conversation et pour cette section. Ne rejette jamais : une lecture en échec donne `tickets`
+// null, dit ici, et la conversation de la cliente s'affiche sans eux.
+export async function lireEchangesFuturlog(dossierId: number, commandes: readonly string[]): Promise<EchangesLus> {
+  try {
+    const { db } = base();
+    const [tickets, manuels] = await Promise.all([
+      ticketsDuDossier(db, dossierId, commandes).catch(() => null),
+      ticketsManuelsDuDossier(db, dossierId).catch(() => [] as TicketManuelLu[]),
+    ]);
+    return { tickets, manuels };
+  } catch {
+    return { tickets: null, manuels: [] };
+  }
+}
+
+const piecesMyFuturLog = (n: number): string => (n === 1 ? '1 pièce jointe (dans MyFuturLog)' : `${n} pièces jointes (dans MyFuturLog)`);
+
+// Message échangé avec Futurlog, à sa place dans la conversation (HISTORIQUE-FUTURLOG-1222) : lecture seule ; répondre et retirer se font plus bas.
+export function MessageFuturlog({ m, maintenant }: { m: MessageFuturlogDuFil; maintenant: Date }) {
+  const detail = [m.ticket === null ? 'nouveau ticket' : `ticket n°\u00a0${m.ticket}`, m.commande === null ? null : `commande ${m.commande}`, m.statut === null || m.statut === 'envoye' ? null : ETAT_MANUEL[m.statut]];
+  return (
+    <li className="dm-message" data-auteur={m.sens === 'futurlog' ? 'futurlog' : 'nous'} data-qui={m.sens} data-fil-futurlog={m.ticket ?? ''}>
+      <TeteMessage qui={m.sens} detail={detail.filter((x) => x !== null).join(' · ')} le={m.le} maintenant={maintenant} />
+      {m.sujet !== null && <p className="fort marge-nulle">{m.sujet}</p>}
+      <TexteMessage texte={m.texte === '' ? '(message sans texte)' : m.texte} id={`texte-fil-futurlog-${m.cle}`} />
+      {m.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{piecesMyFuturLog(m.pieces)}</span>}
+    </li>
+  );
+}
+
 function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossierId: number; maintenant: Date }) {
   return (
     <li className="dm-message" data-auteur="nous" data-qui="equipe" data-futurlog-manuel={m.statut}>
@@ -82,12 +114,18 @@ function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossie
 
 function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande> }) {
   const statut = STATUT_TICKET_PORTAIL[t.statut as keyof typeof STATUT_TICKET_PORTAIL] ?? STATUT_TICKET_PORTAIL.autre;
-  // Nos messages déjà relevés au portail y figurent : seuls ceux qui n'y sont pas encore (en attente, ou envoyés depuis le dernier relevé) s'ajoutent.
-  const aAjouter = manuels.filter((m) => m.statut !== 'envoye' || (m.envoyeLe !== null && m.envoyeLe > t.releveLe));
-  const fil = [
-    ...t.messages.map((m) => ({ le: m.le, cle: `p${m.id}`, portail: m, manuel: null })),
-    ...aAjouter.map((m) => ({ le: m.envoyeLe ?? m.creeLe, cle: `m${m.id}`, portail: null, manuel: m })),
-  ].sort((a, b) => a.le.getTime() - b.le.getTime());
+  const aAjouter = pasEncoreReleves(t, manuels);
+  const releves = t.messages.length === 0 ? null : (
+    <ol className="dm-messages" data-source="futurlog">
+      {t.messages.map((m) => (
+        <li key={m.id} className="dm-message" data-auteur={m.auteur === 'futurlog' ? 'futurlog' : 'nous'} data-qui={m.auteur === 'futurlog' ? 'futurlog' : 'aFuturlog'}>
+          <TeteMessage qui={m.auteur === 'futurlog' ? 'futurlog' : 'aFuturlog'} le={m.le} maintenant={maintenant} />
+          <TexteMessage texte={m.texte === '' ? '(message sans texte)' : m.texte} id={`texte-futurlog-${m.id}`} />
+          {m.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{piecesMyFuturLog(m.pieces)}</span>}
+        </li>
+      ))}
+    </ol>
+  );
   const manquants = t.messagesChezFuturlog - t.messages.length;
   const formulaire = (
     <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-repondre={t.ticket}>
@@ -111,17 +149,15 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
         {t.commande !== null && <span className="caption secondaire">commande {t.commande}</span>}
         <Marqueur famille={statut.famille}>{statut.libelle}</Marqueur>
       </header>
-      {fil.length === 0 ? <p className="caption secondaire marge-nulle">Messages pas encore relevés : ils s’affichent après le prochain passage du service.</p> : (
-        <ol className="dm-messages" data-source="futurlog">
-          {fil.map((x) => x.manuel !== null ? <MessageManuel key={x.cle} m={x.manuel} dossierId={dossierId} maintenant={maintenant} /> : (
-            <li key={x.cle} className="dm-message" data-auteur={x.portail!.auteur === 'futurlog' ? 'futurlog' : 'nous'} data-qui={x.portail!.auteur === 'futurlog' ? 'futurlog' : 'nous'}>
-              <TeteMessage qui={x.portail!.auteur === 'futurlog' ? 'futurlog' : 'nous'} le={x.portail!.le} maintenant={maintenant} />
-              <TexteMessage texte={x.portail!.texte === '' ? '(message sans texte)' : x.portail!.texte} id={`texte-futurlog-${x.portail!.id}`} />
-              {x.portail!.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{x.portail!.pieces === 1 ? '1 pièce jointe (dans MyFuturLog)' : `${x.portail!.pieces} pièces jointes (dans MyFuturLog)`}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
+      {releves === null && aAjouter.length === 0 && <p className="caption secondaire marge-nulle">Messages pas encore relevés : ils s’affichent après le prochain passage du service.</p>}
+      {/* HISTORIQUE-FUTURLOG-1222 : les messages relevés se lisent dans la conversation, à leur date ; repliés ici, sauf quand Futurlog attend notre réponse. */}
+      {releves !== null && (t.statut === 'attente_nous' ? releves : (
+        <details className="dm-futurlog-nouveau" data-futurlog-replie>
+          <summary className="caption">{t.messages.length === 1 ? 'Voir le message du ticket' : `Voir les ${t.messages.length} messages du ticket`}</summary>
+          {releves}
+        </details>
+      ))}
+      {aAjouter.length > 0 && <ol className="dm-messages">{aAjouter.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
       {manquants > 0 && t.messages.length > 0 && <p className="caption secondaire marge-nulle">{manquants} message{manquants > 1 ? 's' : ''} non affiché{manquants > 1 ? 's' : ''} (notes internes ou pas encore relevés).</p>}
       {/* Réunion du 17/12 : le formulaire de réponse est replié derrière un bouton, sauf quand Futurlog attend notre réponse ; le fil se lit d'abord. */}
       {t.statut === 'attente_nous' ? formulaire : (
@@ -134,13 +170,12 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
   );
 }
 
-export async function EchangesFuturlog({ dossierId, commandes, recherche, maintenant }: {
-  dossierId: number; commandes: readonly string[]; recherche: Record<string, string | string[] | undefined>; maintenant: Date;
+export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, maintenant }: {
+  dossierId: number; commandes: readonly string[]; lus: Promise<EchangesLus>; recherche: Record<string, string | string[] | undefined>; maintenant: Date;
 }) {
   const { db } = base();
-  const [tickets, manuels, reglages, modeles, etats] = await Promise.all([
-    ticketsDuDossier(db, dossierId, commandes).catch(() => null),
-    ticketsManuelsDuDossier(db, dossierId).catch(() => [] as TicketManuelLu[]),
+  const [{ tickets, manuels }, reglages, modeles, etats] = await Promise.all([
+    lus,
     reglagesEnvoiManuel(db).catch(() => null),
     modelesFuturlog(db).catch(() => [] as ModeleFuturlog[]),
     etatsFuturlogDe(db, [...commandes]).catch(() => null),
@@ -159,8 +194,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
   const noteModele = typeof recherche.modele === 'string' ? NOTES_MODELE[recherche.modele] ?? null : null;
   const valides = commandes.filter((c) => /^#\d{5}$/.test(c));
   // Nouveaux tickets écrits depuis le dossier : affichés à part tant que le relevé ne les a pas encore rattachés.
-  const connus = new Set((tickets ?? []).map((t) => t.ticket));
-  const nouveaux = manuels.filter((m) => m.ticketCible === null && (m.ticketFuturlog === null || !connus.has(m.ticketFuturlog)) && m.statut !== 'annule');
+  const nouveaux = nouveauxTickets(tickets, manuels);
   return (
     <section className="section" aria-labelledby="titre-futurlog" id="futurlog">
       <h2 id="titre-futurlog" className="display-sm">Échanges avec Futurlog</h2>
@@ -172,7 +206,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour cette demande.</p>}
       {(tickets ?? []).map((t) => (
         <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs}
-          manuels={manuels.filter((m) => m.statut !== 'annule' && (m.ticketCible === t.ticket || (m.ticketCible === null && m.ticketFuturlog === t.ticket)))} />
+          manuels={manuelsDuTicket(t.ticket, manuels)} />
       ))}
       {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
       {/* Replié par défaut, même sans ticket (réunion du 17/12) : le formulaire ouvert repoussait « Répondre » de 500 px ; un clic l'ouvre. */}

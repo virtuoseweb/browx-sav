@@ -26,6 +26,8 @@ import { DocumentsCommande } from '../../../../components/documents-commande.tsx
 import { extraireTva } from '../../../../../core/tva.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
+import { resumeDemande, resumeVide } from '../../../../lib/resume-demande.ts';
+import type { EnqueteEquipe } from '../../../../lib/enquete-equipe.ts';
 import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
 import { ReponseSimulee } from '../../../../components/reponse-simulee.tsx';
 import { base } from '../../../../lib/base.ts';
@@ -74,7 +76,10 @@ import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
-import { EchangesFuturlog } from './echanges-futurlog.tsx';
+import { BrouillonGmail } from './brouillon-gmail.tsx';
+import { EchangesFuturlog, MessageFuturlog, lireEchangesFuturlog } from './echanges-futurlog.tsx';
+import { intercaler, messagesFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
+import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { EnvoisProgrammes } from './envoi-programme.tsx';
 import { NotesDemande } from './notes.tsx';
 import { LiensDirects } from './liens-directs.tsx';
@@ -304,10 +309,23 @@ function MessagesSansCorps({ chronologie, supprimee = false }: { chronologie: El
   );
 }
 
-async function ConversationLue({ demande, lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse }: {
+// Une ligne de la conversation déjà rendue, avec son heure : les messages Futurlog s'y intercalent sans changer son ordre ni ses rangs.
+interface LigneDuFil { le: Date; premier: boolean; rendu: ReactNode }
+function ListeDuFil({ lignes, futurlog, maintenant }: { lignes: LigneDuFil[]; futurlog: MessageFuturlogDuFil[]; maintenant: Date }) {
+  return (
+    <ol className="dm-messages" data-source="gmail">
+      {intercaler(lignes, futurlog).map((e) => (e.de === 'futurlog' ? <MessageFuturlog key={e.x.cle} m={e.x} maintenant={maintenant} /> : e.x.rendu))}
+    </ol>
+  );
+}
+async function FilAvecFuturlog({ lignes, echanges, maintenant }: { lignes: LigneDuFil[]; echanges: Promise<EchangesLus>; maintenant: Date }) {
+  return <ListeDuFil lignes={lignes} futurlog={messagesFuturlogDuFil(await echanges)} maintenant={maintenant} />;
+}
+
+async function ConversationLue({ demande, lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse, echanges }: {
   demande: DonneesDemande;
   lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; boite: string | null; demandeur: string | null; maintenant: Date; dossierId: number;
-  cartesParReponse: ReadonlyMap<string, string>;
+  cartesParReponse: ReadonlyMap<string, string>; echanges: Promise<EchangesLus>;
 }) {
   const l = await lecture;
   // Conversation supprimée dans Gmail (404) : dite comme telle, jamais « réessayez » ; le service ne la redemande plus.
@@ -347,17 +365,19 @@ async function ConversationLue({ demande, lecture, chronologie, boite, demandeur
   // Réunion du 21/12 : Gmail range parfois les formulaires de deux clientes dans la même conversation (même objet, même minute) : on le dit.
   const melangees = clientesDesFormulaires(l.valeur, boite);
   if (messages.length === 0) return <p className="secondaire marge-nulle">{DEMANDE.conversationVide}</p>;
+  const lignes = filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i): LigneDuFil => (x.genre === 'origine'
+    ? { le: x.le, premier: true, rendu: <Origine key={i} e={x} rang={i + 1} /> }
+    : { le: new Date(x.m.message.date), premier: false, rendu: <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
+      traduction={traductionDe(x.m.message.id)}
+      enregistrer={<Suspense fallback={null}><EnregistrerLu x={demande} texte={texteAEnregistrer(x.m.message.texte)} /></Suspense>}
+      carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} /> }));
   return (
     <>
       {melangees.length > 1 && <p className="message-etat etat-attention" role="status" data-clientes-melangees>{DEMANDE.clientesMelangees(derniere?.de ?? null)}</p>}
-      <ol className="dm-messages" data-source="gmail">
-        {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
-          ? <Origine key={i} e={x} rang={i + 1} />
-          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
-            traduction={traductionDe(x.m.message.id)}
-            enregistrer={<Suspense fallback={null}><EnregistrerLu x={demande} texte={texteAEnregistrer(x.m.message.texte)} /></Suspense>}
-            carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} />)}
-      </ol>
+      {/* Les tickets lents ou illisibles ne retiennent jamais la conversation : elle s'affiche d'abord sans eux. */}
+      <Suspense fallback={<ListeDuFil lignes={lignes} futurlog={[]} maintenant={maintenant} />}>
+        <FilAvecFuturlog lignes={lignes} echanges={echanges} maintenant={maintenant} />
+      </Suspense>
       {l.valeur.nonLus > 0 && <p className="caption secondaire marge-nulle">{DEMANDE.conversationsNonLues(l.valeur.nonLus)}</p>}
     </>
   );
@@ -518,6 +538,7 @@ function Repondre({ x }: { x: DonneesDemande }) {
       <EnvoisProgrammes dossierId={d.id} attente={attente} enAttente={enAttente} chronologie={chronologie} lecture={x.lecture} maintenant={maintenant} annuler={annuler} />
       {/* Emplacement réservé à la réponse proposée (lot IA-5) : vide tant qu'il n'y a pas de proposition, et rien n'est annoncé. */}
       <div data-emplacement="proposition" hidden />
+      <Suspense fallback={null}><BrouillonGmail lecture={x.lecture} /></Suspense>
       {fils.length > 0 && <Suspense fallback={null}><ReponsesTypesLues x={x} /></Suspense>}
       <form action={repondre} className="formulaire dm-formulaire" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
         <input type="hidden" name="dossier" value={d.id} />
@@ -664,12 +685,16 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 // `validation` : fiche de validation d'une réclamation Futurlog (components/fiche-validation.tsx, construite par la page), sous la conversation.
 // `remboursement` : fiches de feu vert du remboursement de la demande (components/fiche-remboursement.tsx, construites par la page), sous la fiche de validation.
 // `marketing` : marques « réponse à la campagne » du lot M3 (components/marques-marketing.tsx), sous l'en-tête ; null : rien de rendu.
-export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null, marketing = null }: {
-  x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
+// `enqueteEnMots` : la même enquête, pour « En bref » (lib/resume-demande.ts) ; null : la phrase du sujet et la raison seules.
+export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null, marketing = null, enqueteEnMots = null }: {
+  x: DonneesDemande; enqueteEnMots?: EnqueteEquipe | null; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
   const bref = enBref(sujet);
+  // HISTORIQUE-FUTURLOG-1222 : une seule lecture des tickets, pour la conversation et pour « Échanges avec Futurlog » ; ne rejette jamais.
+  const commandesFuturlog = [...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])];
+  const echanges = lireEchangesFuturlog(d.id, commandesFuturlog);
   const numeros = numerosAffiches([...x.verifiees.numeros, d.commande]);
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
@@ -678,6 +703,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue, filDejaLu: filDejaLu(decision, chronologie.flatMap((e) => (e.genre === 'decision' ? [e] : []))) }) : null;
   // Pièce jointe non demandée : la pièce n'est jamais lue, le texte l'est ; la ligne dit le sujet quand les deux lectures s'accordent.
   const texteParle = groupe === 'aVous' && decision?.genre === 'decision' ? texteParleDe(decision.motif, { a: decision.intentionA, b: decision.intentionB }) : null;
+  const resume = resumeDemande({ groupe, sujet, demande: bref, raison, texteParle, enquete: enqueteEnMots, maintenant });
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
   const tousHumains = x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
   // Lot E1 : la réponse tapée dans Gmail, datée ; elle remplace la phrase générale ci-dessous (une seule ligne sur le même fait), et la reprend
@@ -750,12 +776,14 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
 
       <div className="dm-colonnes">
         <div className="dm-principal">
-          {(bref !== null || raison !== null || texteParle !== null) && (
+          {!resumeVide(resume) && (
             <section className="dm-bref" aria-labelledby="titre-bref" data-groupe={groupe}>
               <h2 id="titre-bref" className="dm-etiquette">{DEMANDE.enBref}</h2>
               {bref !== null && <p className="marge-nulle">{bref}</p>}
+              {resume.situation !== null && <p className="marge-nulle" data-bref-situation>{resume.situation}</p>}
               {raison !== null && <p className="marge-nulle secondaire" data-raison-laissee>{raison}</p>}
               {texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>{texteParle}</p>}
+              {resume.action !== null && <p className="marge-nulle" data-bref-action>{resume.action}</p>}
               {/* Réunion du 21/12 : de la raison au détail étape par étape (mis en évidence plus bas). */}
               {raison !== null && <a href="#service" className="dm-lien-detail">Voir le détail étape par étape</a>}
             </section>
@@ -765,13 +793,13 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             <h2 id="titre-conversation" className="display-sm">{DEMANDE.conversation}</h2>
             {x.lecture === null ? <MessagesSansCorps chronologie={chronologie} /> : (
               <Suspense fallback={<ConversationAttente />}>
-                <ConversationLue demande={x} lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} />
+                <ConversationLue demande={x} lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} echanges={echanges} />
               </Suspense>
             )}
           </section>
           {/* FIL-FUTURLOG-1218 : tickets Futurlog du dossier, leurs messages, et l'écriture à Futurlog. */}
           <Suspense fallback={null}>
-            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])]} recherche={x.recherche} maintenant={maintenant} />
+            <EchangesFuturlog dossierId={d.id} commandes={commandesFuturlog} lus={echanges} recherche={x.recherche} maintenant={maintenant} />
           </Suspense>
           {validation}
           {remboursement}

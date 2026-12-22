@@ -1,35 +1,22 @@
 'use client';
 // Recherche de la barre du haut (docs/design.md §7) : nom, adresse e-mail, téléphone, n° de commande ou n° de ticket. Envoi par l'action serveur (POST),
-// jamais par l'URL ; les résultats s'affichent sous le champ : clients (par empreinte), dossiers, commande.
-// Lot U1 : le rôle vient de la réponse de l'action (relu côté serveur), jamais d'une prop. Équipe : clientes Shopify par leur nom, demandes
-// (sujet et état en mots), commande ; aucune empreinte ni identifiant affiché. Administration : affichage d'origine.
+// jamais par l'URL ; les résultats s'affichent sous le champ, dans le même ordre pour tous : demandes, commande, clientes (réunion du 21/12).
+// Lot U1 : le rôle vient de la réponse de l'action (relu côté serveur), jamais d'une prop. L'administration a en plus les fiches par empreinte, en dernier.
 // Lot P1 : agent ouvert, la barre du haut rend un champ unique qui cherche ou demande à l'agent (ChampUnique, plus bas).
 import Link from 'next/link';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import type { DossierResume } from '../../store/vue-client.ts';
 import { rechercherDepuisLaBarre } from './recherche-serveur.ts';
-import type { DemandeTrouvee, EtatRecherche, ResultatEquipe } from './recherche-serveur.ts';
-import { statut } from '../lib/libelles.ts';
+import type { EtatRecherche } from './recherche-serveur.ts';
+import type { DemandeTrouvee } from '../lib/recherche-demandes.ts';
 import { AGENT_BOUTIQUE, PHRASES, RECHERCHE_INDICATIF } from '../lib/vocabulaire-equipe.ts';
 import { choixParDefaut } from '../lib/champ-unique.ts';
 import type { Choix } from '../lib/champ-unique.ts';
 import { COUPE, TEXTES_AGENT, usePanneauAgent } from './demander-agent.tsx';
 import type { PanneauAgent } from './demander-agent.tsx';
 
-const INITIAL: EtatRecherche = { role: null, resultat: null, equipe: null, shopify: null, erreur: null };
+const INITIAL: EtatRecherche = { role: null, resultat: null, fiches: [], shopify: null, erreur: null };
 const lienCommande = (n: string): string => `/commandes/${encodeURIComponent(n.replace(/^#/, ''))}`;
-
-function LigneDossier({ d, fermer }: { d: DossierResume; fermer: () => void }) {
-  return (
-    <li>
-      <Link href={`/dossiers/${d.id}`} onClick={fermer} className="resultat">
-        <span className="code fort">Dossier n°&nbsp;{d.id}</span>
-        <span className="secondaire">{[d.flux ?? 'sans flux', statut('dossier', d.dernierEtat).libelle, ...d.commandes].join(', ')}</span>
-      </Link>
-    </li>
-  );
-}
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
@@ -37,20 +24,41 @@ function LigneDemande({ d, fermer }: { d: DemandeTrouvee; fermer: () => void }) 
   return (
     <li>
       <Link href={`/dossiers/${d.id}`} onClick={fermer} className="resultat">
-        <span className="fort">{d.sujet ?? 'Demande'}{d.commandes.length > 0 && <>, commande {d.commandes.join(', ')}</>}</span>
+        <span className="fort">{d.sujet}{d.commandes.length > 0 && <>, commande {d.commandes.join(', ')}</>}</span>
         <span className="secondaire">{d.etat}</span>
       </Link>
     </li>
   );
 }
 
-// Résultats de l'équipe : clientes Shopify, commande, demandes. Aucune empreinte, aucun identifiant rendu.
-function ResultatsEquipe({ e, clientes, shopifyIndisponible, fermer }: {
-  e: ResultatEquipe; clientes: { id: string; nom: string | null; commandes: number | null }[]; shopifyIndisponible: boolean; fermer: () => void;
-}) {
-  const vide = e.demandes.length === 0 && e.commande === null && clientes.length === 0;
+// Résultats d'une recherche, sous le champ : demandes, commande, clientes ; pour l'administration, les fiches par empreinte ensuite.
+function PanneauResultats({ etat, id, fermer }: { etat: EtatRecherche; id: string; fermer: () => void }) {
+  const { resultat: r, fiches, shopify: sh } = etat;
+  const clientes = sh?.etat === 'ok' ? sh.valeur : [];
+  const shopifyIndisponible = sh?.etat === 'indisponible' && sh.raison !== 'non_configure';
+  const vide = r !== null && r.demandes.length === 0 && r.commande === null && clientes.length === 0 && fiches.length === 0;
   return (
-    <>
+    <div id={id} className="resultats" role="region" aria-live="polite" aria-label="Résultats de la recherche">
+      {etat.erreur && <p className="message-erreur">{etat.erreur}</p>}
+      {r !== null && r.demandes.length > 0 && (
+        <div className="resultats-groupe" data-groupe="demandes">
+          <span className="resultats-titre">{r.reclamation !== null ? `Demandes de la réclamation ${r.reclamation}` : 'Demandes'}</span>
+          <ul>{r.demandes.map((d) => <LigneDemande key={d.id} d={d} fermer={fermer} />)}</ul>
+        </div>
+      )}
+      {r !== null && r.commande !== null && (
+        <div className="resultats-groupe" data-groupe="commande">
+          <span className="resultats-titre">Commande</span>
+          <ul>
+            <li>
+              <Link href={lienCommande(r.commande)} onClick={fermer} className="resultat">
+                <span className="fort">Commande {r.commande}</span>
+                <span className="secondaire">Voir la commande</span>
+              </Link>
+            </li>
+          </ul>
+        </div>
+      )}
       {clientes.length > 0 && (
         <div className="resultats-groupe" data-groupe="shopify">
           <span className="resultats-titre">Clientes</span>
@@ -67,92 +75,22 @@ function ResultatsEquipe({ e, clientes, shopifyIndisponible, fermer }: {
         </div>
       )}
       {shopifyIndisponible && <p className="secondaire resultats-vide" data-source="shopify">{PHRASES.shopifyIndisponible}</p>}
-      {e.commande !== null && (
-        <div className="resultats-groupe">
-          <span className="resultats-titre">Commande</span>
+      {fiches.length > 0 && (
+        <div className="resultats-groupe" data-groupe="fiches">
+          <span className="resultats-titre">Toutes ses demandes</span>
           <ul>
-            <li>
-              <Link href={lienCommande(e.commande)} onClick={fermer} className="resultat">
-                <span className="fort">Commande {e.commande}</span>
-                <span className="secondaire">Voir la commande</span>
-              </Link>
-            </li>
-          </ul>
-        </div>
-      )}
-      {e.demandes.length > 0 && (
-        <div className="resultats-groupe">
-          <span className="resultats-titre">{e.reclamation !== null ? `Demandes de la réclamation ${e.reclamation}` : 'Demandes'}</span>
-          <ul>{e.demandes.map((d) => <LigneDemande key={d.id} d={d} fermer={fermer} />)}</ul>
-        </div>
-      )}
-      {vide && !shopifyIndisponible && <p className="secondaire resultats-vide">Aucune cliente, demande ni commande trouvée.</p>}
-    </>
-  );
-}
-
-// Résultats d'une recherche, sous le champ : équipe (réduits) ou administration (complets). Même rendu pour les deux champs de la barre.
-function PanneauResultats({ etat, id, fermer }: { etat: EtatRecherche; id: string; fermer: () => void }) {
-  const r = etat.resultat;
-  const sh = etat.shopify;
-  const trouves = sh?.etat === 'ok' ? sh.valeur : [];
-  const equipe = etat.equipe;
-  const vide = r !== null && r.clients.length === 0 && r.dossiers.length === 0 && r.commande === null && trouves.length === 0;
-  return (
-    <div id={id} className="resultats" role="region" aria-live="polite" aria-label="Résultats de la recherche">
-      {etat.erreur && <p className="message-erreur">{etat.erreur}</p>}
-      {equipe !== null && <ResultatsEquipe e={equipe} clientes={trouves} shopifyIndisponible={sh?.etat === 'indisponible' && sh.raison !== 'non_configure'} fermer={fermer} />}
-      {equipe === null && trouves.length > 0 && (
-        <div className="resultats-groupe" data-groupe="shopify">
-          <span className="caption-mono secondaire">Clients Shopify</span>
-          <ul>
-            {trouves.map((c) => (
-              <li key={c.id}>
-                <Link href={`/clients/shopify/${c.id}`} onClick={fermer} className="resultat">
-                  <span className="fort">{c.nom ?? 'Client sans nom'}</span>
-                  <span className="code secondaire">{[c.id, c.commandes === null ? null : `${c.commandes} commande${c.commandes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {equipe === null && sh?.etat === 'indisponible' && sh.raison !== 'non_configure' && <p className="secondaire resultats-vide" data-source="shopify">Shopify indisponible : les clients Shopify ne sont pas cherchés.</p>}
-      {vide && <p className="secondaire resultats-vide">Aucun client, dossier ni ticket trouvé.</p>}
-      {r !== null && r.clients.length > 0 && (
-        <div className="resultats-groupe">
-          <span className="caption-mono secondaire">Clients</span>
-          <ul>
-            {r.clients.map((c) => (
+            {fiches.map((c) => (
               <li key={c.empreinte}>
                 <Link href={`/clients/${c.empreinte}`} onClick={fermer} className="resultat">
-                  <span className="code fort">Client {c.empreinte.slice(0, 12)}</span>
-                  <span className="secondaire">{c.dossiers} dossier{c.dossiers > 1 ? 's' : ''}</span>
+                  <span className="fort">{fiches.length === 1 ? 'Fiche de la cliente' : `Fiche ${c.empreinte.slice(0, 6)}`}</span>
+                  <span className="secondaire">{pluriel(c.dossiers, 'demande')}</span>
                 </Link>
               </li>
             ))}
           </ul>
         </div>
       )}
-      {r !== null && r.commande !== null && (
-        <div className="resultats-groupe">
-          <span className="caption-mono secondaire">Commande</span>
-          <ul>
-            <li>
-              <Link href={lienCommande(r.commande)} onClick={fermer} className="resultat">
-                <span className="code fort">{r.commande}</span>
-                <span className="secondaire">fiche commande : Shopify en direct, Futurlog vu par le passage</span>
-              </Link>
-            </li>
-          </ul>
-        </div>
-      )}
-      {r !== null && r.dossiers.length > 0 && (
-        <div className="resultats-groupe">
-          <span className="caption-mono secondaire">Dossiers{r.ticket !== null && <> · ticket {r.ticket}</>}</span>
-          <ul>{r.dossiers.map((d) => <LigneDossier key={d.id} d={d} fermer={fermer} />)}</ul>
-        </div>
-      )}
+      {vide && !shopifyIndisponible && <p className="secondaire resultats-vide">Aucune demande, commande ni cliente trouvée.</p>}
     </div>
   );
 }
@@ -189,7 +127,7 @@ function RechercheSeule({ variante, champ }: { variante: 'barre' | 'page'; champ
   const cadre = useRef<HTMLDivElement>(null);
 
   // Un nouveau résultat rouvre le panneau ; un clic hors du cadre ou Échap le ferme.
-  useEffect(() => setOuvert(etat.resultat !== null || etat.equipe !== null || etat.erreur !== null), [etat]);
+  useEffect(() => setOuvert(etat.resultat !== null || etat.erreur !== null), [etat]);
   useEffect(() => {
     if (!ouvert) return;
     const dehors = (e: PointerEvent) => { if (!cadre.current?.contains(e.target as Node)) setOuvert(false); };
@@ -237,7 +175,7 @@ function ChampUnique({ agent, champ }: { agent: PanneauAgent; champ: RefObject<H
   const id = 'recherche-barre';
   const q = saisie.trim();
 
-  useEffect(() => setResultats(etat.resultat !== null || etat.equipe !== null || etat.erreur !== null), [etat]);
+  useEffect(() => setResultats(etat.resultat !== null || etat.erreur !== null), [etat]);
   // Clic hors du cadre ou Échap : liste et résultats fermés. Tant que le panneau de l'agent est ouvert, Échap n'arrive pas ici (il la garde).
   useEffect(() => {
     if (!resultats && !liste) return;

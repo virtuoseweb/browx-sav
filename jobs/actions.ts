@@ -136,7 +136,7 @@ import type { IntentionReclamation } from '../store/campagnes-reclamations.ts';
 import { envoyerTicketsManuels } from './tickets-manuels.ts';
 import { lireModeCron, reglagesEnvoiManuel, reglagesOuverts, requeteParametre } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
-import { controlerFilManuel } from './envoi-manuel.ts';
+import { controlerFilManuel, sansBrouillons } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
 import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
@@ -1761,6 +1761,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   const exceptionManuelle = (l: Pick<LigneManuelle, 'filId' | 'messageId' | 'demandeurHache'>, raison: string, urgente = false, regle = '§6 envoi manuel'): ExceptionEnvoi =>
     ({ cle: `manuel:${l.messageId}`, filId: l.filId, motif: `manuel_${raison.split(':')[0]}`, regle, urgente, demandeurHache: l.demandeurHache });
 
+  // BROUILLON-PREVENIR-1222 : le brouillon Gmail de l'équipe n'arrête plus la réponse écrite dans l'application ; une campagne le respecte encore.
+  const filDuManuel = (l: LigneManuelle, fil: FilGmail): FilGmail => (l.campagneId == null ? sansBrouillons(fil) : fil);
   async function executerUnManuel(m: NonNullable<OptionsEcriture['manuel']>, l: LigneManuelle, instant: Date): Promise<void> {
     // Annulation sans envoi : toujours avec exception (l'équipe relit, le message qu'elle a écrit ne part pas), dans une seule transaction.
     const annuler = async (detail: string): Promise<void> => {
@@ -1789,7 +1791,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         compter('manuel_lecture_fil_en_echec');
         return;
       }
-      const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail, l.apresMessage ?? null);
+      const c = controlerFilManuel(filDuManuel(l, fil), o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail, l.apresMessage ?? null);
       if (!c.ok && (c.raison === 'nouveau_message' || c.raison === 'reponse_deja_partie')) await annuler(c.raison);
     };
     // Un message du même fil est d'issue incertaine (ligne `ambigu`) : jamais deux réponses ; ligne planifiée avant L7a, qui refuse désormais d'en créer.
@@ -1834,7 +1836,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       journal(`fil ${hacherId(l.filId)} : relecture en échec (${cleErreurLecture(e)})`);
       return;
     }
-    const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail, l.apresMessage ?? null);
+    const c = controlerFilManuel(filDuManuel(l, fil), o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail, l.apresMessage ?? null);
     if (!c.ok) return annuler(c.raison);
     // Lot L15 (Simon, 2026-11-13) : le message qu'un membre de l'équipe écrit depuis un dossier part dès que possible, sans fenêtre d'envoi ni âge
     // minimal (core/route/calendrier.ts, prochainEnvoiManuel). Une CAMPAGNE (envoi groupé, ligne avec campagne_id) garde la fenêtre (C2), comme
@@ -1848,7 +1850,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // l'emporte sur un envoi automatique frère encore `planifie` : ce message part (traiterManuels passe avant executerDus) et executerUn annule
     // ensuite l'automatique avec exception. Refus, avec exception, quand l'autre réponse est peut-être déjà partie (automatique ou manuelle frère
     // prevu, ambigu, ou partie après le message de la cliente, c.message.date). Puis, VRAIE DERNIÈRE BARRIÈRE (du temps passe entre la demande et
-    // l'envoi), les frères relus dans Gmail : une réponse de l'équipe tapée dans Gmail, ou son brouillon, annule ; lecture en échec : la ligne attend.
+    // l'envoi), les frères relus dans Gmail : une réponse de l'équipe tapée dans Gmail annule (son brouillon
+    // aussi, pour une campagne seulement : BROUILLON-PREVENIR-1222) ; lecture en échec : la ligne attend.
     // SUITE-EQUIPE-1221 : pour un message de suite, « depuis » est le dernier message que l'équipe avait sous les yeux, pas celui de la cliente.
     const ancre = l.apresMessage ? fil.messages.find((x) => x.id === l.apresMessage) : undefined;
     const depuisClient = new Date(ancre?.date ?? c.message.date);
@@ -1857,7 +1860,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (motifFrere !== null) return annuler(motifFrere);
     const dansGmail = await freresDansGmail(faits?.fils ?? [], depuisClient, l.filId, 'manuel');
     if (dansGmail === 'attendre') return;
-    if (dansGmail !== null) return annuler(dansGmail);
+    if (dansGmail !== null && (l.campagneId != null || dansGmail !== 'brouillon_equipe_autre_fil')) return annuler(dansGmail);
     if (!(await m.depot.marquerPrevu(l.id))) return void compter('manuel_deja_pris');
     let envoye: { id: string };
     try {

@@ -1529,3 +1529,21 @@ part à la fin de ce passage (second `traiterManuels`), et non plus au créneau 
   jamais pour `demande_equipe` ni `annulation_avant_expedition`. Affichage seulement : l'état de la fiche ne change pas.
 - `FORMULAIRES-MELES-1221` : Gmail range ensemble deux formulaires de même objet ; l'objet porte désormais une référence unique, et un fil déjà mêlé garde l'identité du dernier formulaire, jamais authentifié (à l'équipe).
 - Colisée chez Futurlog (35) : fait en alerte « trop tard pour changer » (règle de Brow.X du 2026-12-16). Liste du portail Futurlog lue par quatre pages à la fois. Réponse programmée annulée : le texte revient dans le champ.
+
+## Brouillon Gmail : prévenir sans bloquer (`BROUILLON-PREVENIR-1222`, Brow.X, 2026-12-22)
+
+- Décision de Brow.X (carte, « Prévenir sans bloquer ») : un brouillon de l'équipe oublié dans Gmail n'empêche plus d'envoyer une réponse écrite dans l'application. La demande affiche « Un brouillon Gmail existe déjà pour cette cliente », avec son texte replié ; le brouillon reste dans Gmail, rien n'est supprimé.
+- Remplace, pour la réponse écrite dans l'application seulement, le refus `brouillon_equipe_autre_fil` (`CR4a`, côté manuel) et l'arrêt sur un brouillon du même fil, à l'écriture comme au passage (`jobs/envoi-manuel.ts sansBrouillons`).
+- Inchangé : un envoi automatique est toujours retenu par un brouillon de l'équipe (`CR4a`, `S4-REPRISE-BROUILLON-SEUL-NON-PROUVE`), une campagne aussi ; une réponse déjà partie (fil ou autre conversation) refuse toujours.
+
+## Suites de l'appel du 2026-12-21 (Brow.X, nuit du 2026-12-22)
+
+- `REECRITURE-SANS-BLOCAGE-1222` (« la réécriture doit bien modifier même le message préparé et ne pas se bloquer ») : `core/retouche.ts` ne refuse plus un texte pour un chiffre sans source,
+  il le rend et le nomme « À vérifier » ; un lien ou une adresse e-mail sans source est retiré ; « nous reviendrons vers vous » et « l'équipe en charge de… » sont retirés par le code sauf si la
+  consigne les demande ; le dernier message de la cliente est lu (donnée délimitée, jamais une source de lien) ; seules les fiches proches de la consigne partent (12 au plus) ; un second essai si le
+  premier est coupé. Route `/api/retouche` au lieu d'une action serveur. L'envoi reste le clic d'une personne ; tout ce qui part seul garde ses contrôles stricts.
+- `REGLEES-JUSTES-1222` (« pourquoi je vois réglés alors que beaucoup étaient simplement en attente de réponse client ? ») : la clôture en bloc laisse ouvertes les demandes qui attendent la cliente ;
+  ce qui est écrit après « C'est réglé » fait sortir la demande de « Réglées » (`suiteApresClotureEnBase`) ; une demande close ne prend plus la date ni le « Non lu » d'une demande plus récente du
+  même fil. Les demandes closes à tort en bloc avant le 2026-12-22 sont remises en attente par le passage, sans clic (Brow.X, 2026-12-22 : « je veux que ça soit automatique », `jobs/passage.ts
+  remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
+- « Pourquoi laissées » passe dans l'Espace Simon (administration seule).

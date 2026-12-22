@@ -12,7 +12,7 @@ export type Effet = Extract<ElementChronologie, { genre: 'envoi' | 'brouillon' |
 export type HorsTour = Exclude<ElementChronologie, DecisionLue>;
 
 // Message Gmail lu, réduit à ce que le regroupement consulte (lib/lecture-directe.ts, MessageAffiche, plus le fil qui le porte).
-export interface MessageLu { id: string; date: number; filId: string; adresse: string; brouillon: boolean }
+export interface MessageLu { id: string; date: number; filId: string; adresse: string; brouillon: boolean; automatique?: boolean }
 
 // Étape d'un tour, à son heure. `rattache` : effet d'une décision du tour (décalé sous elle) ; `origine` : heure de sa décision quand une
 // autre décision s'intercale (relance du flux), écrite à côté de l'effet ; `message` : corps de la réponse envoyée, lu dans Gmail.
@@ -166,13 +166,13 @@ export const estLong = (texte: string): boolean => {
 // Messages de la cliente et nos réponses, du plus ancien au plus récent, sans décision, classification ni identifiant. Un brouillon n'est pas
 // un message (il n'est pas parti) ; notre message est rattaché, par la même règle que `conversation`, à l'envoi du service (`envoi`) ou de
 // l'équipe (`envoi_manuel`) le plus proche sur le même fil ; sans envoi, il a été écrit dans Gmail. Chaque message lu apparaît une fois.
-export type AuteurMessage = { de: 'cliente' } | { de: 'nous'; par: 'service' | 'equipe' | 'gmail' };
+export type AuteurMessage = { de: 'cliente' } | { de: 'nous'; par: 'service' | 'equipe' | 'gmail' | 'accuse' };
 export interface MessageDeLaConversation<M> { message: M; auteur: AuteurMessage }
 
 // `estNous` : qui écrit pour Brow.X (la page passe estAdresseBrowX, jobs/entree.ts : la boîte SAV et son domaine ; ce module, lu aussi côté client,
 // n'importe pas le moteur) ; à défaut, la boîte seule.
 // Message de l'équipe qu'on peut garder comme réponse type : écrit par l'équipe depuis l'application ou depuis Gmail, jamais la cliente, un tiers
-// ni une réponse automatique du service.
+// ni une réponse automatique du service, ni l'accusé de réception automatique de la boîte (`accuse`).
 export const reponseDeLEquipe = (a: AuteurMessage): boolean => a.de === 'nous' && (a.par === 'equipe' || a.par === 'gmail');
 
 export function messagesEquipe<M extends MessageLu>(chronologie: ElementChronologie[], messages: M[], boite: string | null, estNous?: (adresse: string) => boolean): MessageDeLaConversation<M>[] {
@@ -182,6 +182,8 @@ export function messagesEquipe<M extends MessageLu>(chronologie: ElementChronolo
   return [...messages].filter((m) => !m.brouillon).sort((a, b) => a.date - b.date).map((m) => {
     const nous = estNous !== undefined ? estNous(m.adresse) : boite !== null && m.adresse.toLowerCase() === boite;
     if (!nous) return { message: m, auteur: { de: 'cliente' } };
+    // ACCUSE-AUTOMATIQUE-1222 : l'accusé de la boîte n'est écrit par personne ; jamais rattaché à un envoi (il prendrait la place du vrai).
+    if (m.automatique === true) return { message: m, auteur: { de: 'nous', par: 'accuse' } };
     let choisi: (typeof envoyes)[number] | null = null;
     for (const e of envoyes) {
       const ecart = Math.abs(e.le.getTime() - m.date);

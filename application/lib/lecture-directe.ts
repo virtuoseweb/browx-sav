@@ -24,7 +24,7 @@ import type {
   ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, LivraisonShopify, MembreSegment, MontantsShopify, Segment,
 } from '../../connectors/shopify.ts';
 import { estFormulaire, parserFormulaire } from '../../eval/extract.ts';
-import { nomPlausible } from '../../jobs/entree.ts';
+import { nomPlausible, porteAccuse } from '../../jobs/entree.ts';
 import { SAUTS_MAX, choisirChemin, cleCurseurs, memoireCurseurs, nombrePages, tailleDernierePage } from './pages-liste.ts';
 import type { Memoire } from './pages-liste.ts';
 import { comparerVentes, enCentimes, evolutionProduits, panierMoyen, produitsVendus, ventes } from './business.ts';
@@ -194,6 +194,7 @@ export interface MessageAffiche {
   objet: string;
   texte: string; // texte brut, affiché comme texte (jamais interprété en HTML)
   brouillon: boolean;
+  automatique?: boolean; // réponse automatique ou accusé de réception (jobs/entree.ts porteAccuse), d'où qu'il vienne ; absent sinon
   piecesJointes: boolean;
   // Description des pièces (nom, type, taille : jamais leur contenu), pour la liste sous le message. Donnée non fiable, jamais transmise à l'IA.
   pieces?: PieceAffichee[];
@@ -223,7 +224,7 @@ export function auteurAffiche(m: MessageGmail): { de: string; adresse: string } 
 export const filAffiche = (f: FilGmail): FilAffiche => ({
   id: f.id,
   messages: f.messages.map((m) => ({ ...auteurAffiche(m), id: m.id, date: m.date, objet: m.objet, texte: m.texte,
-    brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes, nomsPieces: m.nomsPieces ?? [],
+    brouillon: m.labelIds.includes('DRAFT'), ...(porteAccuse(m) ? { automatique: true } : {}), piecesJointes: m.piecesJointes, nomsPieces: m.nomsPieces ?? [],
     pieces: (m.pieces ?? []).map((q) => ({
       cle: q.cle, nom: q.nom, type: q.type, taille: q.taille, telechargeable: q.attachmentId !== null, enLigne: q.enLigne, emailJoint: q.emailJoint,
     })),

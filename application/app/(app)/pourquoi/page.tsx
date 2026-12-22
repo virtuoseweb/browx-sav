@@ -7,6 +7,7 @@ import { base } from '../../../lib/base.ts';
 import { explicationDe } from '../../../lib/explications-motifs.ts';
 import { libelleIntention, libelleMotif } from '../../../lib/libelles.ts';
 import { POURQUOI, derriereCourt, periodePourquoi } from '../../../lib/pourquoi-laissees.ts';
+import { exigerAdmin } from '../../../lib/role.ts';
 import { causesLaissees } from '../../../../store/causes-laissees.ts';
 import './pourquoi.css';
 
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: `${POURQUOI.titre} · SAV Brow.X` };
 
 export default async function PagePourquoi({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const jours = periodePourquoi((await searchParams).jours);
   const causes = await causesLaissees(base().db, new Date(Date.now() - jours * 86_400_000)).catch(() => null);
   const periodes = (

@@ -352,10 +352,22 @@ describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { 
     assert.match(libelleMotif('envoi_annule_brouillon_equipe_autre_fil') ?? '', /brouillon/i);
   });
 
-  it('CR4a application : brouillon de l\'équipe sur A, message manuel sur B : refusé (réponse en préparation)', async () => {
+  it('BROUILLON-PREVENIR-1222 : brouillon de l\'équipe sur A et sur B, message manuel sur B : accepté, puis envoyé par le passage ; les brouillons restent', async () => {
+    const { passageId, dossierId } = await decor({ autoA: null });
+    sortant(A, 'brouillon-a', '2026-11-12T09:00:00Z', '', ['DRAFT']);
+    sortant(B, 'brouillon-b', '2026-11-12T09:01:00Z', '', ['DRAFT']);
+    assert.equal((await manuelApp(dossierId, B)).issue, 'accepte');
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [B]);
+    assert.deepEqual(await exceptions(), []);
+    assert.ok(filsGmail[A].messages.some((m: any) => m.id === 'brouillon-a') && filsGmail[B].messages.some((m: any) => m.id === 'brouillon-b'));
+  });
+
+  it('BROUILLON-PREVENIR-1222 : une réponse envoyée sur A après le message de B refuse toujours, même avec un brouillon', async () => {
     const { dossierId } = await decor({ autoA: null });
-    sortant(A, 'brouillon-equipe', '2026-11-12T09:00:00Z', '', ['DRAFT']);
-    assert.deepEqual(await manuelApp(dossierId, B), { issue: 'refus', code: 'brouillon_equipe_autre_fil', detail: null });
+    sortant(A, 'brouillon-a', '2026-11-12T09:00:00Z', '', ['DRAFT']);
+    sortant(A, 'equipe-a', '2026-11-12T09:05:00Z', '<equipe-a@boite.test>');
+    assert.deepEqual(await manuelApp(dossierId, B), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null });
   });
 
   // ===================== Témoins (verts avant et après) =====================
