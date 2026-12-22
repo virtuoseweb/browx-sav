@@ -164,8 +164,9 @@ export async function rouvrirDemande(db: Db, d: { auteur: string; dossierId: num
 }
 
 // REGLEES-JUSTES-1222 : défait une clôture en bloc. `clos_le` retiré, et seulement les marques posées par la même transaction de clôture (reglerDemandes : même now()).
+// `service` : le passage le fait seul (Brow.X, 2026-12-22 : « je veux que ça soit automatique »).
 export async function rouvrirDemandesCloses(db: Db, d: { auteur: string; dossierIds: readonly number[] }): Promise<number> {
-  const auteur = exigerMembre(d.auteur);
+  const auteur = d.auteur === 'service' ? 'service' : exigerMembre(d.auteur);
   if (d.dossierIds.length === 0) return 0;
   return db.transaction(async (tx) => {
     const cibles = [...new Set(d.dossierIds)];

@@ -1544,5 +1544,6 @@ part à la fin de ce passage (second `traiterManuels`), et non plus au créneau 
   premier est coupé. Route `/api/retouche` au lieu d'une action serveur. L'envoi reste le clic d'une personne ; tout ce qui part seul garde ses contrôles stricts.
 - `REGLEES-JUSTES-1222` (« pourquoi je vois réglés alors que beaucoup étaient simplement en attente de réponse client ? ») : la clôture en bloc laisse ouvertes les demandes qui attendent la cliente ;
   ce qui est écrit après « C'est réglé » fait sortir la demande de « Réglées » (`suiteApresClotureEnBase`) ; une demande close ne prend plus la date ni le « Non lu » d'une demande plus récente du
-  même fil ; bouton d'administration « Remettre en attente » dans l'onglet Réglées (`application/lib/rouvrir-en-attente.ts`), jamais lancé seul.
+  même fil. Les demandes closes à tort en bloc avant le 2026-12-22 sont remises en attente par le passage, sans clic (Brow.X, 2026-12-22 : « je veux que ça soit automatique », `jobs/passage.ts
+  remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
 - « Pourquoi laissées » passe dans l'Espace Simon (administration seule).

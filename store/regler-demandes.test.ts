@@ -8,7 +8,8 @@ import * as s from './schema.ts';
 import { ecarterNotification, notificationsDejaEcartees, reglerDemandes, rouvrirDemande } from './regler-demandes.ts';
 import { notificationsEquipe, notificationsTechniques } from '../application/lib/notifications.ts';
 import { compterAVousDeRepondre, compterDemandes } from '../application/lib/demandes-base.ts';
-import { demandesARemettreEnAttente, remettreEnAttente } from '../application/lib/rouvrir-en-attente.ts';
+import { demandesARemettreEnAttente } from '../application/lib/rouvrir-en-attente.ts';
+import { remiseEnAttenteDuPassage } from '../jobs/passage.ts';
 import { ticketsManuels } from './schema-fils.ts';
 import { cloreAnciennes } from '../application/lib/clore-anciennes.ts';
 
@@ -195,10 +196,15 @@ describe('régler des demandes, notifications : sur Postgres', { skip: URL_BASE 
     // La clôture du 20 décembre, sans cette garde : tout est clos d'un coup.
     assert.equal(await reglerDemandes(base.db, { auteur: EQUIPE, dossierIds: [...enAttente, ...aNous] }), 23);
     assert.equal((await compterDemandes(base.db, null, new Date())).reglees, 23);
-    assert.deepEqual(await demandesARemettreEnAttente(base.db, new Date()), enAttente);
-    assert.equal(await remettreEnAttente(base.db, EQUIPE, new Date()), 3);
+    assert.deepEqual(await demandesARemettreEnAttente(base.db, new Date()), [], 'un geste donné depuis la correction n\'est jamais défait');
+    const bientot = new Date(Date.now() + JOUR);
+    assert.deepEqual(await demandesARemettreEnAttente(base.db, new Date(), bientot), enAttente);
+    const partout = { rejeu: null, fil: null, campagne: null };
+    for (const p of [{ ...partout, rejeu: 7 }, { ...partout, fil: 'f' }, { ...partout, campagne: 1 }]) assert.deepEqual(await remiseEnAttenteDuPassage(base.db, p, new Date(), bientot), {});
+    assert.deepEqual(await remiseEnAttenteDuPassage(base.db, partout, new Date(), bientot), { demandes_remises_en_attente: 3 });
+    assert.equal((await base.db.select().from(s.journalReglages)).filter((j) => j.auteur === 'service' && j.cle === 'demande_rouverte').length, 3);
     const c = await compterDemandes(base.db, null, new Date());
     assert.deepEqual([c.attente, c.reglees, c.aVous], [3, 20, 0]);
-    assert.deepEqual(await demandesARemettreEnAttente(base.db, new Date()), [], 'une seule fois');
+    assert.deepEqual(await remiseEnAttenteDuPassage(base.db, partout, new Date(), bientot), {}, 'une seule fois');
   });
 });

@@ -2080,6 +2080,20 @@ export async function echeancesDuPassage(
 // geste. Ne fait JAMAIS échouer le passage : le relevé ne lève pas, et une erreur imprévue devient le compte `retours_stocks_en_echec`.
 // Lecteurs absents (dépendances de test sans eux) : aucun appel, aucun compte.
 // F9-TICKET-RETOUR-1202 : `passage` (n° et version du routeur) donné, le relevé signale aussi les colis revenus d'un dossier T180 ou F9 (une alerte par retour).
+// REGLEES-JUSTES-1222 : les demandes closes en bloc à tort retrouvent seules « À la cliente de répondre » (application/lib/rouvrir-en-attente.ts). Base seule, aucun
+// envoi ; jamais en rejeu, pour un fil ou une campagne ; ne lève jamais.
+export async function remiseEnAttenteDuPassage(db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, maintenant: Date, avant?: Date): Promise<Record<string, number>> {
+  if (p.rejeu !== null || p.fil !== null || p.campagne !== null) return {};
+  try {
+    // Import à l'appel : l'affichage des demandes ne décide rien, il reste hors de la version du routeur (fichiersDeVersion).
+    const { remettreEnAttente } = await import('../application/lib/rouvrir-en-attente.ts');
+    const n = await remettreEnAttente(db, 'service', maintenant, avant);
+    return n > 0 ? { demandes_remises_en_attente: n } : {};
+  } catch {
+    return { demandes_remises_en_echec: 1 };
+  }
+}
+
 export async function retoursStocksDuPassage(
   db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, lecteurs: LecteursLogistique | null, maintenant: Date,
   passage?: { id: number; versionRouteur: string },
@@ -2615,6 +2629,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date(), { id: passageId, versionRouteur, boite: config.SAV_MAILBOX }) };
         // STOCKS-RETOURS-1202 : retours et stocks Futurlog pour l'application, après les envois et les échéances ; ne lève jamais.
         bilan.comptes = { ...bilan.comptes, ...await retoursStocksDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, d.logistique?.(config) ?? null, new Date(), { id: passageId, versionRouteur }) };
+        bilan.comptes = { ...bilan.comptes, ...await remiseEnAttenteDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date()) };
         // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
         await enqueterApresEnvois(bilan);
         await classerApresEnvois(bilan);
