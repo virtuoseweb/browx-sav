@@ -2774,16 +2774,17 @@ export async function main(argv: string[], env: Record<string, string | undefine
         const redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC);
         // REMBOURSEMENT-PREPARE-1222 : conversations relues où l'équipe a annoncé un remboursement ; la fiche à confirmer se prépare après les décisions.
         const annonces: AnnonceRemboursement[] = [];
+        const rediger: typeof redactionEnvoi = redactionEnvoi === undefined ? undefined : (c) => {
+          if (remboursementAnnonce(c.echanges)) annonces.push({ filId: c.filId, sansPort: remboursementAnnonceSansPort(c.echanges) });
+          return redactionEnvoi(c);
+        };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
           ...parametresDesReglages(reglages), moteur,
           // AVIS-REEL-1220 : corrections fermantes de l'équipe (consignesDuPassageReel).
           ...avisFermants,
           // REDACTION-ENVOI-1220 : voie C du passage réel, seulement sous `redaction_envoi` = `envoi`, hors rejeu et campagne (redactionEnvoiDuPassage).
-          redactionEnvoi: redactionEnvoi === undefined ? undefined : (c) => {
-            if (remboursementAnnonce(c.echanges)) annonces.push({ filId: c.filId, sansPort: remboursementAnnonceSansPort(c.echanges) });
-            return redactionEnvoi(c);
-          },
+          redactionEnvoi: rediger,
           suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
