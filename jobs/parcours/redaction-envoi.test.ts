@@ -370,11 +370,15 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     sortie: { intention: 'autre_sav' as const, mixed: true, intention_seconde: 'question_produit' as const },
   };
 
-  it('22. deux demandes simples dans un message, sans commande : une seule réponse, l\'exception sort de « à traiter »', async () => {
+  it('22. deux demandes simples dans un message, sans commande : une seule réponse ; « nous l\'étudions » laisse la demande à l\'équipe, une réponse complète la sort de « à traiter »', async () => {
     const i = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: redige(`${CORPS} Nous avons bien noté votre question sur la livraison en Belgique, nous l'étudions.`, { demandes: ['formations', 'livraison en Belgique'] }) });
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
     assert.match(i.m.envoyes[0]!.texte, /formations[\s\S]*Belgique/);
-    assert.equal(i.aTraiter, 0);
+    assert.equal(i.aTraiter, 1, 'ATTENTE-IA-1222 : quelqu\'un doit étudier la livraison en Belgique');
+    assert.deepEqual([...await h.sql`select motif from decisions order by id`].map((x) => x.motif).at(-1), 'reponse_attente_suite_equipe');
+    const complete = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: redige(`${CORPS} La Belgique fait partie des pays proposés au moment de la commande.`) });
+    assert.equal(complete.m.envoyes.length, 1);
+    assert.equal(complete.aTraiter, 0);
   });
 
   it('23. le juge refuse la première réponse (une demande oubliée) : réécrite une fois, puis envoyée ; refusée deux fois : à l\'équipe', async () => {
