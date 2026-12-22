@@ -685,6 +685,26 @@ export function retirerMarqueurs(corps: string): string | null {
   return r.length < 20 || porteUnMarqueur(r) ? null : r;
 }
 
+// ELAGAGE-REDACTION-1222 : issues du code qu'une phrase seule peut porter ; une phrase non interrogative qui, lue seule, tombe sous l'une d'elles est
+// retirée. Le corps restant doit garder 40 caractères et passer tous les contrôles ; sinon rien n'est retiré (l'équipe).
+export const ISSUES_ELAGABLES: ReadonlySet<IssueRedaction> = new Set(['filtre', 'commercial', 'engagement', 'etat_non_etaye']);
+const ELAGAGE_MIN = 40;
+export function elaguerPhrases(c: ControleRedaction, issue: IssueRedaction): { corps: string; retirees: number; controle: ReturnType<typeof controlerRedaction> } | null {
+  if (!ISSUES_ELAGABLES.has(issue)) return null;
+  let retirees = 0;
+  const lignes = c.corps.normalize('NFC').split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => {
+    if (ph.trim() === '' || ph.includes('?')) return true;
+    const seule = controlerRedaction({ ...c, corps: ph, acte: 'information' });
+    if (seule.issue !== 'ok' && ISSUES_ELAGABLES.has(seule.issue)) { retirees += 1; return false; }
+    return true;
+  }).join(' ').trimEnd());
+  if (retirees === 0) return null;
+  const corps = lignes.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (corps.length < ELAGAGE_MIN) return null;
+  const controle = controlerRedaction({ ...c, corps });
+  return controle.issue === 'ok' ? { corps, retirees, controle } : null;
+}
+
 // Un appel au rédacteur, les contrôles de code, puis (seulement si tout passe) un appel au juge. Rédacteur et juge n'ont aucun outil.
 // `refusees` : seconde écriture (consigne SYSTEME_SECONDE, codes des règles refusées dans <regles_refusees>), sinon la première.
 // `marqueurs` (VOIEC-ABSTENTION-1124) : seconde écriture après une abstention non permise, consigne SYSTEME_MARQUEURS ; `refusees` porte alors la raison.
@@ -715,7 +735,17 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
   // écrit en confiance « moyenne » n'est plus jeté, il passe les contrôles du code et le juge, qui ne peut que refuser.
   const raison = raisonAbstention(s);
   if (raison !== null) return res('non_couverte', { ...base, regles: [raison] });
-  const c = controlerRedaction({ corps: n.corps, acte: n.acte, faitsCites: s.faits_cites, disponibles: d.faits, noms: d.noms, ...(d.logisticien === true ? { logisticien: true } : {}) });
+  const ctrl: ControleRedaction = { corps: n.corps, acte: n.acte, faitsCites: s.faits_cites, disponibles: d.faits, noms: d.noms, ...(d.logisticien === true ? { logisticien: true } : {}) };
+  let c = controlerRedaction(ctrl);
+  // ELAGAGE-REDACTION-1222 : envoi seul, une phrase refusée par le code (date, mot commercial, promesse, état non prouvé) est retirée au lieu de
+  // renvoyer le dossier à l'équipe ; le reste repasse tous les contrôles, puis le juge, qui exige une réponse à toute la demande.
+  if (d.envoi === true && c.issue !== 'ok') {
+    const e = elaguerPhrases(ctrl, c.issue);
+    if (e !== null) {
+      c = e.controle;
+      base.corrections = [...base.corrections, 'phrase_retiree'];
+    }
+  }
   if (c.issue !== 'ok' || c.gabarit === null) return res(c.issue, { ...base, regles: c.regles });
   // Juge : un autre modèle, sortie fermée ; il ne voit que le message, les faits et le gabarit.
   let horsDelaiJuge = false;

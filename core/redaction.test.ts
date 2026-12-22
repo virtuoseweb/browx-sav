@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -674,5 +674,48 @@ describe('suite d\'une réponse de Futurlog : états rapportés au logisticien',
     assert.equal(codeRedactionDe({ id: 7, versionOmbre: 'reprise-futurlog-12' }), 'REDACTION:7');
     assert.ok(estCodeRedaction('REDACTION') && estCodeRedaction('REDACTION:7') && !estCodeRedaction('T2'));
     assert.ok(estSuiteFuturlog({ versionOmbre: 'reprise-futurlog-12' }) && estRedactionDeReprise({ versionOmbre: 'reprise-futurlog-12' }) && !estSuiteFuturlog({ versionOmbre: 'reprise-passage-3' }));
+  });
+});
+
+describe('ELAGAGE-REDACTION-1222 : phrase refusée retirée à l\'envoi seul', () => {
+  const ctrl = (corps: string): ControleRedaction => ({ corps, acte: 'information', faitsCites: [], disponibles: ['sans_commande'], noms: [] });
+  it('retire la phrase à délai promis et garde le reste', () => {
+    const corps = 'Merci pour votre message, nous avons bien compris votre demande.\n\nVotre colis arrivera dans trois jours. Notre équipe vérifie votre commande avec attention.';
+    const c = ctrl(corps);
+    const avant = controlerRedaction(c);
+    assert.equal(avant.issue, 'filtre');
+    const e = elaguerPhrases(c, avant.issue);
+    assert.ok(e !== null);
+    assert.equal(e.retirees, 1);
+    assert.doesNotMatch(e.corps, /trois jours/);
+    assert.match(e.corps, /Notre équipe vérifie/);
+    assert.equal(e.controle.issue, 'ok');
+  });
+  it('retire une phrase commerciale', () => {
+    const corps = 'Merci pour votre message, nous avons bien noté votre demande.\n\nNous vous offrons un échange gratuit. Notre équipe regarde votre dossier et vous répond.';
+    const c = ctrl(corps);
+    const e = elaguerPhrases(c, controlerRedaction(c).issue);
+    assert.ok(e !== null);
+    assert.doesNotMatch(e.corps, /gratuit/);
+  });
+  it('ne retire rien quand il ne resterait presque rien, ni pour une issue non élagable', () => {
+    const c = ctrl('Votre colis arrivera dans trois jours.');
+    assert.equal(elaguerPhrases(c, controlerRedaction(c).issue), null);
+    assert.equal(elaguerPhrases(ctrl('Merci pour votre message, tout est noté de notre côté.'), 'sante'), null);
+  });
+});
+
+describe('ELAGAGE-REDACTION-1222 : rediger', () => {
+  const DEMANDE = { message: { objet: 'Formation', texte: FORMATION }, intention: 'formation', faits: ['sans_commande'] as const, noms: [] };
+  const corps = `${CORPS_OK} Une place vous est réservée dès demain.`;
+  it('envoi seul : la phrase refusée part, le juge voit le reste', async () => {
+    const r = await rediger(client(redige(corps), JUGE_OK), { ...DEMANDE, faits: [...DEMANDE.faits], envoi: true });
+    assert.equal(r.issue, 'ok');
+    assert.doesNotMatch(r.gabarit ?? '', /demain/);
+    assert.ok(r.corrections.includes('phrase_retiree'));
+  });
+  it('hors envoi seul : le refus reste', async () => {
+    const r = await rediger(client(redige(corps), JUGE_OK), { ...DEMANDE, faits: [...DEMANDE.faits] });
+    assert.notEqual(r.issue, 'ok');
   });
 });
