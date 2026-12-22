@@ -1573,7 +1573,8 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   recalculé au moment de l'envoi ; si l'état a changé, l'envoi est annulé (`redaction_suivi`) et la demande rejouée. Aucune date, aucun délai.
 - `REMBOURSEMENT-ANNONCE-1222` (« il procède au remboursement […] on devrait le rassurer ») : quand l'équipe a écrit dans la conversation qu'elle rembourse, l'IA peut le rappeler (« Nous procédons bien
   au remboursement de votre commande »). Sans cette annonce, un remboursement reste « nous étudions votre demande ». Jamais « déjà fait », ni montant, ni date.
-- `VOIX-SAV-1222` : le texte dit « nous » ; « l'équipe vérifie », « notre équipe » et « je transmets » sont refusés par le code.
+- `VOIX-SAV-1222` : la consigne demande « nous » et interdit « l'équipe vérifie », « notre équipe » et « je transmets » (consigne seulement, le code ne les refuse pas). Cinq modèles déjà appris
+  gardent l'ancienne tournure : à relire par l'équipe dans « Réponses types », section « Appris par le service ».
 - `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
   partie ou prévue, et ne dit plus « la demande vous attend ».
 - Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
