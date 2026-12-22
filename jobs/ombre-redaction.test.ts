@@ -21,7 +21,9 @@ describe('voie C : rien ne part', () => {
     // d'une réponse de Futurlog (SUITE-FUTURLOG-1222) passe par la même porte (voieCDuPassage).
     assert.deepEqual([...corpsMain.matchAll(/(?:redactionEnvoi|suiteFuturlog|voieC)\b[^\n]*/g)].map((m) => m[0]), [
       'voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });',
-      'redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC),',
+      'redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC);',
+      'redactionEnvoi: redactionEnvoi === undefined ? undefined : (c) => {', // REMBOURSEMENT-PREPARE-1222 : relève l'annonce, puis la même fonction
+      'redactionEnvoi(c);',
       'suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),',
       'voieC !== undefined && filCible === null) {', // LIVRAISON-APRES-REPONSE-1222 : annonce de livraison, passage planifié en envoi seulement
     ]);
