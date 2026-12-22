@@ -1460,11 +1460,19 @@ export const estRedactionDeReprise = (l: Pick<LigneRedactionLue, 'versionOmbre'>
 // rédaction l'a lu), et la conversation la réserve sous le sujet `mail_futurlog:<id du mail>` (la cliente a déjà eu une réponse à son dernier message).
 export const PREFIXE_SUITE_FUTURLOG = `${PREFIXE_REPRISE}futurlog-`;
 export const estSuiteFuturlog = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_SUITE_FUTURLOG) === true;
+// LIVRAISON-APRES-REPONSE-1222 (Brow.X, 2026-12-22, dossier 746 : « le système n'a pas informé en donnant le lien de suivi et en disant que le produit est
+// bien livré ») : le service avait répondu « en route », le transporteur a livré ensuite, personne ne l'a dit à la cliente. Texte FIXE (aucune IA, aucun
+// juge) : l'exécuteur y ajoute l'état relu et le lien (`suivi_joint`), et ne l'envoie que si chaque colis est livré à cet instant. Clé
+// `livraison-<id de l'envoi suivi>` : jamais une reprise, donc un fil repris par l'équipe l'annule.
+export const PREFIXE_LIVRAISON = 'livraison-';
+export const GABARIT_LIVRAISON = `${SALUTATION}\n\nVoici des nouvelles de votre commande.`;
+export const estAnnonceLivraison = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_LIVRAISON) === true;
 // Code d'envoi : `REDACTION` pour la première rédaction d'un fil ; `REDACTION:<id de la rédaction>` pour une reprise (l'index unique fil + code de la table
 // `envois` ne laisse qu'une ligne `REDACTION` par fil : une reprise, plus tard dans la même conversation, en prend une à elle).
-export const codeRedactionDe = (l: Pick<LigneRedactionLue, 'id' | 'versionOmbre'>): string => estRedactionDeReprise(l) ? `${CODE_REDACTION}:${l.id}` : CODE_REDACTION;
+export const codeRedactionDe = (l: Pick<LigneRedactionLue, 'id' | 'versionOmbre'>): string => estRedactionDeReprise(l) || estAnnonceLivraison(l) ? `${CODE_REDACTION}:${l.id}` : CODE_REDACTION;
 export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTION || code.startsWith(`${CODE_REDACTION}:`);
-export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit'>): string | null {
+export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
+  if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';

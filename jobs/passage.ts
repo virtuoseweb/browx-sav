@@ -52,6 +52,7 @@ import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
 import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, FLUX_REDACTION, MOTIFS_REPRISE, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
+import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { CibleSuiteFuturlog } from '../store/redaction-envoi.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
@@ -2785,6 +2786,12 @@ export async function main(argv: string[], env: Record<string, string | undefine
         await noterEtape(base.db, passageId, 'envois');
         // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).
         if (campagneCible !== null && bilan.issues) bilan.comptes.cibles_ecrites = await ecrireIssuesPassage(base.db, campagneCible, bilan.issues);
+        // LIVRAISON-APRES-REPONSE-1222 : colis livré après notre réponse, annoncé par les envois dus juste dessous (passage planifié ordinaire seulement).
+        if (ecriture !== null && plan.dusApres && voieC !== undefined && filCible === null) {
+          const compterLivraison = (cle: string): void => { bilan.comptes[cle] = (bilan.comptes[cle] ?? 0) + 1; };
+          await annoncerLivraisons(base.db, { passageId, maintenant: new Date(), messageId: () => nouveauMessageId(config.SAV_MAILBOX), compter: compterLivraison })
+            .catch((e: unknown) => { compterLivraison('livraison_annonce_en_echec'); console.error(`annonce de livraison en échec : ${erreurCourte(e)}`); });
+        }
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         // Gestes de H12 b, second appel après les décisions (conception §6.1) : un clic donné pendant ce passage (le passage `manuels` qu'il lance trouve

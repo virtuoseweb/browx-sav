@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
 import { envoisDuFil } from '../../store/db.ts';
+import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
 import { BOITE, baseDuHarnais, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
@@ -327,6 +328,52 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.deepEqual([...await h.sql`select statut, detail from envois`].map((x) => [x.statut, x.detail]), [['envoye', null]]);
     assert.equal(i.m.envoyes.length, 1);
     assert.doesNotMatch(i.m.envoyes[0]!.texte, /https?:|acheminement|livré/);
+  });
+
+  // LIVRAISON-APRES-REPONSE-1222 (dossier 746, suite) : notre réponse disait « en route », le transporteur livre ensuite.
+  const livrer = (m: Monde): void => {
+    m.expeditions.splice(0, m.expeditions.length, expedition('#28746', 90, { expedieLe: new Date(Date.now() - 20 * 86_400_000), urlSuivi: LIEN }));
+  };
+  const ANNONCE = `Bonjour,\n\nVoici des nouvelles de votre commande.\n\nVotre colis est indiqué comme livré par le transporteur. Vous pouvez consulter le détail de la livraison ici : ${LIEN}\n\nSi vous ne l’avez pas, répondez simplement à ce message.\n\n${SIGNATURE_CODE}`;
+
+  it('18 bis. livré après notre réponse : la cliente est prévenue au passage suivant, une seule fois, sans IA', async () => {
+    const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60), passages: 3, entre: async (_h, m) => livrer(m) });
+    assert.deepEqual(i.envois.map((e) => e.statut), ['envoye', 'envoye'], JSON.stringify(i.comptes));
+    assert.match(String(i.envois[1]!.code_message), /^REDACTION:\d+$/);
+    assert.equal(i.m.envoyes.length, 2, 'le troisième passage n\'envoie rien');
+    assert.match(i.m.envoyes[0]!.texte, /en cours d’acheminement/);
+    assert.equal(i.m.envoyes[1]!.texte, ANNONCE);
+    assert.equal(i.appels.filter((x) => x === 'redaction').length, 1, 'texte fixe : aucun appel de plus');
+    assert.deepEqual([...await h.sql`select juge, modele_appris_id from redactions where version_ombre like 'livraison-%'`].map((x) => ({ ...x })), [{ juge: null, modele_appris_id: null }]);
+  });
+
+  it('18 ter. aucune annonce : colis encore en route, cliente qui a réécrit, équipe passée par là, flux « Où est mon colis » suspendu, livraison vue il y a longtemps', async () => {
+    const cas: Record<string, (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>> = {
+      en_route: async () => undefined,
+      cliente: async (_h, m, fil, cliente) => {
+        livrer(m);
+        const texte = 'Je souhaite plutôt changer de produit, merci.';
+        m.classements.push({ texte, sortie: classement({ intention: 'autre_sav', passages: ['changer de produit'] }) });
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte, objet: 'Re: Question' }));
+      },
+      equipe: async (_h, m, fil) => {
+        livrer(m);
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: BOITE, date: new Date(), texte: 'Bonjour, votre colis est arrivé.', objet: 'Re: Question' }));
+      },
+      flux: async (b, m) => { livrer(m); await b.sql`insert into parametres (cle, valeur) values ('disjoncteur_flux_1', 'ouvert') on conflict (cle) do update set valeur = 'ouvert'`; },
+    };
+    for (const [nom, entre] of Object.entries(cas)) {
+      const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60), passages: 2, entre });
+      assert.ok(!i.m.envoyes.some((e) => e.texte.includes('Voici des nouvelles')), `${nom} : ${JSON.stringify(i.comptes)}`);
+      if (nom === 'flux') assert.equal(i.comptes.livraison_annonce_flux_coupe, 1);
+      assert.deepEqual([...await h.sql`select motif from decisions where motif like 'envoi_annule%'`].map((x) => x.motif), [], `${nom} : aucune exception de plus`);
+    }
+    const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60) });
+    await h.sql`update observations_colis set etat = 90, livree_vue_le = now() where commande = '#28746'`;
+    const dans = (jours: number) => new Date(Date.now() + jours * 86_400_000);
+    assert.equal((await livraisonsAAnnoncer(h.db, new Date())).length, 1);
+    assert.equal((await livraisonsAAnnoncer(h.db, dans(4))).length, 0, 'aucun rattrapage du passé');
+    assert.equal(i.m.envoyes.length, 1);
   });
 
   it('19. aucun lien de suivi chez Futurlog : la réponse de l\'IA part comme avant, sans paragraphe de suivi', async () => {

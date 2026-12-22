@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -1411,7 +1411,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         return null;
       }
       const lien = lienSuiviConforme(s?.colis);
-      suivi = s === null || !lien.ok ? null : paragrapheSuivi(s.etats, lien.lien);
+      // LIVRAISON-APRES-REPONSE-1222 : l'annonce de livraison ne part que si chaque colis est livré à cet instant.
+      const livre = s !== null && s.etats.length > 1 && s.etats.slice(1).every((e) => e === 90);
+      suivi = s === null || !lien.ok || (estAnnonceLivraison(r) && !livre) ? null : paragrapheSuivi(s.etats, lien.lien);
       if (suivi === null) return 'suivi';
       compter('redaction_suivi_joint');
     }
@@ -1427,12 +1429,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
     const estRedaction = estCodeRedaction(code as string); // REDACTION-ENVOI-1220 (`REDACTION:<id>` : reprise) : gabarit de la voie C, relu par son id ci-dessous
+    // LIVRAISON-APRES-REPONSE-1222 : annonce de livraison : la cliente a déjà eu sa réponse, une annonce annulée ne demande rien à l'équipe (aucune exception).
+    const estAnnonce = estRedaction && l.redactionId != null && estAnnonceLivraison(await o.redaction?.relire(l.redactionId));
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
     // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
       // Une ligne `BASE` lève toujours une exception (K8) : la T15 ne suivra pas, la question reviendrait à personne.
-      if (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
+      if (estAnnonce || (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null)) await o.depot.annuler(l.id, detail);
       else {
         // Lot V5 (P4b) : la ligne d'un geste hérite des actions de la décision qui l'a préparé (F1 du T2) ; ce ticket n'est pas celui de CET e-mail,
         // l'exception reste celle du motif (jamais « ticket ouvert, e-mail à faire »).

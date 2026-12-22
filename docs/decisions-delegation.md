@@ -1581,7 +1581,11 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
 - `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
   partie ou prévue, et ne dit plus « la demande vous attend ».
 - Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
-- Reste ouvert : prévenir la cliente quand le colis devient livré APRÈS notre réponse (`LIVRAISON-APRES-REPONSE-1222`).
+- `LIVRAISON-APRES-REPONSE-1222` (« il se sert pas des informations qu'il obtient lors de ses passages ») : le service avait répondu à une question de suivi, le transporteur livre ensuite : au passage
+  qui le voit, la cliente reçoit un court message, « indiqué comme livré », avec le lien de suivi (`store/livraison-annoncee.ts`). Texte fixe sans IA, une fois par réponse suivie, état relu à l'envoi.
+  Jamais si l'équipe a répondu ou repris la conversation, si la cliente a réécrit, si sa demande n'est pas une question de suivi, ni pour une livraison vue il y a plus de trois jours.
+  Suit `redaction_envoi` et son plafond ; suspendu par le disjoncteur ou l'interrupteur du flux 1. Une annonce annulée ne crée aucune demande pour l'équipe.
+  Non couvert, à décider : les conversations où l'équipe a répondu elle-même (25 questions de suivi en trois semaines, dont 20 livrées après la réponse).
 
 ## Moins de demandes laissées à l'équipe (Brow.X, 2026-12-22, `MOINS-A-L-EQUIPE-1222`)
 
