@@ -44,8 +44,8 @@ export function parametresMiseAuPropre(d: { question: string; reponse: string; p
 }
 
 export type RegleMiseAuPropre = 'vide' | 'trop_long' | 'chiffres' | 'liens';
-const chiffres = (t: string): string[] => (t.replace(/(\d)[\u00a0\u202f ](?=\d{3}\b)/g, '$1').match(/\d+/g) ?? []);
-const liens = (t: string): string[] => (t.match(/https?:\/\/[^\s<>"')\]]+|www\.[^\s<>"')\]]+|[\w.+-]+@[\w-]+\.[\w.-]+/gi) ?? []).map((l) => l.replace(/[.,;:!?]+$/, '').toLowerCase());
+export const chiffres = (t: string): string[] => (t.replace(/(\d)[\u00a0\u202f ](?=\d{3}\b)/g, '$1').match(/\d+/g) ?? []);
+export const liens = (t: string): string[] => (t.match(/https?:\/\/[^\s<>"')\]]+|www\.[^\s<>"')\]]+|[\w.+-]+@[\w-]+\.[\w.-]+/gi) ?? []).map((l) => l.replace(/[.,;:!?]+$/, '').toLowerCase());
 
 export function controlerMiseAuPropre(notes: string, sortie: { question: string; reponse: string }): RegleMiseAuPropre[] {
   const r: RegleMiseAuPropre[] = [];

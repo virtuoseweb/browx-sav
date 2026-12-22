@@ -144,9 +144,9 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-  # Facture envoyée à la cliente quand sa commande est expédiée (jobs/factures.ts, FACTURE-AUTO-1221) : après chaque passage. Coupé tant que factures_envoi_auto
-  # ≠ oui en base : ni appel Shopify, ni envoi. Son échec ne fait jamais échouer le run.
-  factures:
+  # E-mails automatiques d'un évènement de commande (jobs/emails-auto.ts, EMAILS-AUTO-1222) : après chaque passage. Tant qu'aucun e-mail n'est ouvert
+  # dans l'application : ni appel Shopify, ni envoi. Son échec ne fait jamais échouer le run.
+  emails_auto:
     needs: passage
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
     runs-on: ubuntu-latest
@@ -159,8 +159,8 @@ jobs:
           node-version: '25.9.0'
           cache: npm
       - run: npm ci
-      - name: Factures
-        run: node jobs/factures.ts
+      - name: E-mails automatiques
+        run: node jobs/emails-auto.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}

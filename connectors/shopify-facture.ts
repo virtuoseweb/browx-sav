@@ -3,10 +3,9 @@
 // Une seule requête GraphQL en LECTURE (read_orders, déjà accordée), aucune écriture. Rien n'est gardé en base : la commande lue sert à
 // fabriquer le PDF en mémoire (core/facture.ts, core/facture-pdf.ts). Montants en centimes (core/montant.ts), jamais en flottants.
 import { enCentimes } from '../core/montant.ts';
-import type { CommandeTraitee } from '../core/facture-envoi.ts';
 import type { AdresseDocument, CommandeDocument, LigneDocument, RemboursementDocument } from '../core/facture.ts';
 import { normaliserNumero } from './futurlog.ts';
-import { ErreurShopify, graphql, horodatageRecherche, noeuds } from './shopify.ts';
+import { ErreurShopify, graphql, noeuds } from './shopify.ts';
 import type { ConfigShopify, LectureBornee } from './shopify.ts';
 
 const ADRESSE = 'name firstName lastName company address1 address2 zip city province country countryCodeV2 phone';
@@ -160,45 +159,6 @@ export async function commandePourDocument(config: ConfigShopify, jeton: string,
   if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
   const data = await graphql(config, jeton, REQUETE_DOCUMENT, { recherche: `name:${numero}` }, o);
   return noeuds(estObjet(data) ? data.orders : null).map(decoderCommandeDocument).find((c) => c.numero === numero) ?? null;
-}
-
-// FACTURE-AUTO-1221 : commandes « traitées » (toutes les expéditions faites) modifiées depuis un instant, les plus anciennes d'abord. Lecture seule ; ni
-// adresse ni nom ici (la commande est relue entière au moment de sa facture). 50 commandes par page : 2 + 50 × 15 points, sous le plafond de 1 000.
-export const REQUETE_TRAITEES = `query CommandesTraitees($recherche: String!, $apres: String) {
-  orders(first: 50, after: $apres, query: $recherche, sortKey: UPDATED_AT) {
-    nodes {
-      name cancelledAt displayFulfillmentStatus displayFinancialStatus totalPriceSet { ${ARGENT} }
-      fulfillments(first: 10) { createdAt status }
-    }
-    pageInfo { hasNextPage endCursor }
-  }
-}`;
-
-export function decoderTraitee(brut: unknown): CommandeTraitee | null {
-  if (!estObjet(brut)) return null;
-  const numero = normaliserNumero(texte(brut.name) ?? '');
-  if (numero === null) return null;
-  const dates = (Array.isArray(brut.fulfillments) ? brut.fulfillments : []).filter(estObjet).filter((f) => f.status !== 'CANCELLED')
-    .map((f) => Date.parse(texte(f.createdAt) ?? '')).filter((d) => !Number.isNaN(d));
-  return {
-    numero, statut: texte(brut.displayFulfillmentStatus) ?? '', annulee: texte(brut.cancelledAt) !== null, total: argent(brut.totalPriceSet),
-    rembourseEntier: brut.displayFinancialStatus === 'REFUNDED', traiteeLe: dates.length === 0 ? null : new Date(Math.max(...dates)),
-  };
-}
-
-export async function commandesTraitees(config: ConfigShopify, jeton: string, depuis: Date, pagesMax = 40): Promise<{ commandes: CommandeTraitee[]; complet: boolean }> {
-  const recherche = `fulfillment_status:fulfilled updated_at:>=${horodatageRecherche(depuis)}`;
-  const commandes: CommandeTraitee[] = [];
-  let apres: string | null = null;
-  for (let page = 0; page < pagesMax; page++) {
-    const data = await graphql(config, jeton, REQUETE_TRAITEES, { recherche, apres });
-    commandes.push(...noeuds(data.orders).map(decoderTraitee).filter((c): c is CommandeTraitee => c !== null));
-    const info = estObjet(data.orders) && estObjet(data.orders.pageInfo) ? data.orders.pageInfo : null;
-    if (info?.hasNextPage !== true) return { commandes, complet: true };
-    apres = texte(info.endCursor);
-    if (apres === null) throw forme();
-  }
-  return { commandes, complet: false };
 }
 
 // NOTES-EQUIPE-1221 : note d'une commande dans Shopify (« Renvoi de la 19122 ») et, parmi les 20 dernières commandes de la même cliente, celles dont la note
