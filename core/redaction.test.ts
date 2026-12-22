@@ -12,7 +12,7 @@ import { PRICES } from './prix-claude.ts';
 import {
   APPRIS_PAR_INTENTION_MAX, apprenable, controlerRedaction, deciderNaissance, empreinteGabarit, estCodeAppris, exclusionRedaction, faitsDisponibles, ficheApprise,
   francais, jaccard, MODELE_JUGE_REDACTION, MODELE_REDACTION, rediger, socleDe, verdictDuJuge, compteurRedaction, traiterRedaction, PLAFOND_REDACTION_PASSAGE,
-  SYSTEME_JUGE, SYSTEME_REDACTION,
+  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
 import type { ControleRedaction, DemandeRedaction, DepotRedaction, ModeleConnu } from './redaction.ts';
@@ -211,6 +211,29 @@ describe('accusé utile : permis par les contrôles de code, et consignes qui le
       'La livraison en Suisse est possible ; les frais sont indiqués sur le site avant le paiement, et la grille complète se trouve ici : [à personnaliser : page des frais de livraison].',
       'Nous vérifions votre demande avec l’équipe.',
     ]) assert.equal(c(t).issue, 'ok', t);
+  });
+  it('MOINS-A-L-EQUIPE-1222 : chaque exemple de ton passe les contrôles du code', () => {
+    assert.ok(EXEMPLES_DE_TON.length >= 6);
+    for (const e of EXEMPLES_DE_TON) {
+      const t = /« ([^»]+) »$/.exec(e)?.[1];
+      assert.ok(t !== undefined, e);
+      const { issue, regles } = c(t);
+      assert.equal(issue, 'ok', `${t} : ${regles.join(',')}`);
+      assert.ok(SYSTEME_REDACTION.includes(e));
+    }
+  });
+  it('prénom recopié des échanges retiré ; une marque, un produit ou un mot ordinaire restent', () => {
+    const n = (t: string) => normaliserRedaction(t, 'information');
+    assert.equal(n('Merci Myriam pour votre message. Nous vérifions votre commande.').corps, 'Merci pour votre message. Nous vérifions votre commande.');
+    assert.deepEqual(n('Merci Myriam pour votre message.').corrections, ['prenom_retire']);
+    for (const t of ['Merci pour votre message.', 'Merci beaucoup pour votre message.', 'Merci de nous indiquer la teinte.', 'Nous vérifions auprès de Mondial Relay.', 'Votre commande Brow.X est en route.']) {
+      assert.equal(n(t).corps, t);
+    }
+  });
+  it('retour déjà envoyé par la cliente : son acte se nomme ; notre accord, un renvoi ou un retour reçu restent refusés', () => {
+    assert.equal(c('Nous comprenons que vous nous avez renvoyé les produits. Nous vérifions la réception de votre retour.').issue, 'ok');
+    for (const t of ['Nous avons bien reçu votre retour.', 'Nous acceptons votre retour.', 'Votre retour est accepté.', 'Nous vous renvoyons le produit.', 'Vous pouvez nous renvoyer le produit.', 'Nous procédons au renvoi de votre commande.'])
+      assert.notEqual(c(t).issue, 'ok', t);
   });
   it('refusés comme avant : un colis reçu, une promesse de traitement, un retour vers la cliente', () => {
     assert.equal(c('Nous avons bien reçu votre colis.').issue, 'etat_non_etaye');
@@ -553,12 +576,12 @@ describe('VOIEC-SECONDE-1124 : seconde écriture, une fois, comptée, sous les p
     assert.ok(k.includes('redaction_seconde_ecriture_plafond'), JSON.stringify(k));
     assert.ok(!k.includes('redaction_seconde_ecriture'));
   });
-  it('abstention permise (santé, message sans sens), refus du juge hors périmètre, santé : jamais de seconde écriture', async () => {
+  it('abstention permise (santé, message sans sens), consigne suivie, santé : jamais de seconde écriture', async () => {
     assert.deepEqual([...ISSUES_SECONDE_ECRITURE].sort(), ['acte', 'commercial', 'engagement', 'etat_non_etaye', 'filtre', 'non_couverte', 'variable']);
     for (const [cl, attendu] of [
       [client(redige('', { couverte: false, raison_abstention: 'sante' }), redige(CORPS_OK), JUGE_OK), 1],
       [client(redige('', { couverte: false, raison_abstention: 'message_sans_sens' }), redige(CORPS_OK), JUGE_OK), 1],
-      [client(redige(CORPS_OK), { ...JUGE_OK, hors_perimetre: true }, redige(CORPS_OK)), 2], // `repond_partie` seul relance : VOIEC-JUGE-PARTIE-1126, core/redaction-abstention.test.ts
+      [client(redige(CORPS_OK), { ...JUGE_OK, consigne_suivie: true }, redige(CORPS_OK)), 2], // les autres codes du juge relancent : core/redaction-abstention.test.ts
       [client(redige('Nos formations abordent les allergies et les réactions de la peau.'), redige(CORPS_OK), JUGE_OK), 1],
     ] as const) {
       const r = await jouer(cl);

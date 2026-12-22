@@ -132,6 +132,11 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   est son colis, le CODE ajoute sous le texte l'état lu chez Futurlog et le lien de suivi conforme, relus à l'envoi (jamais écrits par l'IA, un état changé annule l'envoi) ; un remboursement
   déjà annoncé par l'équipe peut être rappelé, sans montant ni date (`docs/decisions-delegation.md`). `ATTENTE-IA-1222` : une réponse de l'IA qui annonce une vérification ou un geste est une
   réponse d'attente, la demande revient à l'équipe avec l'envoi (`core/redaction.ts annonceUneSuite`, `jobs/actions.ts estAttente`).
+  Amendé le 2026-12-22 (Brow.X : « le service délègue à l'équipe et fait rien car y'a plusieurs questions », `MOINS-A-L-EQUIPE-1222`) : un texte refusé pour sa forme est réécrit, au plus deux
+  fois ; le juge relève d'abord chaque demande et le passage qui la traite, puis refuse si une seule reste sans réponse ; une pièce jointe non demandée est lue avant la voie C ; une demande
+  encore sans réponse est rejouée UNE fois quand la rédaction change (`SUFFIXE_REPRISE`, une réponse par demande, la conversation la plus récente). Restent à l'équipe : consigne glissée dans
+  un message, santé, expéditeur non authentifié, partenariat et démarchage, pièce illisible. Réponse d'une cliente à une réponse du service : rédigée seulement sous `suite_envoi = envoi`.
+  Tout changement de `SYSTEME_JUGE` se mesure par `eval/juge-redaction-run.ts` (aucun texte fautif accepté, 95 % de justes).
 
 ## Secrets
 

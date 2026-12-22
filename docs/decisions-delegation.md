@@ -1582,3 +1582,23 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   partie ou prévue, et ne dit plus « la demande vous attend ».
 - Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
 - Reste ouvert : prévenir la cliente quand le colis devient livré APRÈS notre réponse (`LIVRAISON-APRES-REPONSE-1222`).
+
+## Moins de demandes laissées à l'équipe (Brow.X, 2026-12-22, `MOINS-A-L-EQUIPE-1222`)
+
+Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y'a plusieurs questions/problèmes/demandes dans un fil ». Causes lues dans les derniers passages, et ce qui change :
+
+- Une phrase refusée était retirée, la demande qu'elle traitait restait sans réponse, et le texte partait à l'équipe : le texte est maintenant réécrit avec la raison du refus (au plus deux fois) ;
+  le retrait de phrase vient en dernier.
+- La consigne demandait de nommer un échange ou un renvoi, le filtre refusait le mot : « votre demande d'échange », « votre retour » passent ; « nous acceptons votre retour » est refusé
+  (cette promesse passait avant).
+- Le juge refusait au hasard des textes justes : il relève d'abord chaque demande et le passage qui la traite, la source de chaque fait, puis conclut. Banc fictif (`eval/juge-redaction-run.ts`) :
+  59 sur 66 avant, 192 sur 192 puis 95 sur 96 après, aucun texte fautif accepté.
+- Un message à deux demandes que le routeur ne sait pas trancher n'avait aucun fait : la commande retenue suffit (`core/recours.ts faitsSobres`).
+- Une pièce jointe non demandée arrêtait la demande avant l'IA : elle est lue, l'IA en accuse réception.
+- Un refus était définitif : une demande sans réponse est rejouée une fois quand la rédaction change (`SUFFIXE_REPRISE`, 14 jours, 10 par passage). Une réponse annulée, suspendue par un
+  disjoncteur ou un rebond ne se rejoue pas.
+- Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière.
+- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi : 28 conversations laissées à l'équipe, 9 réponses avant les réglages, 14 après. Le reste est volontaire
+  (consigne glissée, expéditeur non authentifié, partenariat, démarchage, remerciement, essais internes) ou refusé par le juge (2).
+- Effet à la mise en production : les demandes en attente sont rejouées au passage suivant, donc une douzaine de réponses partent d'un coup. À valider par Simon avant la fusion.
+- Reste ouvert : `suite_envoi` (réponse d'une cliente à une réponse du service) reste en essai, décision de Simon ; une cliente qui écrit en anglais ou en espagnol reçoit une réponse en français.

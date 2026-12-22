@@ -238,7 +238,8 @@ export const SYSTEME_JUGE_CORRECTION = SYSTEME_JUGE
   .replace(LIGNE_DONNEES_JUGE, `${LIGNE_DONNEES_JUGE.replace('<faits> et <gabarit>', '<faits>, <reponse_equipe> et <gabarit>')}\n`
     + '<reponse_equipe> est la vraie réponse d\'un membre de l\'équipe à ce message : le modèle en est tiré, c\'est une source fiable.')
   .replace(LIGNE_AFFIRMATION_JUGE, '- affirmation_non_etayee : vrai si le gabarit affirme un fait (délai, disponibilité, politique, fonctionnement) que ni <faits>, ni <base>, ni\n'
-    + '  <reponse_equipe> ne donnent ; un fait que <reponse_equipe> dit est étayé.');
+    + '  <reponse_equipe> ne donnent ; un fait que <reponse_equipe> dit est étayé.')
+  .replace('« base » ou « modèles » ;', '« base », « modèles » ou « équipe » si <reponse_equipe> le dit ;');
 export function contenuJugeCorrection(message: { objet: string; texte: string }, faits: readonly FaitRedaction[], gabarit: string, reponseEquipe: string): string {
   return `${contenuJuge(message, faits, gabarit)}\n<reponse_equipe>\n${neutraliser(reponseEquipe)}\n</reponse_equipe>`;
 }

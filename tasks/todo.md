@@ -4,7 +4,7 @@
 
 - [x] `ACTUALISATION-NAVIGATION-1222` : naviguer pendant une actualisation (PR 66).
 - [x] `NUMERO-CONNU-1222`, `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`, `VOIX-SAV-1222`, `RESUME-REPONSE-IA-1222`, `ATTENTE-IA-1222`, couleurs Futurlog (`docs/decisions-delegation.md`).
-- [ ] `MOINS-A-L-EQUIPE-1222` : messages à plusieurs demandes, pièce jointe d'avance, second essai (lot suivant).
+- [x] `MOINS-A-L-EQUIPE-1222` : messages à plusieurs demandes, pièce jointe d'avance, réécriture, second essai. Restent : `suite_envoi` (Simon), langue de la réponse.
 - [ ] `LIVRAISON-APRES-REPONSE-1222`, `REMBOURSEMENT-PREPARE-1222`, `LITIGES-FUTURLOG-1222` : une PR chacun.
 
 
