@@ -133,6 +133,7 @@ plancher_de() {
     store/litiges.test.ts) echo 10 ;;
     application/lib/litiges-rendu.spec.ts) echo 8 ;;
     application/lib/droits-litiges.spec.ts) echo 5 ;;
+    application/lib/progression-base.spec.ts) echo 4 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;

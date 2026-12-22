@@ -1606,8 +1606,9 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - Un refus était définitif : une demande sans réponse est rejouée une fois quand la rédaction change (`SUFFIXE_REPRISE`, 14 jours, 10 par passage). Une réponse annulée, suspendue par un
   disjoncteur ou un rebond ne se rejoue pas.
 - Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière.
-- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi, trois passages : 27 conversations laissées à l'équipe, 16 réponses écrites, dont une à un essai interne. La plupart font patienter
-  (« nous vérifions… ») : le geste reste à l'équipe et la demande revient dans « À vous de répondre » (`ATTENTE-IA-1222`). Le reste est volontaire (consigne glissée, expéditeur non
+- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi, trois passages : 27 conversations laissées à l'équipe, 16 réponses écrites, dont une à un essai interne. Lecture des 16 textes : une clôt l'échange, trois donnent
+  une information et annoncent une vérification (factures, commande déjà expédiée, délais), douze font seulement patienter. Le geste reste à l'équipe et la demande revient dans « À vous de répondre »
+  (`ATTENTE-IA-1222`). Pour répondre vraiment, il manque des faits à l'IA : remboursement lu dans Shopify, retour reçu, état du colis d'une commande nommée dans le fil. Le reste est volontaire (consigne glissée, expéditeur non
   authentifié, partenariat, démarchage, remerciement) ou refusé par le juge (3).
 - Dossier 798 : une cliente veut changer un produit d'une commande déjà expédiée ; la phrase qui répondait était retirée (« échanger »), il restait « Vous pouvez passer une nouvelle commande ».
   Le fait `commande_expediee` donne maintenant la règle de Brow.X (T13 : ni annulée ni modifiée), et une phrase qui s'appuie sur une phrase retirée fait échouer l'élagage.

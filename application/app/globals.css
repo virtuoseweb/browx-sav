@@ -948,6 +948,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 /* Écran de progression d'un passage forcé (PASSAGE-FORCE-1215) : une étape par ligne, glyphe et mot (jamais la couleur seule). */
 .liste-etapes { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 8px; }
 .liste-etapes .etape { display: flex; align-items: baseline; gap: 8px; }
+.liste-etapes .etape::before { display: none; } /* le filet du rail de conversation (.etape::before) traversait les libellés */
 .liste-etapes .etape-marque { inline-size: 1.25em; text-align: center; font-weight: 600; }
 .liste-etapes .etape-faite .etape-marque { color: var(--success-deep); }
 .liste-etapes .etape-a_venir .etape-libelle { color: var(--body); opacity: .7; }

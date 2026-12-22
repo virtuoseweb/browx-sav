@@ -24,7 +24,7 @@ export default async function PageLitiges({ searchParams }: { searchParams: Prom
   const entete = <EnTete titre={LITIGES.titre} phrase={LITIGES.intro} />;
   const presente = await tableLitigesPresente(db).catch(() => null);
   if (presente !== true) return <>{entete}<EtatVide>{presente === false ? LITIGES.indisponible : LITIGES.illisible}</EtatVide></>;
-  const [litiges, candidats] = await Promise.all([listerLitiges(db).catch((): LitigeLu[] | null => null), propositionsLitiges(db, hacheurDeLEnvironnement().commande).catch(() => null)]);
+  const [litiges, candidats] = await Promise.all([listerLitiges(db).catch((): LitigeLu[] | null => null), (async () => propositionsLitiges(db, hacheurDeLEnvironnement().commande))().catch(() => null)]);
   if (litiges === null) return <>{entete}<EtatVide>{LITIGES.illisible}</EtatVide></>;
   const parmi = (...etats: string[]) => litiges.filter((l) => etats.includes(l.etat));
   const aReclamer = parmi('a_reclamer');

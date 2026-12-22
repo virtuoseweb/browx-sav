@@ -1,6 +1,9 @@
-// Écran de progression d'un passage forcé (PASSAGE-FORCE-1215) : se relit toutes les 5 secondes tant que le passage n'est pas fini (aucun script).
+// Écran de progression d'un passage forcé (PASSAGE-FORCE-1215) : se relit toutes les 5 secondes tant que le passage n'est pas fini.
 // Pendant ce temps, l'application reste utilisable : les données affichées sont celles du passage précédent.
+// La relecture passe par components/rafraichir.tsx, jamais par une balise meta refresh : ce minuteur appartient au document, il survit à une
+// navigation interne et ramenait ici la personne partie sur un autre écran (ACTUALISATION-NAVIGATION-1222, lib/actualisation-navigation.spec.ts).
 import Link from 'next/link';
+import { Rafraichir } from '../../../components/rafraichir.tsx';
 import { EnTete } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import { ETAPES_ECRAN, etatEtape, lireProgression } from '../../../lib/progression.ts';
@@ -35,7 +38,7 @@ export default async function Actualisation({ searchParams }: { searchParams: Pr
   const phrase = refus ? TEXTES.refus : p === null ? TEXTES.refus : p.etat === 'reussi' ? TEXTES.fini : p.etat === 'echec' ? TEXTES.echec : p.etat === 'attente' ? TEXTES.attente : TEXTES.enCours;
   return (
     <>
-      {!fini && <meta httpEquiv="refresh" content="5" />}
+      {!fini && <Rafraichir toutesLesMs={5_000} />}
       <EnTete titre={TEXTES.titre} phrase={phrase} />
       {ambigu && p?.etat === 'attente' && <p className="caption secondaire">{TEXTES.ambigu}</p>}
       {p !== null && (
