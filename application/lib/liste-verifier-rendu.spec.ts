@@ -31,6 +31,8 @@ registerHooks({
     if (specifier === 'next/link') return suite('next/link.js', context);
     // Panneau « Réglages » de l'écran : il lit la session (next-auth) ; doublé ici, il a sa propre spec (lib/reglages-ecran.spec.ts).
     if (specifier.endsWith('/components/reglages-ecran.tsx')) return { url: 'data:text/javascript,export const ReglagesEcran = () => null;', shortCircuit: true };
+    // Geste « Remettre en attente » (REGLEES-JUSTES-1222) : une action serveur, éprouvée par store/regler-demandes.test.ts ; doublée ici (session, next/cache).
+    if (specifier.endsWith('/commandes-notifications.ts')) return { url: 'data:text/javascript,export const remettreEnAttenteAction = async () => {};', shortCircuit: true };
     if (specifier.endsWith('/lib/base.ts')) return { url: module_(['base']), shortCircuit: true };
     if (specifier.endsWith('/lib/role.ts') && (context.parentURL?.includes('/dossiers/(liste)/') || context.parentURL?.includes('/mise-en-service/export/'))) return { url: module_(['roleCourant']), shortCircuit: true };
     return suite(specifier, context);
