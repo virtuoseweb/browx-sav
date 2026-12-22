@@ -1153,6 +1153,7 @@ export const DEMANDE = {
   fait: 'Ce que le service a fait, en résumé',
   lu: 'Le service a lu le message et l’a classé.',
   laisseePourVous: 'Le service n’a pas répondu seul : la demande vous attend.',
+  redigeeParIA: 'Aucune réponse type ne convenait : l’IA a écrit la réponse.',
   laisseePourVousRaison: (raison: string) => `Le service n’a pas répondu seul, la demande vous attend. Pourquoi : ${raison}.`,
   marqueeReglee: 'Votre équipe a cliqué « C’est réglé ».',
   rienFait: 'Rien pour l’instant.',
@@ -1799,6 +1800,8 @@ export const ENQUETE_EQUIPE = {
     reprise_equipe: 'À faire : reprendre la demande vous-même, je n’ai pas pu trancher.',
     aucune: 'Rien à faire pour l’instant.',
   },
+  // RESUME-REPONSE-IA-1222 : l'IA a répondu à la dernière décision ; « reprendre la demande vous-même » ou « répondre à la cliente » serait faux.
+  repondueParIA: 'L’IA a répondu à la cliente. Vérifiez s’il reste un geste à faire : remboursement, échange ou réclamation.',
   // Confiance sous le seuil (lib/enquete-equipe.ts, SEUIL_A_CONFIRMER) : jamais un nombre.
   aConfirmer: 'à confirmer',
   modele: (nom: string) => `Réponse type conseillée : ${nom}`,

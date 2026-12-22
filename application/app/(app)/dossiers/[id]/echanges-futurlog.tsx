@@ -16,7 +16,7 @@ import { STATUT_TICKET_PORTAIL } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { ticketsDuDossier } from '../../../../../store/messages-portail.ts';
 import type { TicketDuDossier } from '../../../../../store/messages-portail.ts';
-import { manuelsDuTicket, nouveauxTickets, pasEncoreReleves } from '../../../../lib/fil-futurlog.ts';
+import { manuelsDuTicket, nouveauxTickets, pasEncoreReleves, sansImagesFuturlog } from '../../../../lib/fil-futurlog.ts';
 import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts';
 import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
@@ -89,7 +89,7 @@ export function MessageFuturlog({ m, maintenant }: { m: MessageFuturlogDuFil; ma
     <li className="dm-message" data-auteur={m.sens === 'futurlog' ? 'futurlog' : 'nous'} data-qui={m.sens} data-fil-futurlog={m.ticket ?? ''}>
       <TeteMessage qui={m.sens} detail={detail.filter((x) => x !== null).join(' · ')} le={m.le} maintenant={maintenant} />
       {m.sujet !== null && <p className="fort marge-nulle">{m.sujet}</p>}
-      <TexteMessage texte={m.texte === '' ? '(message sans texte)' : m.texte} id={`texte-fil-futurlog-${m.cle}`} />
+      <TexteMessage texte={m.texte === '' ? '(message sans texte)' : sansImagesFuturlog(m.texte)} id={`texte-fil-futurlog-${m.cle}`} />
       {m.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{piecesMyFuturLog(m.pieces)}</span>}
     </li>
   );
@@ -112,7 +112,7 @@ function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossie
   );
 }
 
-function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande> }) {
+export function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande> }) {
   const statut = STATUT_TICKET_PORTAIL[t.statut as keyof typeof STATUT_TICKET_PORTAIL] ?? STATUT_TICKET_PORTAIL.autre;
   const aAjouter = pasEncoreReleves(t, manuels);
   const releves = t.messages.length === 0 ? null : (
@@ -120,7 +120,7 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
       {t.messages.map((m) => (
         <li key={m.id} className="dm-message" data-auteur={m.auteur === 'futurlog' ? 'futurlog' : 'nous'} data-qui={m.auteur === 'futurlog' ? 'futurlog' : 'aFuturlog'}>
           <TeteMessage qui={m.auteur === 'futurlog' ? 'futurlog' : 'aFuturlog'} le={m.le} maintenant={maintenant} />
-          <TexteMessage texte={m.texte === '' ? '(message sans texte)' : m.texte} id={`texte-futurlog-${m.id}`} />
+          <TexteMessage texte={m.texte === '' ? '(message sans texte)' : sansImagesFuturlog(m.texte)} id={`texte-futurlog-${m.id}`} />
           {m.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{piecesMyFuturLog(m.pieces)}</span>}
         </li>
       ))}

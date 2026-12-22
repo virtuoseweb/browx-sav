@@ -127,6 +127,16 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Une reprise prend le code d'envoi `REDACTION:<id>` (une par rédaction) ; l'exception « réponse de Futurlog à lire » reste (`jobs/passage.ts suivreMailFuturlog`).
   Amendé le 2026-12-22 (même demande, `ELAGAGE-REDACTION-1222`) : pour un texte qui part seul, une phrase refusée par le code (date, mot commercial, promesse, état non prouvé)
   est retirée ; le reste repasse tous les contrôles et le juge, qui exige une réponse à toute la demande, sinon l'équipe (`core/redaction.ts elaguerPhrases`).
+  Amendé le 2026-12-22 (Brow.X : « cela doit être lui l'équipe », « il se sert pas des informations qu'il obtient lors de ses passages », `VOIX-SAV-1222`, `NUMERO-CONNU-1222`,
+  `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`) : la voie C écrit « nous », jamais « l'équipe vérifie » ; elle ne redemande jamais un n° de commande connu ; si la cliente demande où
+  est son colis, le CODE ajoute sous le texte l'état lu chez Futurlog et le lien de suivi conforme, relus à l'envoi (jamais écrits par l'IA, un état changé annule l'envoi) ; un remboursement
+  déjà annoncé par l'équipe peut être rappelé, sans montant ni date (`docs/decisions-delegation.md`). `ATTENTE-IA-1222` : une réponse de l'IA qui annonce une vérification ou un geste est une
+  réponse d'attente, la demande revient à l'équipe avec l'envoi (`core/redaction.ts annonceUneSuite`, `jobs/actions.ts estAttente`).
+  Amendé le 2026-12-22 (Brow.X : « le service délègue à l'équipe et fait rien car y'a plusieurs questions », `MOINS-A-L-EQUIPE-1222`) : un texte refusé pour sa forme est réécrit, au plus deux
+  fois ; le juge relève d'abord chaque demande et le passage qui la traite, puis refuse si une seule reste sans réponse ; une pièce jointe non demandée est lue avant la voie C ; une demande
+  encore sans réponse est rejouée UNE fois quand la rédaction change (`SUFFIXE_REPRISE`, une réponse par demande, la conversation la plus récente). Restent à l'équipe : consigne glissée dans
+  un message, santé, expéditeur non authentifié, partenariat et démarchage, pièce illisible. Réponse d'une cliente à une réponse du service : rédigée seulement sous `suite_envoi = envoi`.
+  Tout changement de `SYSTEME_JUGE` se mesure par `eval/juge-redaction-run.ts` (aucun texte fautif accepté, 95 % de justes).
 
 ## Secrets
 

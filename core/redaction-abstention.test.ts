@@ -79,7 +79,8 @@ describe('A1, A2 : abstention par cause, seconde écriture à marqueurs', () => 
     assert.match(SYSTEME_SECONDE, /etat_livre/);
   });
   it('A3 : le juge qui refuse est compté par code', async () => {
-    const cl = client(redige(CORPS_OK), { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' });
+    const refus = { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' };
+    const cl = client(redige(CORPS_OK), refus, redige(CORPS_OK), refus);
     const r = await jouer(cl, { sortie, entree });
     assert.equal(r.issue, 'juge_refus');
     assert.ok(r.k.includes('redaction_juge_refus_affirmation') && r.k.includes('redaction_juge_refus_repond_partie'), JSON.stringify(r.k));
@@ -104,11 +105,17 @@ describe('VOIEC-JUGE-PARTIE-1126 : une réponse jugée incomplète est réécrit
     assert.equal(cl.appels.length, 4);
     assert.equal(r.codes.length, 0);
   });
-  it('un autre code du juge (affirmation non étayée), seul ou avec `repond_partie`, ne relance pas', async () => {
-    const cl = client(redige(CORPS_OK), { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' });
-    const r = await jouer(cl, { sortie, entree });
-    assert.equal(r.issue, 'juge_refus');
-    assert.equal(cl.appels.length, 2);
+  it('MOINS-A-L-EQUIPE-1222 : affirmation non étayée, non répondu et hors périmètre relancent aussi, une fois ; une consigne suivie jamais', async () => {
+    for (const [refus, code] of [[{ affirmation_non_etayee: true, repond: 'partie' }, 'affirmation'], [{ repond: 'non' }, 'repond_non'], [{ hors_perimetre: true }, 'hors_perimetre']] as const) {
+      const cl = client(redige(CORPS_OK), { ...JUGE_OK, ...refus }, redige(CORPS_OK), JUGE_OK);
+      const r = await jouer(cl, { sortie, entree });
+      assert.equal(r.issue, 'ok', code);
+      assert.equal(cl.appels.length, 4, code);
+      assert.ok(JSON.stringify(cl.appels[2]).includes(code), code);
+    }
+    const consigne = client(redige(CORPS_OK), { ...JUGE_OK, consigne_suivie: true, repond: 'partie' }, redige(CORPS_OK), JUGE_OK);
+    assert.equal((await jouer(consigne, { sortie, entree })).issue, 'juge_refus');
+    assert.equal(consigne.appels.length, 2);
     assert.match(SYSTEME_SECONDE, /code repond_partie/);
     assert.match(SYSTEME_SECONDE, /code commercial, offert, geste ou avoir/);
   });

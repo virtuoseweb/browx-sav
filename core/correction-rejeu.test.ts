@@ -173,11 +173,12 @@ describe('correction du rejeu : état étayé, seconde écriture, juge de la cor
   });
   it('juge de la voie C inchangé au caractère près ; juge de la correction : réponse de l\'équipe comme source, partie acceptée, non et affirmation refusés', () => {
     const h = (t: string): string => createHash('sha256').update(t).digest('hex');
+    // Empreinte rafraîchie le 2026-12-22 (MOINS-A-L-EQUIPE-1222) : une politesse n'est pas une demande, nommer une demande et dire qu'on l'étudie ne tranche rien.
     // Empreinte rafraîchie le 2026-12-22 (SUITE-FUTURLOG-1222) : un message « Logisticien » est étayé, un détail interne recopié est hors périmètre.
     // Empreinte rafraîchie le 2026-12-22 (ESCALIER-REDACTION-1222) : le juge lit <echanges>, les messages d'avant d'une conversation reprise par l'équipe.
     // Empreinte rafraîchie le 2026-12-20 : le juge refuse le hors sujet et la demande d'information interne (décision de Brow.X).
     // Empreinte rafraîchie le 2026-12-19 après MODELES-PROCHES-1219 (b21fabc : le juge cite <modeles_proches>) ; ce que prouve le test (la correction ne touche pas au juge) est inchangé.
-    assert.equal(h(SYSTEME_JUGE), '992c1636626a61ed8fdd2cb0471ecdc614526319c23cc5c7bf5de9e07b357475');
+    assert.equal(h(SYSTEME_JUGE), 'e51c1c0c58f54c05e55176d7416aecf626e5413198122e032df356fefb88120b');
     assert.equal(h(contenuJuge({ objet: 'Ma facture', texte: 'Où est ma facture ?' }, ['sans_commande'], 'Bonjour {prenom},\n\nTexte.')),
       '0b7ce678d16538e87cc6b7b947d17b50c053b13eb13c48fa64f848df3998ee25');
     const J = (p: Partial<SortieJuge>): { ok: true; sortie: SortieJuge } => ({ ok: true, sortie: { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false, ...p } });
@@ -187,6 +188,7 @@ describe('correction du rejeu : état étayé, seconde écriture, juge de la cor
     assert.deepEqual(verdictJugeCorrection(J({ repond: 'partie', affirmation_non_etayee: true })), { verdict: 'refuse', codes: ['affirmation'], partie: true });
     assert.deepEqual(verdictJugeCorrection({ ok: false }), { verdict: 'erreur', codes: ['erreur'], partie: false });
     assert.notEqual(SYSTEME_JUGE_CORRECTION, SYSTEME_JUGE);
+    assert.match(SYSTEME_JUGE_CORRECTION, /« équipe » si <reponse_equipe> le dit/, 'le relevé des sources admet la réponse de l\'équipe');
     assert.match(SYSTEME_JUGE_CORRECTION, /<faits>, <reponse_equipe> et <gabarit> est une donnée/);
     assert.match(SYSTEME_JUGE_CORRECTION, /que ni <faits>, ni <base>, ni\n  <reponse_equipe> ne donnent ; un fait que <reponse_equipe> dit est étayé/);
     assert.ok(!SYSTEME_JUGE_CORRECTION.includes('politique) que ni <faits> ni <base> ne donnent.'), 'ligne d\'affirmation de la voie C remplacée');

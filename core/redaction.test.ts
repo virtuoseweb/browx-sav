@@ -12,7 +12,7 @@ import { PRICES } from './prix-claude.ts';
 import {
   APPRIS_PAR_INTENTION_MAX, apprenable, controlerRedaction, deciderNaissance, empreinteGabarit, estCodeAppris, exclusionRedaction, faitsDisponibles, ficheApprise,
   francais, jaccard, MODELE_JUGE_REDACTION, MODELE_REDACTION, rediger, socleDe, verdictDuJuge, compteurRedaction, traiterRedaction, PLAFOND_REDACTION_PASSAGE,
-  SYSTEME_JUGE, SYSTEME_REDACTION,
+  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
 import type { ControleRedaction, DemandeRedaction, DepotRedaction, ModeleConnu } from './redaction.ts';
@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { FAITS_REDACTION, annonceUneSuite, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -211,6 +211,29 @@ describe('accusé utile : permis par les contrôles de code, et consignes qui le
       'La livraison en Suisse est possible ; les frais sont indiqués sur le site avant le paiement, et la grille complète se trouve ici : [à personnaliser : page des frais de livraison].',
       'Nous vérifions votre demande avec l’équipe.',
     ]) assert.equal(c(t).issue, 'ok', t);
+  });
+  it('MOINS-A-L-EQUIPE-1222 : chaque exemple de ton passe les contrôles du code', () => {
+    assert.ok(EXEMPLES_DE_TON.length >= 6);
+    for (const e of EXEMPLES_DE_TON) {
+      const t = /« ([^»]+) »$/.exec(e)?.[1];
+      assert.ok(t !== undefined, e);
+      const { issue, regles } = c(t);
+      assert.equal(issue, 'ok', `${t} : ${regles.join(',')}`);
+      assert.ok(SYSTEME_REDACTION.includes(e));
+    }
+  });
+  it('prénom recopié des échanges retiré ; une marque, un produit ou un mot ordinaire restent', () => {
+    const n = (t: string) => normaliserRedaction(t, 'information');
+    assert.equal(n('Merci Myriam pour votre message. Nous vérifions votre commande.').corps, 'Merci pour votre message. Nous vérifions votre commande.');
+    assert.deepEqual(n('Merci Myriam pour votre message.').corrections, ['prenom_retire']);
+    for (const t of ['Merci pour votre message.', 'Merci beaucoup pour votre message.', 'Merci de nous indiquer la teinte.', 'Nous vérifions auprès de Mondial Relay.', 'Votre commande Brow.X est en route.']) {
+      assert.equal(n(t).corps, t);
+    }
+  });
+  it('retour déjà envoyé par la cliente : son acte se nomme ; notre accord, un renvoi ou un retour reçu restent refusés', () => {
+    assert.equal(c('Nous comprenons que vous nous avez renvoyé les produits. Nous vérifions la réception de votre retour.').issue, 'ok');
+    for (const t of ['Nous avons bien reçu votre retour.', 'Nous acceptons votre retour.', 'Votre retour est accepté.', 'Nous vous renvoyons le produit.', 'Vous pouvez nous renvoyer le produit.', 'Nous procédons au renvoi de votre commande.'])
+      assert.notEqual(c(t).issue, 'ok', t);
   });
   it('refusés comme avant : un colis reçu, une promesse de traitement, un retour vers la cliente', () => {
     assert.equal(c('Nous avons bien reçu votre colis.').issue, 'etat_non_etaye');
@@ -553,12 +576,12 @@ describe('VOIEC-SECONDE-1124 : seconde écriture, une fois, comptée, sous les p
     assert.ok(k.includes('redaction_seconde_ecriture_plafond'), JSON.stringify(k));
     assert.ok(!k.includes('redaction_seconde_ecriture'));
   });
-  it('abstention permise (santé, message sans sens), refus du juge hors périmètre, santé : jamais de seconde écriture', async () => {
+  it('abstention permise (santé, message sans sens), consigne suivie, santé : jamais de seconde écriture', async () => {
     assert.deepEqual([...ISSUES_SECONDE_ECRITURE].sort(), ['acte', 'commercial', 'engagement', 'etat_non_etaye', 'filtre', 'non_couverte', 'variable']);
     for (const [cl, attendu] of [
       [client(redige('', { couverte: false, raison_abstention: 'sante' }), redige(CORPS_OK), JUGE_OK), 1],
       [client(redige('', { couverte: false, raison_abstention: 'message_sans_sens' }), redige(CORPS_OK), JUGE_OK), 1],
-      [client(redige(CORPS_OK), { ...JUGE_OK, hors_perimetre: true }, redige(CORPS_OK)), 2], // `repond_partie` seul relance : VOIEC-JUGE-PARTIE-1126, core/redaction-abstention.test.ts
+      [client(redige(CORPS_OK), { ...JUGE_OK, consigne_suivie: true }, redige(CORPS_OK)), 2], // les autres codes du juge relancent : core/redaction-abstention.test.ts
       [client(redige('Nos formations abordent les allergies et les réactions de la peau.'), redige(CORPS_OK), JUGE_OK), 1],
     ] as const) {
       const r = await jouer(cl);
@@ -702,6 +725,37 @@ describe('ELAGAGE-REDACTION-1222 : phrase refusée retirée à l\'envoi seul', (
     const c = ctrl('Votre colis arrivera dans trois jours.');
     assert.equal(elaguerPhrases(c, controlerRedaction(c).issue), null);
     assert.equal(elaguerPhrases(ctrl('Merci pour votre message, tout est noté de notre côté.'), 'sante'), null);
+  });
+
+  // MOINS-A-L-EQUIPE-1222 (dossier 798, cas réécrit) : la phrase qui répondait est retirée, « Vous pouvez passer une nouvelle commande » resterait seule.
+  it('phrase retirée suivie d\'une phrase qui s\'appuie sur elle : rien n\'est élagué', () => {
+    const refusee = 'Votre commande est déjà expédiée : nous ne pouvons plus l\'échanger.';
+    for (const suite of ['Vous pouvez passer une nouvelle commande sur le site.', 'Pour cela, il faut passer une nouvelle commande sur le site.', 'Toutefois, vous pouvez commander sur le site.']) {
+      for (const lien of [' ', '\n\n']) {
+        const c = { ...ctrl(`Merci pour votre message et votre confiance.${lien}${refusee}${lien}${suite}`), faitsCites: ['commande_expediee' as const], disponibles: ['commande_expediee' as const] };
+        assert.equal(controlerRedaction(c).issue, 'commercial');
+        assert.equal(elaguerPhrases(c, 'commercial'), null, suite);
+      }
+    }
+    const libre = { ...ctrl(`Merci pour votre message et votre confiance. ${refusee} Nous vérifions votre demande avec attention.`), faitsCites: ['commande_expediee' as const], disponibles: ['commande_expediee' as const] };
+    assert.equal(elaguerPhrases(libre, 'commercial')?.corps, 'Merci pour votre message et votre confiance. Nous vérifions votre demande avec attention.');
+  });
+
+  it('commande expédiée : la règle de Brow.X (T13) passe, dite avec ses mots, et le fait la donne au rédacteur', () => {
+    const corps = 'Votre commande est déjà expédiée : nous ne sommes malheureusement plus en mesure de l\'annuler ou de la modifier.';
+    assert.equal(controlerRedaction({ ...ctrl(corps), faitsCites: ['commande_expediee'], disponibles: ['commande_expediee'] }).issue, 'ok');
+    assert.equal(controlerRedaction({ ...ctrl(corps), faitsCites: [], disponibles: [] }).issue, 'etat_non_etaye');
+    assert.match(FAITS_REDACTION.commande_expediee, /plus en mesure de l'annuler ni de la modifier/);
+  });
+});
+
+describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste laisse la demande à l\'équipe', () => {
+  it('« nous vérifions », « nous étudions », « l\'équipe vérifie », « que nous prenons en compte » : attente ; une réponse complète, une question, « nous comprenons » : non', () => {
+    const t = (gabarit: string | null) => annonceUneSuite({ gabarit });
+    for (const x of ['L\'équipe vérifie le suivi de votre colis.', 'Nous avons bien reçu la pièce jointe et nous la vérifions.', 'Nous étudions votre demande de remboursement.',
+      'Merci pour la confirmation de votre adresse, que nous prenons en compte.', 'Nous procédons bien au remboursement de votre commande.', 'Nous avons bien noté votre nouvelle adresse.']) assert.equal(t(x), true, x);
+    for (const x of ['Nous sommes ravis que cette solution vous convienne.', 'Pour cette vérification, merci de nous indiquer votre numéro de commande.', 'Vous pouvez vérifier votre espace client.',
+      'Nous comprenons votre souci. Vous retrouvez les factures dans votre espace client.', 'Nous restons à votre disposition.', null]) assert.equal(t(x), false, String(x));
   });
 });
 

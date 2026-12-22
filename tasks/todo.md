@@ -1,5 +1,12 @@
 # Suivi · Brow.X SAV
 
+## Premiers envois réels (Brow.X, 2026-12-22)
+
+- [x] `ACTUALISATION-NAVIGATION-1222` : naviguer pendant une actualisation (PR 66).
+- [x] `NUMERO-CONNU-1222`, `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`, `VOIX-SAV-1222`, `RESUME-REPONSE-IA-1222`, `ATTENTE-IA-1222`, couleurs Futurlog (`docs/decisions-delegation.md`).
+- [x] `MOINS-A-L-EQUIPE-1222` : messages à plusieurs demandes, pièce jointe d'avance, réécriture, second essai. Restent : `suite_envoi` (Simon), langue de la réponse.
+- [x] `LIVRAISON-APRES-REPONSE-1222` : colis livré après notre réponse, la cliente est prévenue. Reste : conversations répondues par l'équipe (décision de Simon).
+- [x] `REMBOURSEMENT-PREPARE-1222` : fiche à confirmer quand l'équipe a annoncé le remboursement. Reste : ouvrir le remboursement au clic (Simon).
 - [x] `LITIGES-FUTURLOG-1222` : écran « Litiges Futurlog » (`/litiges`, migration 0105, bouton sur la page d'une demande) ; rien ne part vers Futurlog. « À vérifier » lit aussi les remboursements faits dans Shopify ; « Pas un litige » écarte une commande.
 
 

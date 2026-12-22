@@ -57,3 +57,21 @@ describe('En bref : résumé de la demande (RESUME-ENQUETE-1222)', () => {
     }
   });
 });
+
+describe('En bref quand l\'IA a déjà répondu (`repondueParIA`)', () => {
+  const GROUPES = ['aVous', 'futurlog', 'attente', 'traitees', 'reglees', 'autre'] as const;
+  const conseil = (prochaineAction: string, repondueParIA: boolean) => enqueteEnMots(
+    { version: 1, decisionId: 7, etat: 'expedie_en_cours', prochaineAction, modeleConseille: 'T1', confiance: 95, faits: [], luLe: LU },
+    { traitee: false, lignesCommande: true, repondueParIA },
+  );
+  it('ne demande jamais de répondre ni de reprendre la demande, quel que soit le groupe', () => {
+    for (const a of ['repondre_client', 'reprise_equipe']) {
+      assert.match(resumeDemande(entrees({ enquete: conseil(a, false) })).action ?? '', /^À faire/, `témoin ${a}`);
+      for (const groupe of GROUPES) {
+        const r = resumeDemande(entrees({ groupe, enquete: conseil(a, true) }));
+        const interdites = [conseil('repondre_client', false)!.action, conseil('reprise_equipe', false)!.action];
+        for (const l of Object.values(r)) assert.ok(l === null || !interdites.includes(l), `${a} ${groupe} ${l}`);
+      }
+    }
+  });
+});

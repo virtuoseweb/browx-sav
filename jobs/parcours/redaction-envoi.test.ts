@@ -11,7 +11,10 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
-import { BOITE, baseDuHarnais, classement, creneauSuivant, message, monde, passer, poser, regler } from './harnais.test.ts';
+import { envoisDuFil } from '../../store/db.ts';
+import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
+import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } from '../../store/remboursement-annonce.ts';
+import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
 
@@ -19,7 +22,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname);
 
-const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees';
+const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees, observations_colis';
 const FORMATION = 'Bonjour, proposez-vous des formations pour apprendre le rehaussement de cils ?';
 const CORPS = 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.';
 const redige = (corps: string, p: Record<string, unknown> = {}) => ({ couverte: true, corps, acte: corps.includes('?') ? 'question_precision' : 'information', faits_cites: [], confiance: 'haute', ...p });
@@ -37,8 +40,9 @@ interface Situation {
   avant?: (h: BaseHarnais) => Promise<unknown>;
   // ESCALIER-REDACTION-1222 : messages d'avant posés dans le fil de la première demande (conversation reprise par l'équipe).
   prefixe?: (m: Monde, fil: string, cliente: string) => void;
+  piece?: Record<string, unknown>; // photo jointe au premier message ; codes rendus par la lecture des pièces
   passages?: number; // passages joués (défaut 1) ; `entre` est appelé avant chaque passage suivant
-  entre?: (h: BaseHarnais) => Promise<unknown>;
+  entre?: (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>;
 }
 interface Issue { requetes: string[]; comptes: Record<string, number>; appels: string[]; envois: Record<string, unknown>[]; redactions: Record<string, unknown>[]; m: Monde; aTraiter: number; exceptions: number }
 
@@ -60,23 +64,24 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const requetes: string[] = [];
     const repondre = (requete: string): unknown => {
       requetes.push(requete);
-      const r = requete.includes(marque(SYSTEME_JUGE)) ? ['juge', s.juge ?? JUGE_OK] as const
-        : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => requete.includes(marque(x))) ? ['redaction', s.redaction ?? redige(CORPS)] as const
+      const r = requete.includes(marque(SYSTEME_JUGE)) ? ['juge', typeof s.juge === 'function' ? (s.juge as (r: string) => unknown)(requete) : s.juge ?? JUGE_OK] as const
+        : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => requete.includes(marque(x))) ? ['redaction', typeof s.redaction === 'function' ? (s.redaction as (r: string) => unknown)(requete) : s.redaction ?? redige(CORPS)] as const
+          : s.piece !== undefined && requete.includes('type_piece') ? ['piece', s.piece] as const
           : ['moteur', { modele: 'passer_equipe', citations: ['proposez-vous des formations'], confiance: 'haute' }] as const;
       appels.push(r[0]);
       return r[1];
     };
-    const m = monde(h, { permis: ['claude', 'envoyer'], claude: repondre });
+    const m = monde(h, { permis: ['claude', 'envoyer'], claude: repondre, ...(s.piece === undefined ? {} : { lecturePieces: true }) });
     for (const [i, texte] of (s.textes ?? [FORMATION]).entries()) {
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
-      poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: 'Question', sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
+      poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: 'Question', ...(s.piece === undefined ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
     }
     await h.horloge.aller(creneauSuivant(new Date(), 11));
     let passage = await passer(h, m);
     assert.equal(passage.code, 0, passage.journal.slice(-3).join(' '));
     for (let k = 1; k < (s.passages ?? 1); k++) {
-      await s.entre?.(h);
+      await s.entre?.(h, m, `e0c0de0000${String(n).padStart(2, '0')}000`, `voie-c-envoi-${n}-0@exemple.test`);
       await h.horloge.aller(creneauSuivant(new Date(), 19));
       passage = await passer(h, m);
       assert.equal(passage.code, 0, passage.journal.slice(-3).join(' '));
@@ -110,6 +115,18 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.comptes.envoi_planifie_redaction, 1);
     assert.deepEqual([i.exceptions, i.aTraiter], [1, 0], 'décision gardée en exception, sortie de « à traiter » par l\'envoi');
     assert.equal((await h.sql`select count(*)::int as n from appels_ia where usage in ('redaction', 'juge_redaction')`)[0]!.n, 2, 'coûts écrits');
+  });
+
+  // ATTENTE-IA-1222 (dossiers 746, 765, 826) : la réponse dit « nous vérifions », la demande sortait de la liste de l'équipe et personne ne vérifiait.
+  it('2 bis. réponse de l\'IA qui annonce une vérification : envoyée, et la demande revient à l\'équipe, qui peut répondre derrière', async () => {
+    const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, redaction: redige('Merci pour votre message. Nous vérifions les prochaines dates de nos formations au rehaussement de cils.') });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    const [e] = await h.sql`select message_id, fil_id from envois`;
+    const x = await h.sql`select motif, message_gmail, dossier_id is not null as range from decisions where route_aujourdhui = 'exception' order by id`;
+    assert.deepEqual([x.length, x[1]?.motif, x[1]?.message_gmail, x[1]?.range], [2, 'reponse_attente_suite_equipe', `attente:${e!.message_id}`, true]);
+    assert.equal(i.aTraiter, 1, 'l\'exception de l\'attente reste à traiter');
+    const { nos } = await envoisDuFil(h.db, e!.fil_id as string);
+    assert.ok(nos.attente.includes(e!.message_id as string), 'notre attente ne ferme pas la réponse de l\'équipe (« jamais deux réponses »)');
   });
 
   it('3. juge qui refuse : aucune ligne, rien d\'envoyé, l\'exception reste à traiter', async () => {
@@ -208,14 +225,14 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.comptes.redaction_reprise_retenue, 1, JSON.stringify(i.comptes));
     assert.equal(i.comptes.redaction_non_apprise_conversation, 1);
     assert.equal((await h.sql`select count(*)::int as n from modeles_appris`)[0]!.n, 0);
-    assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
+    assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise_' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
   });
 
   it('12. conversation reprise, `redaction_envoi` fermé au premier passage puis ouvert : relue au passage suivant, réponse envoyée une fois', async () => {
     const i = await jouer({ prefixe: reprise, passages: 3, entre: async (hh) => { await regler(hh, { redaction_envoi: 'envoi' }); } });
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [[`REDACTION:${i.redactions[0]!.id}`, 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes.length, 1);
-    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
+    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
   });
 
   it('13. conversation reprise, consigne écrite dans le message : aucune rédaction, l\'exception reste à l\'équipe', async () => {
@@ -223,5 +240,321 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.deepEqual(i.envois, []);
     assert.equal(i.m.envoyes.length, 0);
     assert.equal(i.comptes.redaction_exclue_dure_consigne_ia, 1, JSON.stringify(i.comptes));
+  });
+  // --- NUMERO-CONNU-1222, SUIVI-REPONSE-IA-1222, REMBOURSEMENT-ANNONCE-1222 (Brow.X, 2026-12-22, dossiers 817, 746 et 765) ---
+  const faitsDonnes = (i: Issue): string => {
+    const r = i.requetes.find((x) => x.includes(marque(SYSTEME_REDACTION)))!;
+    return r.slice(r.lastIndexOf('<faits>'), r.lastIndexOf('</faits>'));
+  };
+  const DEMANDE_NUMERO = 'Bonjour, nous avons bien reçu votre demande au sujet du produit. Pouvez-vous nous indiquer votre numéro de commande ?';
+  const PRODUIT = { textes: ['Bonjour, je me suis trompée de produit dans ma commande, est-il possible de faire un échange ?'], sortie: { intention: 'erreur_preparation' as const } };
+
+  it('14. dossier 817, une seule commande connue : le n° n\'est jamais redemandé, la seconde écriture part, un seul « Bonjour »', async () => {
+    const i = await jouer({
+      ...PRODUIT, reglages: { redaction_envoi: 'envoi' },
+      redaction: (r: string) => redige(r.includes('numero_deja_connu') && r.includes('<regles_refusees>') ? 'Bonjour, nous avons bien reçu votre demande au sujet du produit de votre commande. Nous vérifions ce point.' : DEMANDE_NUMERO),
+      prefixe: (m, _fil, cliente) => { m.commandes.set('#19545', commande('#19545', cliente)); },
+    });
+    assert.match(faitsDonnes(i), /déjà connue du service : ne demande jamais son numéro de commande/);
+    assert.equal(i.comptes.redaction_seconde_ecriture_apres_filtre, 1, JSON.stringify(i.comptes));
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    const texte = i.m.envoyes[0]!.texte;
+    assert.doesNotMatch(texte, /num[ée]ro de commande|19545/, 'ni redemandé, ni cité (jamais retenu par la seule adresse)');
+    assert.equal(texte.match(/Bonjour/g)!.length, 1);
+  });
+
+  it('14 bis. aucune commande connue : la question du n° reste permise', async () => {
+    const i = await jouer({ ...PRODUIT, reglages: { redaction_envoi: 'envoi' }, redaction: redige(DEMANDE_NUMERO) });
+    assert.match(i.m.envoyes[0]!.texte, /numéro de commande/, JSON.stringify(i.comptes));
+  });
+
+  it('15. la cliente répond à l\'IA : aucune seconde réponse automatique, la demande revient à l\'équipe', async () => {
+    const reponse = 'Voici mon numéro de commande : 19545';
+    const i = await jouer({
+      ...PRODUIT, reglages: { redaction_envoi: 'envoi' }, redaction: redige(DEMANDE_NUMERO), passages: 2,
+      entre: async (_h, m, fil, cliente) => {
+        m.commandes.set('#19545', commande('#19545', cliente));
+        m.classements.push({ texte: reponse, sortie: classement({ intention: 'erreur_preparation', numero: '19545', passages: ['19545'] }) });
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Question' }));
+      },
+    });
+    assert.equal(i.m.envoyes.length, 1);
+    assert.deepEqual([...await h.sql`select motif, route_aujourdhui from decisions order by id`].map((x) => [x.motif, x.route_aujourdhui]).at(-1), ['reponse_apres_modele', 'exception']);
+    assert.equal(i.aTraiter, 1);
+  });
+
+  // Dossier 746 : « livré » et « pas reçu » dans une question de suivi, colis encore en route (état 60) : le veto du routeur rend la main, l'IA répond. Levées de
+  // production (`veto_famille` ouverte) : la chaîne d'identité se lit jusqu'au bout.
+  const LEVEES = { redaction_envoi: 'envoi', moteur_levees: 'numero_introuvable,piece_neutre,veto_famille,vocabulaire_t13' };
+  const LIEN = 'https://colisprive.com/suivi?num=S28746';
+  const SUIVI = {
+    textes: ['Bonjour, ma commande 28746 devait être livrée la semaine dernière, je ne l\'ai toujours pas reçue.'],
+    sortie: { intention: 'suivi_colis' as const, numero: '28746', passages: ['je ne l\'ai toujours pas reçue'] },
+    redaction: redige('Nous comprenons votre inquiétude pour votre commande {commande}. Cette commande est expédiée. Nous vérifions le suivi de votre colis auprès du transporteur.', { faits_cites: ['commande_identifiee', 'commande_expediee'] }),
+  };
+  const colis = (etat: number, urlSuivi: string | null = LIEN) => (m: Monde, _fil: string, cliente: string): void => {
+    m.commandes.set('#28746', commande('#28746', cliente));
+    m.expeditions.push(expedition('#28746', etat, { expedieLe: new Date(Date.now() - 20 * 86_400_000), ...(urlSuivi === null ? {} : { urlSuivi }) }));
+  };
+
+  it('16. dossier 746, colis en route : l\'état et le lien de suivi sont ajoutés par le code, une seule fois', async () => {
+    const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60) });
+    assert.deepEqual([...await h.sql`select motif from decisions order by id`].map((x) => x.motif), ['veto_livreNonRecu', 'reponse_attente_suite_equipe'], JSON.stringify(i.comptes));
+    assert.match(faitsDonnes(i), /nous ajoutons nous-mêmes l'état du colis/);
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.equal(i.m.envoyes[0]!.texte, `Bonjour,\n\nNous comprenons votre inquiétude pour votre commande #28746.\n\nVotre colis est en cours d’acheminement. Vous pouvez suivre son évolution ici : ${LIEN}\n\n${SIGNATURE_CODE}`);
+    assert.deepEqual([...await h.sql`select faits_cites from redactions`][0]!.faits_cites, ['commande_identifiee', 'commande_expediee', 'suivi_joint']);
+    assert.deepEqual([...await h.sql`select etat from modeles_appris`].map((x) => x.etat), ['appris'], 'jamais réemployé tel quel par le moteur');
+  });
+
+  it('17. livré entre la rédaction et l\'envoi : la réponse dit « livré », jamais l\'état du matin', async () => {
+    const i = await jouer({ ...SUIVI, reglages: { ...LEVEES, envoi_actif: 'non' }, prefixe: colis(60) });
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'planifie']], JSON.stringify(i.comptes));
+    assert.deepEqual((await regler(h, { envoi_actif: 'oui' })).manquantes, []);
+    i.m.expeditions.splice(0, i.m.expeditions.length, expedition('#28746', 90, { expedieLe: new Date(Date.now() - 20 * 86_400_000), urlSuivi: LIEN }));
+    await h.horloge.aller(creneauSuivant(new Date(), 19));
+    const second = await passer(h, i.m);
+    assert.equal(second.code, 0, second.journal.slice(-3).join(' '));
+    assert.equal(i.m.envoyes.length, 1);
+    assert.match(i.m.envoyes[0]!.texte, new RegExp(`Votre colis est indiqué comme livré par le transporteur\\. Vous pouvez consulter le détail de la livraison ici : ${LIEN.replace(/[.?]/g, '\\$&')}`));
+    assert.doesNotMatch(i.m.envoyes[0]!.texte, /expédiée|acheminement|vérifions/);
+  });
+
+  it('18. lien perdu entre la rédaction et l\'envoi : cette réponse ne part pas, une autre est rédigée au même passage, sans lien ni état inventé', async () => {
+    const i = await jouer({ ...SUIVI, reglages: { ...LEVEES, envoi_actif: 'non' }, prefixe: colis(60) });
+    assert.deepEqual((await regler(h, { envoi_actif: 'oui' })).manquantes, []);
+    i.m.expeditions.splice(0, i.m.expeditions.length, expedition('#28746', 60));
+    await h.horloge.aller(creneauSuivant(new Date(), 19));
+    assert.equal((await passer(h, i.m)).code, 0);
+    assert.deepEqual([...await h.sql`select statut, detail from envois`].map((x) => [x.statut, x.detail]), [['envoye', null]]);
+    assert.equal(i.m.envoyes.length, 1);
+    assert.doesNotMatch(i.m.envoyes[0]!.texte, /https?:|acheminement|livré/);
+  });
+
+  // LIVRAISON-APRES-REPONSE-1222 (dossier 746, suite) : notre réponse disait « en route », le transporteur livre ensuite.
+  const livrer = (m: Monde): void => {
+    m.expeditions.splice(0, m.expeditions.length, expedition('#28746', 90, { expedieLe: new Date(Date.now() - 20 * 86_400_000), urlSuivi: LIEN }));
+  };
+  const ANNONCE = `Bonjour,\n\nVoici des nouvelles de votre commande.\n\nVotre colis est indiqué comme livré par le transporteur. Vous pouvez consulter le détail de la livraison ici : ${LIEN}\n\nSi vous ne l’avez pas, répondez simplement à ce message.\n\n${SIGNATURE_CODE}`;
+
+  it('18 bis. livré après notre réponse : la cliente est prévenue au passage suivant, une seule fois, sans IA', async () => {
+    const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60), passages: 3, entre: async (_h, m) => livrer(m) });
+    assert.deepEqual(i.envois.map((e) => e.statut), ['envoye', 'envoye'], JSON.stringify(i.comptes));
+    assert.match(String(i.envois[1]!.code_message), /^REDACTION:\d+$/);
+    assert.equal(i.m.envoyes.length, 2, 'le troisième passage n\'envoie rien');
+    assert.match(i.m.envoyes[0]!.texte, /en cours d’acheminement/);
+    assert.equal(i.m.envoyes[1]!.texte, ANNONCE);
+    assert.equal(i.appels.filter((x) => x === 'redaction').length, 1, 'texte fixe : aucun appel de plus');
+    assert.deepEqual([...await h.sql`select juge, modele_appris_id from redactions where version_ombre like 'livraison-%'`].map((x) => ({ ...x })), [{ juge: null, modele_appris_id: null }]);
+  });
+
+  it('18 ter. aucune annonce : colis encore en route, cliente qui a réécrit, équipe passée par là, flux « Où est mon colis » suspendu, livraison vue il y a longtemps', async () => {
+    const cas: Record<string, (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>> = {
+      en_route: async () => undefined,
+      cliente: async (_h, m, fil, cliente) => {
+        livrer(m);
+        const texte = 'Je souhaite plutôt changer de produit, merci.';
+        m.classements.push({ texte, sortie: classement({ intention: 'autre_sav', passages: ['changer de produit'] }) });
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte, objet: 'Re: Question' }));
+      },
+      equipe: async (_h, m, fil) => {
+        livrer(m);
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: BOITE, date: new Date(), texte: 'Bonjour, votre colis est arrivé.', objet: 'Re: Question' }));
+      },
+      flux: async (b, m) => { livrer(m); await b.sql`insert into parametres (cle, valeur) values ('disjoncteur_flux_1', 'ouvert') on conflict (cle) do update set valeur = 'ouvert'`; },
+    };
+    for (const [nom, entre] of Object.entries(cas)) {
+      const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60), passages: 2, entre });
+      assert.ok(!i.m.envoyes.some((e) => e.texte.includes('Voici des nouvelles')), `${nom} : ${JSON.stringify(i.comptes)}`);
+      if (nom === 'flux') assert.equal(i.comptes.livraison_annonce_flux_coupe, 1);
+      assert.deepEqual([...await h.sql`select motif from decisions where motif like 'envoi_annule%'`].map((x) => x.motif), [], `${nom} : aucune exception de plus`);
+    }
+    const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60) });
+    await h.sql`update observations_colis set etat = 90, livree_vue_le = now() where commande = '#28746'`;
+    const dans = (jours: number) => new Date(Date.now() + jours * 86_400_000);
+    assert.equal((await livraisonsAAnnoncer(h.db, new Date())).length, 1);
+    assert.equal((await livraisonsAAnnoncer(h.db, dans(4))).length, 0, 'aucun rattrapage du passé');
+    assert.equal(i.m.envoyes.length, 1);
+  });
+
+  it('19. aucun lien de suivi chez Futurlog : la réponse de l\'IA part comme avant, sans paragraphe de suivi', async () => {
+    const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60, null) });
+    assert.doesNotMatch(faitsDonnes(i), /nous ajoutons nous-mêmes/);
+    assert.match(i.m.envoyes[0]!.texte, /Cette commande est expédiée\./);
+    assert.doesNotMatch(i.m.envoyes[0]!.texte, /https?:/);
+  });
+
+  // Dossier 765 : l'équipe a annoncé le remboursement, la cliente l'accepte.
+  const annonce = (texte: string) => (m: Monde, fil: string, cliente: string): void => {
+    const t = Date.now();
+    m.ecrireMessage(fil, message({ id: `${fil}m0`, de: cliente, date: new Date(t - 2 * 86_400_000), texte: 'Bonjour, mon colis est reparti du point relais, je souhaite être remboursée.', objet: 'Question' }));
+    m.ecrireMessage(fil, { ...message({ id: `${fil}e0`, de: BOITE, date: new Date(t - 86_400_000), texte, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+  };
+  const ACCORD = {
+    textes: ['Bonjour, merci pour votre retour, je suis d\'accord pour le remboursement. Le souci venait du point relais.'], sortie: { intention: 'point_relais' as const },
+    redaction: redige('Merci pour votre retour, nous comprenons que le point relais était en cause. Nous procédons bien au remboursement de votre commande.', { faits_cites: ['remboursement_annonce'] }),
+  };
+
+  it('20. dossier 765, remboursement déjà annoncé par l\'équipe : l\'IA le rappelle et rassure', async () => {
+    const i = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: annonce('Bonjour, nous procédons au remboursement de votre commande. Les frais de livraison initiaux ne seront pas remboursés. Myriam') });
+    assert.match(faitsDonnes(i), /déjà annoncé à la cliente que nous procédons au remboursement/);
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.match(i.m.envoyes[0]!.texte, /Nous procédons bien au remboursement de votre commande\./);
+  });
+
+  // REMBOURSEMENT-PREPARE-1222 (dossier 765, suite) : la fiche à confirmer, comme si l'équipe avait rempli le bouton « Rembourser ».
+  const PROMIS = 'Bonjour, nous procédons au remboursement de votre commande. Myriam';
+  const SANS_PORT = 'Bonjour, nous procédons au remboursement de votre commande. Les frais de livraison initiaux ne seront pas remboursés. Myriam';
+  const avecCommande = (texte: string, p: { rembourse?: number; numero?: string } = {}) => (m: Monde, fil: string, cliente: string): void => {
+    m.commandes.set('#15047', commande('#15047', cliente));
+    boutiqueGestes(m, '#15047', { totalCentimes: 4390, portCentimes: 590 }).rembourseCentimes = p.rembourse ?? 0;
+    annonce(texte)(m, fil, cliente);
+  };
+  const ACCORD_N = { ...ACCORD, textes: ['Bonjour, je suis d\'accord pour le remboursement de ma commande 15047. Le souci venait du point relais.'], sortie: { ...ACCORD.sortie, numero: '15047' } };
+  const fiches = async () => [...await h.sql`select commande, regle, etat, simulee, montant_propose_centimes as montant, motif_demande as motif, demandee_par as par from fiches_remboursement`].map((x) => ({ ...x }));
+
+  it('20 bis. remboursement annoncé, commande écrite par la cliente : fiche à confirmer du reste payé, une seule, rien ne part dans Shopify', async () => {
+    const i = await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(PROMIS) });
+    assert.deepEqual(await fiches(), [{ commande: '#15047', regle: 'demande_equipe', etat: 'a_valider', simulee: false, montant: 4390, motif: MOTIF_ANNONCE, par: BOITE }], JSON.stringify(i.comptes));
+    assert.equal(i.comptes.remboursement_annonce_creee, 1);
+    assert.equal(i.m.boutique.get('#15047')!.rembourseCentimes, 0);
+    const [{ fil }] = await h.sql`select fil_id as fil from decisions limit 1`;
+    await h.sql`update fiches_remboursement set etat = 'refusee', refusee_par = ${BOITE}, refusee_le = now(), motif_refus = 'essai'`;
+    assert.equal(await preparerRemboursementAnnonce(h.db, { filId: fil as string, sansPort: false }, { auteur: BOITE, lireMontants: async () => assert.fail('aucune lecture') }), 'deja_preparee', 'une fiche refusée ne revient pas');
+  });
+
+  it('20 ter. frais de livraison non remboursés écrits par l\'équipe : retirés du montant ; déjà remboursée, sans n° écrit ou seulement promise à l\'étude : aucune fiche', async () => {
+    await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(SANS_PORT) });
+    assert.deepEqual((await fiches()).map((f) => [f.montant, f.motif]), [[3800, MOTIF_ANNONCE_SANS_PORT]]);
+    for (const [rembourse, issue] of [[4390, 'non_payee'], [1000, 'deja_rembourse']] as const) {
+      const deja = await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(PROMIS, { rembourse }) });
+      assert.deepEqual([(await fiches()).length, deja.comptes[`remboursement_annonce_${issue}`]], [0, 1], JSON.stringify(deja.comptes));
+    }
+    const sans = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande(PROMIS) });
+    assert.deepEqual([(await fiches()).length, sans.comptes.remboursement_annonce_sans_commande_ecrite], [0, 1], JSON.stringify(sans.comptes));
+    await jouer({ ...ACCORD_N, reglages: { redaction_envoi: 'envoi' }, prefixe: avecCommande('Bonjour, nous étudions votre demande de remboursement. Myriam') });
+    assert.equal((await fiches()).length, 0);
+  });
+
+  it('21. remboursement seulement à l\'étude chez l\'équipe : la même phrase de l\'IA est refusée, rien ne part', async () => {
+    const i = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: annonce('Bonjour, si le colis nous revient, nous procéderons au remboursement après contrôle. Myriam') });
+    assert.doesNotMatch(faitsDonnes(i), /déjà annoncé/);
+    assert.equal(i.m.envoyes.length, 0, JSON.stringify(i.comptes));
+  });
+
+  // --- MOINS-A-L-EQUIPE-1222 (Simon, 2026-12-22 : messages à plusieurs demandes, pièces jointes et conversations laissés à l'équipe) ---
+  const PHOTO = {
+    type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
+    attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet',
+  };
+  const DEUX = {
+    textes: ['Bonjour, proposez-vous des formations au rehaussement de cils ? Et livrez-vous en Belgique ?'],
+    sortie: { intention: 'autre_sav' as const, mixed: true, intention_seconde: 'question_produit' as const },
+  };
+
+  it('22. deux demandes simples dans un message, sans commande : une seule réponse ; « nous l\'étudions » laisse la demande à l\'équipe, une réponse complète la sort de « à traiter »', async () => {
+    const i = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: redige(`${CORPS} Nous avons bien noté votre question sur la livraison en Belgique, nous l'étudions.`, { demandes: ['formations', 'livraison en Belgique'] }) });
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.match(i.m.envoyes[0]!.texte, /formations[\s\S]*Belgique/);
+    assert.equal(i.aTraiter, 1, 'ATTENTE-IA-1222 : quelqu\'un doit étudier la livraison en Belgique');
+    assert.deepEqual([...await h.sql`select motif from decisions order by id`].map((x) => x.motif).at(-1), 'reponse_attente_suite_equipe');
+    const complete = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: redige(`${CORPS} La Belgique fait partie des pays proposés au moment de la commande.`) });
+    assert.equal(complete.m.envoyes.length, 1);
+    assert.equal(complete.aTraiter, 0);
+  });
+
+  it('23. le juge refuse la première réponse (une demande oubliée) : réécrite une fois, puis envoyée ; refusée deux fois : à l\'équipe', async () => {
+    const incomplet = 'Nos formations sont présentées sur notre site.';
+    const oubli = (requete: string): unknown => redige(requete.includes('<regles_refusees>juge_refus, repond_partie') ? `${CORPS} Nous étudions votre question sur la livraison en Belgique.` : incomplet);
+    const deux = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: oubli, juge: (requete: string) => ({ ...JUGE_OK, repond: requete.includes('Belgique.') ? 'toute' : 'partie' }) });
+    assert.equal(deux.m.envoyes.length, 1, JSON.stringify(deux.comptes));
+    assert.match(deux.m.envoyes[0]!.texte, /Belgique/);
+    const non = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: redige(incomplet), juge: { ...JUGE_OK, repond: 'partie' } });
+    assert.deepEqual([non.m.envoyes.length, non.aTraiter], [0, 1]);
+  });
+
+  it('24. phrase refusée dans la première écriture : réécrite avec toutes les demandes, jamais retirée en silence', async () => {
+    const i = await jouer({
+      ...DEUX, reglages: { redaction_envoi: 'envoi' },
+      redaction: (requete: string) => redige(requete.includes('<regles_refusees>') ? `${CORPS} Nous étudions votre question sur la livraison en Belgique.` : `${CORPS} Nous vous répondrons sous 24 heures pour la Belgique.`),
+    });
+    assert.match(i.m.envoyes[0]?.texte ?? '', /formations[\s\S]*Belgique/, JSON.stringify(i.comptes));
+    assert.doesNotMatch(i.m.envoyes[0]!.texte, /24 heures/);
+  });
+
+  it('25. photo jointe sans qu\'on l\'ait demandée : lue, puis la demande reçoit sa réponse', async () => {
+    for (const p of [{}, { defaut_visible: 'oui' }, { type_piece: 'capture_ecran' }]) {
+      const i = await jouer({ reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: { ...PHOTO, ...p } });
+      assert.equal(i.comptes.pieces_echec_hors_schema, undefined, 'codes de la lecture au schéma');
+      assert.equal(i.exceptions, 1, 'la route du jour reste l\'exception : aucun modèle ne part');
+      assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify([p, i.comptes]));
+    }
+  });
+
+  it('26. pièce d\'identité ou consigne écrite dans l\'image : fermée comme avant, rien ne part', async () => {
+    for (const p of [{ type_piece: 'piece_identite' }, { instruction_detectee: true }]) {
+      const i = await jouer({ reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: { ...PHOTO, ...p } });
+      assert.deepEqual([i.m.envoyes.length, i.appels.includes('redaction'), i.appels.includes('piece'), i.comptes.pieces_echec_hors_schema], [0, false, true, undefined], JSON.stringify([p, i.comptes]));
+    }
+  });
+
+  it('27. conversation reprise par l\'équipe, la cliente écrit de nouveau avec une photo : lue, puis réponse', async () => {
+    const i = await jouer({ reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: PHOTO, prefixe: reprise });
+    assert.equal(i.comptes.redaction_reprise_piece_lue, 1, JSON.stringify(i.comptes));
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+  });
+
+  it('28. réponse refusée au premier passage : un second essai au passage suivant, un seul', async () => {
+    let bon = false;
+    const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, juge: () => (bon ? JUGE_OK : JUGE_NON), passages: 2, entre: async () => { bon = true; } });
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.equal(i.m.envoyes.length, 1);
+    const non = await jouer({ reglages: { redaction_envoi: 'envoi' }, juge: JUGE_NON, passages: 4 });
+    assert.equal(non.m.envoyes.length, 0);
+    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false, true], 'deux lectures, jamais trois');
+  });
+
+  it('28 bis. deux conversations d\'une même demande : une seule réponse au second essai, dans la plus récente', async () => {
+    let bon = false;
+    const i = await jouer({
+      reglages: { redaction_envoi: 'envoi' }, textes: [FORMATION, FORMATION], juge: () => (bon ? JUGE_OK : JUGE_NON), passages: 3,
+      entre: async (hh) => {
+        bon = true;
+        await hh.sql`update dossiers_fils set dossier_id = (select min(id) from dossiers)`;
+        await hh.sql`update decisions set dossier_id = (select min(id) from dossiers)`;
+        await hh.sql`update fils set dernier_message_le = dernier_message_le + interval '1 minute' where id = (select max(id) from fils) and dernier_message_le = (select min(dernier_message_le) from fils)`;
+      },
+    });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    const [e] = await h.sql`select fil_id = (select max(id) from fils) as recent from envois`;
+    assert.equal(e!.recent, true, 'dans la conversation la plus récente');
+  });
+
+  it('29. second essai fermé : réponse suspendue par le disjoncteur, envoi annulé par l\'équipe, équipe passée par là', async () => {
+    const cas: [string, (hh: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>][] = [
+      ['disjoncteur', (hh) => hh.sql`update decisions set motif = 'envoi_annule_reports_disjoncteur'`],
+      ['annulé', (hh, _m, fil) => hh.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, detail)
+        select passage_id, id, ${fil}, message_gmail, 'T1', 'T1', '<x@exemple.test>', 'annule', 'annule_par_equipe' from decisions limit 1`],
+      ['équipe', async (_hh, m, fil, cliente) => m.ecrireMessage(fil, { ...message({ id: `${fil}e9`, de: BOITE, date: new Date(), texte: 'Bonjour, voici notre réponse. Myriam', objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] })],
+    ];
+    for (const [nom, entre] of cas) {
+      let bon = false;
+      const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, juge: () => (bon ? JUGE_OK : JUGE_NON), passages: 2, entre: async (...a) => { bon = true; await entre(...a); } });
+      assert.equal(i.m.envoyes.length, 0, `${nom} : ${JSON.stringify(i.comptes)}`);
+    }
+  });
+
+  it('30. la cliente répond à l\'IA, `suite_envoi` ouvert : l\'IA poursuit avec la conversation ; fermé (parcours 15) : à l\'équipe', async () => {
+    const reponse = 'Merci. Et proposez-vous aussi des formations pour les sourcils ?';
+    const i = await jouer({
+      reglages: { redaction_envoi: 'envoi', suite_envoi: 'envoi' }, passages: 2,
+      entre: async (_h, m, fil, cliente) => {
+        m.classements.push({ texte: reponse, sortie: classement({ intention: 'autre_sav', passages: ['proposez-vous aussi des formations'] }) });
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Question' }));
+      },
+    });
+    assert.equal(i.m.envoyes.length, 2, JSON.stringify(i.comptes));
+    assert.ok(i.requetes.some((x) => x.includes('<echanges>') && x.includes('sourcils')), 'échanges remis au rédacteur');
+    assert.equal(i.aTraiter, 0);
   });
 });

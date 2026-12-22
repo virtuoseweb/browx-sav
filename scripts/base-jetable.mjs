@@ -16,7 +16,12 @@ if (hote !== 'localhost' && hote !== '127.0.0.1') {
 const sql = postgres(url, { max: 1, onnotice: () => {} });
 try {
   await sql.unsafe(`drop database if exists ${nom}`);
-  if (action === 'creer') await sql.unsafe(`create database ${nom}`);
+  if (action === 'creer') {
+    await sql.unsafe(`create database ${nom}`);
+    // La production (Neon) n'a pas de compilation JIT ; l'image postgres:18 de la CI l'a et la déclenche sur les lectures de demandes (coût estimé élevé, tables
+    // vides) : 202 s contre 52 s pour jobs/parcours/futurlog.test.ts, suite coupée à 35 minutes (2026-12-22).
+    await sql.unsafe(`alter database ${nom} set jit = off`);
+  }
 } catch (e) {
   console.error(`base-jetable ${action} ${nom} : ${e instanceof Error ? e.message : e}`);
   process.exitCode = 1;

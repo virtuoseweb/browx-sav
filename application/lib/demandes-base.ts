@@ -118,6 +118,11 @@ export const derniereMarqueeEnBase = sql<boolean>`exists (select 1 from ${decisi
 // Écrit en UNE sous-requête, l'instant de clôture calculé une fois ("z"."fin") et tout le reste seulement s'il existe : la liste lit cette expression pour chaque demande.
 const finRegleeSql = sql`greatest("dossiers"."clos_le", case when ${derniereMarqueeEnBase} then (select max("xt"."traitee_le") from "exceptions_traitees" "xt"
   join "decisions" "dxt" on "dxt"."id" = "xt"."decision_id" where "dxt"."dossier_id" = ${DOSSIER}) end)`;
+// Codes des réponses d'attente en littéraux SQL, et `horsAttenteSql` : un envoi (alias donné) qui n'est pas une attente. ATTENTE-IA-1222 : une réponse de l'IA qui
+// annonce une vérification en est une ; l'exécuteur l'a dit en écrivant l'exception `attente:<Message-ID>` avec l'envoi (jobs/actions.ts), seule marque lue ici.
+export const CODES_ATTENTE_SQL = MESSAGES_ATTENTE.map((c) => `'${c}'`).join(', ');
+export const horsAttenteSql = (a: string): string => `"${a}"."code_message" not in (${CODES_ATTENTE_SQL})
+    and not exists (select 1 from "decisions" "dat" where "dat"."message_gmail" = 'attente:' || "${a}"."message_id")`;
 // Une réponse demandée AVANT « C'est réglé » mais partie après (départ programmé quelques minutes plus tard) ne rouvre rien.
 const demandeeAvant = (table: string) => `not exists (select 1 from "${table}" "ev" where "ev"."dossier_id" = "dossiers"."id" and "ev"."statut" <> 'annule' and "ev"."cree_le" <= "z"."fin"
   and "ev"."envoye_le" between "fr"."dernier_message_le" - interval '10 minutes' and "fr"."dernier_message_le" + interval '10 minutes')`;
@@ -126,7 +131,7 @@ const filApres = (auteur: 'cliente' | 'equipe') => `exists (select 1 from "dossi
       ${auteur === 'equipe' ? `and "fr"."dernier_message_le" > now() - interval '30 days' and ${demandeeAvant('envois_manuels')} and ${demandeeAvant('envois')}` : ''}
       and not exists (select 1 from "dossiers_fils" "dfp" where "dfp"."fil_id" = "fr"."id" and "dfp"."dossier_id" > "dossiers"."id"))`;
 const ecritApres = (table: 'envois' | 'envois_manuels' | 'tickets_manuels') => `exists (select 1 from "${table}" "ea" where "ea"."dossier_id" = "dossiers"."id"
-    and "ea"."statut" not in ('annule', 'echec', 'ambigu')${table === 'envois' ? ` and "ea"."code_message" not in (${MESSAGES_ATTENTE.map((c) => `'${c}'`).join(', ')})` : ''}
+    and "ea"."statut" not in ('annule', 'echec', 'ambigu')${table === 'envois' ? ` and ${horsAttenteSql('ea')}` : ''}
     and "ea"."cree_le" > "z"."fin" and "ea"."cree_le" > now() - interval '30 days')`;
 export type SuiteApresCloture = 'cliente' | 'futurlog' | 'equipe';
 export const suiteApresClotureEnBase = sql<SuiteApresCloture | null>`(select ${sql.raw(`case when ${filApres('cliente')} then 'cliente' when ${ecritApres('tickets_manuels')} then 'futurlog'
@@ -145,12 +150,10 @@ export const priseEnBase = sql<boolean>`exists (select 1 from "dossiers_fils" "d
 // dernier message lu ; une exception de l'exécuteur des envois n'est pas un message d'elle). Alias écrits en entier
 // (voir sujetEnBase).
 const derniereDecisionSql = `(select max("dm"."decide_le") from "decisions" "dm" where "dm"."dossier_id" = "dossiers"."id" and ${routeurSql('dm')})`;
-// Codes des réponses d'attente (MESSAGES_ATTENTE, T15), en littéraux SQL : « notre équipe reviendra vers vous » n'est jamais une réponse (revue du lot 5).
-export const CODES_ATTENTE_SQL = MESSAGES_ATTENTE.map((c) => `'${c}'`).join(', ');
 // Un envoi d'issue inconnue (ambigu) n'est pas une réponse partie : personne ne sait si elle est partie. Une réponse d'attente non plus (revue du
 // lot 5) : prévue ou partie, la cliente attend toujours l'équipe (T15 planifiée : « À vous de répondre », jamais « En attente de la cliente »).
 export const reponseDepuisEnBase = sql.raw(`(exists (select 1 from "envois" "re" where "re"."dossier_id" = "dossiers"."id" and "re"."statut" not in ('annule', 'echec', 'ambigu')
-    and "re"."code_message" not in (${CODES_ATTENTE_SQL}) and coalesce("re"."envoye_le", "re"."cree_le") > ${derniereDecisionSql})
+    and ${horsAttenteSql('re')} and coalesce("re"."envoye_le", "re"."cree_le") > ${derniereDecisionSql})
   or exists (select 1 from "envois_manuels" "rm" where "rm"."dossier_id" = "dossiers"."id" and "rm"."statut" not in ('annule', 'echec', 'ambigu')
     and coalesce("rm"."envoye_le", "rm"."cree_le") > ${derniereDecisionSql}))`) as SQL<boolean>;
 
@@ -216,7 +219,7 @@ export const derniereDecisionAttenteEnBase = sql.raw(`exists (select 1 from "dec
 export const ombreTraiteEnBase = sql.raw(ombreDuDossierSql) as SQL<boolean>;
 // Une réponse d'attente (MESSAGES_ATTENTE) n'est pas une réponse du service (revue du lot 5) ; code_message est non nul dans envois.
 export const serviceEnvoiDepuisEnBase = sql.raw(`exists (select 1 from "envois" "se" where "se"."dossier_id" = "dossiers"."id" and "se"."statut" not in ('annule', 'echec', 'ambigu')
-    and "se"."code_message" not in (${CODES_ATTENTE_SQL}) and coalesce("se"."envoye_le", "se"."cree_le") > ${derniereDecisionSql})`) as SQL<boolean>;
+    and ${horsAttenteSql('se')} and coalesce("se"."envoye_le", "se"."cree_le") > ${derniereDecisionSql})`) as SQL<boolean>;
 export const ticketServiceEnBase = sql.raw(`exists (select 1 from "tickets" "st" where "st"."dossier_id" = "dossiers"."id" and "st"."statut" in ('prevu', 'cree'))`) as SQL<boolean>;
 
 // Réunion du 21/12 (« dès l'envoi d'un message ou d'un ticket », groupes « À Futurlog de répondre » / « À vous de répondre ») :

@@ -1564,6 +1564,56 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
 - « Pourquoi laissées » passe dans l'Espace Simon (administration seule).
 
+## Réponses de l'IA : ce que le service sait déjà (Brow.X, 2026-12-22, après les premiers envois réels)
+
+- `NUMERO-CONNU-1222` (« le service automatique demande la commande alors qu'il a le numéro ») : la rédaction reçoit le fait `commande_connue` dès qu'un n° est retenu, lu dans le fil ou rattaché à la
+  demande ; le code refuse un texte qui demande ce n° (`core/redaction.ts numeroDemande`), et l'envoi le relit une dernière fois.
+- `SUIVI-REPONSE-IA-1222` (« il se sert pas des informations qu'il obtient lors de ses passages ») : la voie C ne savait que « expédiée » et n'avait pas le droit d'écrire un lien. Quand la cliente
+  parle de son colis et qu'une seule expédition a un lien conforme, le code écrit sous le texte de l'IA l'état lu chez Futurlog (en préparation, en route, au point relais, livré) et le lien. Il est
+  recalculé au moment de l'envoi ; si l'état a changé, l'envoi est annulé (`redaction_suivi`) et la demande rejouée. Aucune date, aucun délai.
+- `REMBOURSEMENT-ANNONCE-1222` (« il procède au remboursement […] on devrait le rassurer ») : quand l'équipe a écrit dans la conversation qu'elle rembourse, l'IA peut le rappeler (« Nous procédons bien
+  au remboursement de votre commande »). Sans cette annonce, un remboursement reste « nous étudions votre demande ». Jamais « déjà fait », ni montant, ni date.
+- `VOIX-SAV-1222` : la consigne demande « nous » et interdit « l'équipe vérifie », « notre équipe » et « je transmets » (consigne seulement, le code ne les refuse pas). Cinq modèles déjà appris
+  gardent l'ancienne tournure : à relire par l'équipe dans « Réponses types », section « Appris par le service ».
+- `ATTENTE-IA-1222` (relecture des dossiers 746, 765 et 826) : après un « nous vérifions » ou un « nous étudions votre demande » de l'IA, la demande passait en « Traitée par le service » et personne
+  ne faisait la vérification. Un texte qui annonce une vérification ou un geste (`core/redaction.ts annonceUneSuite`) est une réponse d'attente, comme une T15 : l'exécuteur écrit avec l'envoi
+  l'exception `reponse_attente_suite_equipe`, la demande revient dans « À vous de répondre », et l'équipe peut répondre derrière. Les réponses parties avant la mise en production ne sont pas reprises.
+- `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
+  partie ou prévue, et ne dit plus « la demande vous attend ».
+- Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
+- `LIVRAISON-APRES-REPONSE-1222` (« il se sert pas des informations qu'il obtient lors de ses passages ») : le service avait répondu à une question de suivi, le transporteur livre ensuite : au passage
+  qui le voit, la cliente reçoit un court message, « indiqué comme livré », avec le lien de suivi (`store/livraison-annoncee.ts`). Texte fixe sans IA, une fois par réponse suivie, état relu à l'envoi.
+  Jamais si l'équipe a répondu ou repris la conversation, si la cliente a réécrit, si sa demande n'est pas une question de suivi, ni pour une livraison vue il y a plus de trois jours.
+  Suit `redaction_envoi` et son plafond ; suspendu par le disjoncteur ou l'interrupteur du flux 1. Une annonce annulée ne crée aucune demande pour l'équipe.
+  Non couvert, à décider : les conversations où l'équipe a répondu elle-même (25 questions de suivi en trois semaines, dont 20 livrées après la réponse).
+- `REMBOURSEMENT-PREPARE-1222` (dossier 765 : « il devrait préparer le remboursement avec le geste à confirmer ») : l'équipe a annoncé le remboursement dans la conversation et la cliente réécrit :
+  le passage pose la fiche à confirmer (règle `demande_equipe`, `store/remboursement-annonce.ts`), montant relu dans Shopify, moins le port si l'équipe a écrit qu'il n'est pas remboursé.
+  Seulement pour une commande dont le n° est écrit dans la demande (arbitrage 9 tenu), payée en euros et jamais remboursée ; une fiche refusée ne revient pas. Rien ne part sans « Je valide ».
+  Après « Je valide », le service rembourse dans Shopify si le remboursement est réglé sur « à confirmer » (réglage absent en production le 2026-12-22 : la personne le fait elle-même).
+
+## Moins de demandes laissées à l'équipe (Brow.X, 2026-12-22, `MOINS-A-L-EQUIPE-1222`)
+
+Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y'a plusieurs questions/problèmes/demandes dans un fil ». Causes lues dans les derniers passages, et ce qui change :
+
+- Une phrase refusée était retirée, la demande qu'elle traitait restait sans réponse, et le texte partait à l'équipe : le texte est maintenant réécrit avec la raison du refus (au plus deux fois) ;
+  le retrait de phrase vient en dernier.
+- La consigne demandait de nommer un échange ou un renvoi, le filtre refusait le mot : « votre demande d'échange », « votre retour » passent ; « nous acceptons votre retour » est refusé
+  (cette promesse passait avant).
+- Le juge refusait au hasard des textes justes : il relève d'abord chaque demande et le passage qui la traite, la source de chaque fait, puis conclut. Banc fictif (`eval/juge-redaction-run.ts`) :
+  59 sur 66 avant, 208 sur 210 deux fois après ; un seul texte fautif accepté sur 6 essais (« nous vérifions ce point », trop vague, sans promesse).
+- Un message à deux demandes que le routeur ne sait pas trancher n'avait aucun fait : la commande retenue suffit (`core/recours.ts faitsSobres`).
+- Une pièce jointe non demandée arrêtait la demande avant l'IA : elle est lue, l'IA en accuse réception.
+- Un refus était définitif : une demande sans réponse est rejouée une fois quand la rédaction change (`SUFFIXE_REPRISE`, 14 jours, 10 par passage). Une réponse annulée, suspendue par un
+  disjoncteur ou un rebond ne se rejoue pas.
+- Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière.
+- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi, trois passages : 27 conversations laissées à l'équipe, 16 réponses écrites, dont une à un essai interne. La plupart font patienter
+  (« nous vérifions… ») : le geste reste à l'équipe et la demande revient dans « À vous de répondre » (`ATTENTE-IA-1222`). Le reste est volontaire (consigne glissée, expéditeur non
+  authentifié, partenariat, démarchage, remerciement) ou refusé par le juge (3).
+- Dossier 798 : une cliente veut changer un produit d'une commande déjà expédiée ; la phrase qui répondait était retirée (« échanger »), il restait « Vous pouvez passer une nouvelle commande ».
+  Le fait `commande_expediee` donne maintenant la règle de Brow.X (T13 : ni annulée ni modifiée), et une phrase qui s'appuie sur une phrase retirée fait échouer l'élagage.
+- Effet à la mise en production : les demandes en attente sont rejouées, 10 au plus par passage : une quinzaine de réponses partent sur environ trois passages. À valider par Simon avant la fusion.
+- Reste ouvert : `suite_envoi` (réponse d'une cliente à une réponse du service) reste en essai, décision de Simon ; une cliente qui écrit en anglais ou en espagnol reçoit une réponse en français.
+
 ## LITIGES-FUTURLOG-1222 (2026-12-22, demande de Brow.X)
 
 Demande : un problème de livraison est la responsabilité de Futurlog, qui doit dédommager Brow.X ; garder les litiges dans l'application pour réclamer correctement.
