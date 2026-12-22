@@ -573,6 +573,10 @@ export const MODE_PASSAGE: Record<ModePassage, Statut> = {
   brouillon: { libelle: 'brouillon', famille: 'etat-brouillon' },
   envoi: { libelle: 'envoi', famille: 'etat-envoi' },
 };
+// Un passage lancé par l'application pour les seuls messages de l'équipe (`manuels_seulement`) garde le mode du service, « ombre » compris, alors qu'il les
+// envoie vraiment : il se nomme « vos envois » (Brow.X, 2026-12-22 : « pourquoi mode ombre et pas mode envoi pour les passages ? »).
+export const MODE_VOS_ENVOIS: Statut = { libelle: 'vos envois', famille: 'etat-envoi' };
+export const modeDuPassage = (mode: ModePassage, comptes?: Record<string, unknown> | null): Statut => (comptes?.manuels_seulement ? MODE_VOS_ENVOIS : MODE_PASSAGE[mode]);
 
 export const STATUT_ENVOI: Record<StatutEnvoi, Statut> = {
   planifie: { libelle: 'planifié', famille: 'etat-brouillon' },

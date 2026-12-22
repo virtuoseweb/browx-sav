@@ -441,7 +441,8 @@ La zone de recherche est en haut de chaque page. Sur téléphone, elle s’ouvre
 
 **Pour l’instant**, elle dit « Nom, e-mail ou n° de commande », avec un bouton « Chercher ».
 Une liste s’ouvre sous le champ. Avec un nom ou un téléphone, vous voyez des clientes (8 au plus).
-Avec une adresse e-mail, vous voyez aussi ses demandes. Avec un n° de commande, vous voyez la commande et les demandes qui la citent.
+Avec une adresse e-mail, vous voyez d’abord ses demandes. Avec un n° de commande, vous voyez d’abord les demandes qui la citent, puis la commande.
+Chaque demande dit son sujet et son état, comme dans la liste : « À vous de répondre », « Réglée »…
 Cliquez la ligne voulue pour l’ouvrir.
 
 **Quand Simon aura ouvert l’agent**, elle dit « Chercher une cliente ou poser une question ».

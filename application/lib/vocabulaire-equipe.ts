@@ -45,6 +45,7 @@ export const NAVIGATION = {
 } as const;
 
 export const RECHERCHE_INDICATIF = 'Nom, e-mail ou n° de commande';
+export const RECHERCHE_IGNORE = 'E-mail ignoré';
 
 export const BOUTONS = {
   envoyer: 'Envoyer',
