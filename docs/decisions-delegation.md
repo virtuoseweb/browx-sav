@@ -1606,7 +1606,7 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - Un refus était définitif : une demande sans réponse est rejouée une fois quand la rédaction change (`SUFFIXE_REPRISE`, 14 jours, 10 par passage). Une réponse annulée, suspendue par un
   disjoncteur ou un rebond ne se rejoue pas.
 - Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière.
-- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi : 26 conversations laissées à l'équipe, 13 réponses écrites, dont une à un essai interne. La plupart font patienter
+- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi, trois passages : 27 conversations laissées à l'équipe, 16 réponses écrites, dont une à un essai interne. La plupart font patienter
   (« nous vérifions… ») : le geste reste à l'équipe et la demande revient dans « À vous de répondre » (`ATTENTE-IA-1222`). Le reste est volontaire (consigne glissée, expéditeur non
   authentifié, partenariat, démarchage, remerciement) ou refusé par le juge (3).
 - Dossier 798 : une cliente veut changer un produit d'une commande déjà expédiée ; la phrase qui répondait était retirée (« échanger »), il restait « Vous pouvez passer une nouvelle commande ».
