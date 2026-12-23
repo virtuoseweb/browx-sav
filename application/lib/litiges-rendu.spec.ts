@@ -224,7 +224,7 @@ describe('suivi des litiges : trois vues sur base jetable', { skip: URL_BASE ? f
     assert.deepEqual(numeros(await rendre({ filtre: 'attente' })), ['113742', '112195']);
     assert.deepEqual(numeros(await rendre({ filtre: 'chezFuturlog' })), ['500001', '500002']);
     assert.match(ligne(html, '112195'), /href="https:\/\/my\.futurlog\.com\/Support\/112195" target="_blank" rel="noopener noreferrer"/);
-    assert.match(ligne(html, '112195'), /href="https:\/\/admin\.shopify\.com\/store\/boutique-test\/orders[^"]*18289[^"]*" target="_blank"/);
+    assert.match(ligne(html, '112195'), /href="\/api\/commande-shopify\?numero=%2318289" target="_blank"/);
     assert.match(texte(ligne(html, '112195')), /En attente de notre réponse Pas de demande liée Dernier message : Futurlog, le .*Ouvert depuis 5 jours/);
     assert.match(texte(ligne(html, '500001')), /Ouvert Cliente : à répondre Dernier message : nous/);
     assert.match(texte(ligne(html, '500002')), /Commande non lue En attente Pas de demande liée Aucun message lu/);
