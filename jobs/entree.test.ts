@@ -1404,4 +1404,16 @@ describe('echangesDuFil', () => {
     assert.ok(lire(msg({ texte: 'a'.repeat(3000), piecesJointes: true }))!.endsWith(`…\n${MENTION_PIECE}`));
     assert.equal(lire(msg({ texte: 'Bonjour' })), 'Cliente : Bonjour');
   });
+  // AUTRES-CONVERSATIONS-1223 : huit messages au plus sont remis à la rédaction, deux conversations confondues.
+  it('filsVraimentLus : une conversation coupée par la limite, ou sans réponse de l\'équipe, n\'est pas « lue »', async () => {
+    const { ECHANGES_MAX, filsVraimentLus } = await import('./entree.ts');
+    const le = (h: number) => new Date(Date.parse('2026-11-09T00:00:00Z') + h * 3_600_000).toISOString();
+    const ancien = { id: 'ancien', messages: [msg({ date: le(1) }), msg({ de: BOITE, date: le(2), texte: 'Nous vous remboursons.' })] };
+    const recent = (n: number) => ({ id: 'recent', messages: Array.from({ length: n }, (_, i) => msg({ date: le(10 + i), ...(i === n - 1 ? { de: BOITE, texte: 'Voici le programme.' } : {}) })) });
+    const lus = (...f: { id: string; messages: MessageGmail[] }[]) => filsVraimentLus(f, BOITE, Date.parse(le(100)), (t) => t);
+    assert.deepEqual(lus(ancien, recent(ECHANGES_MAX)), ['recent']);
+    assert.deepEqual(lus(ancien, recent(ECHANGES_MAX - 1)), ['ancien', 'recent']);
+    assert.deepEqual(lus({ id: 'sans', messages: [msg({ date: le(1) })] }), []);
+    assert.deepEqual(filsVraimentLus([ancien], BOITE, Date.parse(le(1.5)), (t) => t), [], 'réponse écrite après le message de la cliente');
+  });
 });

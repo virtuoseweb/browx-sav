@@ -706,8 +706,12 @@ const DIT_ARRIVE = new RegExp(String.raw`\b(?:est|sont|ete|avons)\s+(?:(?:bien|d
 const DIT_PAS_ARRIVE = new RegExp(String.raw`\b(?:pas|jamais)\s+(?:(?:encore|bien|ete)\s+)*${ARRIVEE}\b`, 'g');
 // « Merci pour votre retour, nous avons bien reçu votre message » : un avis, pas un colis.
 const RETOUR_AVIS = /\b(?:merci|remercions|remercie)\b[^.!?,;:]*\bretours?\b/g;
+// Une condition n'est pas un état : « une fois que votre retour aura été réceptionné », « dès que votre colis de retour est arrivé ».
+const CONDITION = /\b(?:des que|des qu|une fois|lorsque?|quand|si|apres que|tant que)\b[^.!?,;:]*/g;
+const FUTUR_ANTERIEUR = /\b(?:aura|auront)\s+(?:\p{L}+\s+){0,2}?ete\b/gu;
+const DEMANDE_DE_RETOUR = /\b(?:recu|enregistre|note) votre demande de retour\b/g;
 export function etatsDuRetourDits(corps: string): { arrive: boolean; pasArrive: boolean } {
-  const phrases = plie(corps).replace(ACCUSE_DU_MESSAGE, ' ').replace(RETOUR_AVIS, ' ').replace(RETOUR_DE_LA_CLIENTE, ' ').split(/(?<=[.!?…])\s+/).filter((p) => LIEU_DU_RETOUR.test(p));
+  const phrases = plie(corps).replace(ACCUSE_DU_MESSAGE, ' ').replace(DEMANDE_DE_RETOUR, ' ').replace(CONDITION, ' ').replace(FUTUR_ANTERIEUR, ' ').replace(RETOUR_AVIS, ' ').replace(RETOUR_DE_LA_CLIENTE, ' ').split(/(?<=[.!?…])\s+/).filter((p) => LIEU_DU_RETOUR.test(p));
   const sansNegation = phrases.map((p) => p.replace(DIT_PAS_ARRIVE, ' ')); // « n'a pas encore été réceptionné » n'est pas « été réceptionné »
   return { arrive: sansNegation.some((p) => DIT_ARRIVE.test(p)), pasArrive: sansNegation.some((p, i) => p !== phrases[i]) };
 }

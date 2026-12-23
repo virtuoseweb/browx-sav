@@ -818,9 +818,16 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
       assert.equal(dire(x, null).issue, 'etat_non_etaye', x);
       assert.equal(dire(x, 'retour_arrive').issue, 'etat_non_etaye', x);
     }
-    for (const x of ['Merci pour votre retour, nous avons bien reçu votre message.', 'Nous vous remercions pour votre retour. Nous avons bien reçu votre photo.', 'Nous restons à votre disposition.']) {
+    for (const x of ['Merci pour votre retour, nous avons bien reçu votre message.', 'Nous vous remercions pour votre retour. Nous avons bien reçu votre photo.', 'Nous restons à votre disposition.',
+      'Une fois que votre retour aura été réceptionné à notre entrepôt, nous contrôlerons les produits.', 'Nous contrôlerons les produits dès que votre colis de retour est réceptionné.',
+      'Lorsque votre retour est arrivé à notre entrepôt, le contrôle prend quelques jours.', 'Votre retour aura bientôt été livré à notre entrepôt.', 'Nous avons bien reçu votre demande de retour.']) {
       assert.deepEqual(etatsDuRetourDits(x), { arrive: false, pasArrive: false }, x);
     }
+  });
+
+  it('retour en route : la condition se dit avec son fait, et n\'excuse pas un état affirmé dans la même phrase', () => {
+    assert.equal(dire('Votre retour est bien enregistré. Nous contrôlerons les produits dès que votre colis de retour est réceptionné à notre entrepôt.', 'retour_en_route').issue, 'ok');
+    assert.equal(dire('Dès que nous le pouvons, nous vous écrivons : votre colis de retour est arrivé à notre entrepôt.', 'retour_en_route').issue, 'etat_non_etaye');
   });
 
   it('échanges d\'une autre conversation : ni remboursement annoncé, ni choix (peut-être une autre commande)', () => {

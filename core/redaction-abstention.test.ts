@@ -12,7 +12,7 @@ import { exclusionDure, pieceLueAccusable } from './exclusions-dures.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import {
   compteurRedaction, controlerRedaction, deciderNaissance, ETAPE_APRES_RECOURS, exclusionRedaction, MODELE_JUGE_REDACTION, MODELE_REDACTION, naitInactif,
-  preparerRedaction, SYSTEME_MARQUEURS, SYSTEME_SECONDE, traiterRedaction,
+  PIECE_A_REGARDER, preparerRedaction, SYSTEME_MARQUEURS, SYSTEME_SECONDE, traiterRedaction,
 } from './redaction.ts';
 import type { Apprentissage, DemandeTraitement, DepotRedaction, ModeleConnu } from './redaction.ts';
 import { router } from './route.ts';
@@ -23,15 +23,16 @@ const MARQUE = 'Nous avons bien reçu votre demande sur nos formations. L\'équi
 
 function jouer(cl: ReturnType<typeof client>, d: Omit<DemandeTraitement, 'message' | 'texte' | 'noms' | 'simulation'> & { texte?: string }) {
   const appris: (Apprentissage | null)[] = [];
+  const cites: string[][] = [];
   const depot: DepotRedaction = {
-    deposer: async (_l, a) => { appris.push(a); return a === null ? null : { naissance: 'creer', modeleId: 9 }; },
+    deposer: async (l, a) => { appris.push(a); cites.push(l.faitsCites); return a === null ? null : { naissance: 'creer', modeleId: 9 }; },
     enregistrerAppel: async () => true, reemploi: async () => true,
   };
   const k: string[] = [];
   const codes: string[] = [];
   const texte = d.texte ?? FORMATION;
   return traiterRedaction(depot, cl as never, { ...d, message: { objet: 'Question', texte }, texte, noms: [], simulation: { filId: 'f', rang: 1, versionOmbre: 'v' } },
-    compteurRedaction(0, 30), (x) => k.push(x), { repondu: (x) => codes.push(x) }).then((issue) => ({ issue, k, codes, appris }));
+    compteurRedaction(0, 30), (x) => k.push(x), { repondu: (x) => codes.push(x) }).then((issue) => ({ issue, k, codes, appris, cites }));
 }
 
 describe('A1, A2 : abstention par cause, seconde écriture à marqueurs', () => {
@@ -231,7 +232,8 @@ describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé
       const r = await jouer(cl, { sortie, apres: sortie, entree, texte: BOUTIQUE, envoi: true });
       assert.equal(r.issue, 'ok', JSON.stringify(r.k));
       assert.ok(r.k.includes('redaction_levee_piece_lue_non_lue'), JSON.stringify(r.k));
-      assert.doesNotMatch(String(cl.appels[0].messages[0].content), /reçue et lue/);
+      assert.doesNotMatch(String(cl.appels[0].messages[0].content), /reçue et lue|piece_a_regarder/);
+      assert.deepEqual(r.cites, [['piece_recue', PIECE_A_REGARDER]], 'gardé par le code : la demande reste à regarder');
       assert.equal(sortie.routeAujourdhui, 'exception');
     });
   }

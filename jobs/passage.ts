@@ -142,7 +142,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, echangesDuFil, numerosDesEchanges, texteDuLogisticien, deLEquipe, rebondApresNotreEnvoi,
+  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, filsVraimentLus, echangesDuFil, numerosDesEchanges, texteDuLogisticien, deLEquipe, rebondApresNotreEnvoi,
   attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
@@ -1210,17 +1210,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (duFil !== null && redactionReelle && cibles === null && !dejaRepondu && hache !== null && !f.humain && f.messagesSortants === 0 && stockage.conversationsReprises) {
         const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
         try {
-          const messages: FilGmail['messages'] = [];
-          const relus: string[] = [];
+          const autres: FilGmail[] = [];
           for (const autre of await stockage.conversationsReprises(hache, f.filId, new Date(maintenant.getTime() - (f.citeBoutique === true ? JOURS_RELANCE_SUIVIE : FENETRE_JOURS) * JOUR_MS), f.citeBoutique === true, CONVERSATIONS_RELUES_MAX)) {
-            messages.push(...(await sources.lireFil(autre)).messages);
-            relus.push(autre);
+            autres.push({ ...await sources.lireFil(autre), id: autre });
           }
-          messages.sort((x, y) => x.date - y.date);
+          const messages = autres.flatMap((x) => x.messages).sort((x, y) => x.date - y.date);
           const ech = echangesDuFil({ messages }, p.boite, nosEnvois(null), debut, stripQuoted);
           if (ech !== null && /^Équipe : /m.test(ech)) {
             echangesReprise.set(f.filId, `${EN_TETE_AILLEURS}\n\n${ech}`);
-            filsRelus.set(f.filId, relus);
+            filsRelus.set(f.filId, filsVraimentLus(autres, p.boite, debut, stripQuoted));
             equipeAilleurs = { equipeAilleurs: true };
             compter('autre_conversation_relue');
           }

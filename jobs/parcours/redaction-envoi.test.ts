@@ -42,6 +42,7 @@ interface Situation {
   // ESCALIER-REDACTION-1222 : messages d'avant posés dans le fil de la première demande (conversation reprise par l'équipe).
   prefixe?: (m: Monde, fil: string, cliente: string) => void;
   piece?: Record<string, unknown>; // photo jointe au premier message ; codes rendus par la lecture des pièces
+  taillePiece?: number; // taille annoncée de cette photo (au-delà de TAILLE_MAX_OCTETS, elle n'est jamais ouverte)
   passages?: number; // passages joués (défaut 1) ; `entre` est appelé avant chaque passage suivant
   entre?: (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>;
 }
@@ -77,6 +78,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
       poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: s.objet ?? 'Question', ...(s.piece === undefined ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
+      if (s.taillePiece !== undefined) m.fils.get(fil)!.messages.at(-1)!.pieces![0]!.taille = s.taillePiece;
     }
     await h.horloge.aller(creneauSuivant(new Date(), 11));
     let passage = await passer(h, m);
@@ -710,6 +712,18 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     });
     assert.match(faitsDonnes(i), /- piece_recue : [\s\S]*- casse_photo_recue : /, JSON.stringify(i.comptes));
     assert.deepEqual([i.m.envoyes.length, i.aTraiter], [1, 0], JSON.stringify(i.comptes));
+  });
+
+  // PIECE-NON-LUE-1223 (825).
+  it('25 ter. photo trop lourde, jamais ouverte : accusé de réception envoyé, la demande reste « À vous » pour qu\'une personne la regarde', async () => {
+    const i = await jouer({
+      reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: PHOTO, taillePiece: 6 * 1024 * 1024,
+      redaction: redige('Merci pour votre message. Votre pièce jointe a bien été reçue. Nos formations sont présentées sur notre site.', { faits_cites: ['piece_recue'] }),
+    });
+    assert.equal(i.appels.includes('piece'), false, 'pièce jamais ouverte');
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.deepEqual([...await h.sql`select faits_cites from redactions`].map((x) => x.faits_cites), [['piece_recue', 'piece_a_regarder']]);
+    assert.equal(i.aTraiter, 1, 'la demande revient à l\'équipe avec l\'envoi');
   });
 
   it('26. pièce d\'identité ou consigne écrite dans l\'image : fermée comme avant, rien ne part', async () => {

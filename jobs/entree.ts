@@ -1667,8 +1667,10 @@ export function numerosDesEchanges(fil: Pick<FilGmail, 'messages'>, avant: numbe
 // « Cliente » : tout autre message. En mémoire seulement, jamais écrit ni journalisé. Null : aucun message d'avant.
 export const ECHANGES_MAX = 8;
 const ECHANGE_CARACTERES = 1200;
+// Messages remis à la rédaction : les ECHANGES_MAX derniers d'avant `avant`.
+const messagesRemis = (messages: FilGmail['messages'], avant: number): FilGmail['messages'] => messages.filter((m) => m.date < avant).slice(-ECHANGES_MAX);
 export function echangesDuFil(fil: Pick<FilGmail, 'messages'>, boite: string, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>, avant: number, retirerCitations: (t: string) => string): string | null {
-  const lignes = fil.messages.filter((m) => m.date < avant).slice(-ECHANGES_MAX).flatMap((m) => {
+  const lignes = messagesRemis(fil.messages, avant).flatMap((m) => {
     const ecrit = retirerCitations(m.texte).replace(/\s+\n/g, '\n').trim();
     const court = ecrit.length > ECHANGE_CARACTERES ? `${ecrit.slice(0, ECHANGE_CARACTERES)}…` : ecrit;
     const t = m.piecesJointes ? `${court}\n${MENTION_PIECE}`.trim() : court;
@@ -1677,4 +1679,13 @@ export function echangesDuFil(fil: Pick<FilGmail, 'messages'>, boite: string, no
     return qui === null ? [] : [`${qui} : ${t}`];
   });
   return lignes.length === 0 ? null : lignes.join('\n\n');
+}
+// AUTRES-CONVERSATIONS-1223 : parmi des conversations fusionnées, celles dont le dernier message de l'équipe est vraiment remis à la rédaction (coupée à
+// ECHANGES_MAX messages). Les autres n'ont pas été lues : la garde S4 les juge à l'envoi sur toute sa fenêtre.
+export function filsVraimentLus(fils: readonly Pick<FilGmail, 'id' | 'messages'>[], boite: string, avant: number, retirerCitations: (t: string) => string): string[] {
+  const remis = new Set(messagesRemis(fils.flatMap((f) => f.messages).sort((x, y) => x.date - y.date), avant));
+  return fils.filter((f) => {
+    const dernier = f.messages.filter((m) => m.date < avant && deLEquipe(m, boite)).sort((x, y) => x.date - y.date).at(-1);
+    return dernier !== undefined && remis.has(dernier) && retirerCitations(dernier.texte).trim() !== '';
+  }).map((f) => f.id);
 }

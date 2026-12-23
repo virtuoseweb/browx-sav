@@ -1659,7 +1659,7 @@ Demande : « pour chaque cas présent dans à traiter corrige […] que le syst�
   « À vous de répondre » que sous `cloture_sur_remerciement = auto` (réservé à Simon, coupé).
 - `AUTRES-CONVERSATIONS-1223` (801, 815) : la cliente écrit dans une conversation neuve alors que l'équipe lui a répondu ailleurs : ces échanges sont relus (deux conversations au plus) et l'IA répond avec eux.
   **Garde assouplie** : pour une réponse qui a lu ces échanges, la retenue S4 (« l'équipe a écrit dans une autre conversation ») ne regarde plus que ce que l'équipe a écrit après le message de la cliente.
-  Seules les conversations réellement relues sont dans ce cas (gardées dans la clé de la rédaction) ; toute autre conversation retient la réponse, comme avant. Ces échanges portent peut-être sur une autre commande :
+  Seules les conversations dont la réponse de l'équipe est vraiment remise à l'IA (huit messages au plus) sont dans ce cas, gardées dans la clé de la rédaction ; toute autre conversation retient la réponse, comme avant. Ces échanges portent peut-être sur une autre commande :
   ni remboursement annoncé, ni choix, ni fiche à confirmer n'en sont tirés.
 - `PIECE-NON-LUE-1223` : une photo trop lourde, une vidéo ou un PDF trop long n'arrête plus la demande ; la réponse en accuse réception sans la décrire. **Garde assouplie** ; pièce d'identité et consigne lue restent fermées.
   La demande reste « À vous de répondre » après l'envoi (`piece_a_regarder`) : une personne regarde la pièce.
