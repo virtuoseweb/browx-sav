@@ -3281,7 +3281,7 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     colis: [{ transporteur: 'CPR_STD', numeroSuivi: suiviN, urlSuivi: url, dateExpedition: '2026-11-03', etat: null, codeEtat, lignes: null }],
   });
   const LIVRE: LectureColisPrive = { issue: 'lu', evenements: [{ etape: 'livre', le: '2026-11-09' }, { etape: 'en_livraison', le: '2026-11-09' }] };
-  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string; envoi?: boolean; etatVuDepuis?: Date; intentionB?: SortieClassifieur['intention'] } = {}) {
+  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string; envoi?: boolean; etatVuDepuis?: Date; intentionB?: SortieClassifieur['intention']; tickets?: 'aucun' | 'ouvert' | 'recent' | 'inconnu' } = {}) {
     const nbFils = o.fils ?? 1;
     const fils: Record<string, FilGmail> = {};
     const numeros = Array.from({ length: nbFils }, (_, i) => String(15400 + i));
@@ -3316,6 +3316,8 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     const reglages = o.envoi === true
       ? { mode: 'envoi' as const, modesFlux: { flux_1: 'envoi', flux_2: 'envoi', flux_3: 'envoi', flux_4: 'envoi' } as const, apresDecision: async (c: ContexteDecision) => { modes.push(c.mode); } }
       : {};
+    const tickets = o.tickets; // COLIS-IMMOBILE-1223 (store/tickets-commande.ts)
+    if (tickets !== undefined) f.stockage.ticketsDesCommandes = async (n) => Object.fromEntries(n.map((x) => [x, tickets]));
     const bilan = await executerPassage(f.sources, f.stockage, parametres(f, reglages));
     const suivis = f.enregistres.map((e) => Object.values(e.d.entree?.commandes ?? {})[0]?.suiviTransporteur);
     const comptes = Object.fromEntries(Object.entries(bilan.comptes).filter(([k]) => k.startsWith('suivi_transporteur_')));
@@ -3390,6 +3392,17 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     assert.deepEqual(r.f.enregistres[0]!.d.sortie.actions, ['F1']);
     assert.equal(r.modes.length, 1);
     assert.notEqual(r.modes[0], 'envoi');
+  });
+
+  // COLIS-IMMOBILE-1223 (Brow.X, #19541) : les tickets Futurlog de la commande sont lus. Aucun : la réclamation est réelle (F1 puis T2). Un ticket, ou un relevé trop ancien : jamais.
+  it('COLIS-IMMOBILE-1223 : tickets lus, aucun : F1 puis T2 en envoi ; ouvert, récent ou non relu : une exception, aucun ticket', async () => {
+    const immobile = { codeEtat: 60, envoi: true, etatVuDepuis: new Date('2026-11-04T10:00:00Z'), lecture: async () => ({ issue: 'lu' as const, evenements: [{ etape: 'en_transit' as const, le: '2026-11-05' }] }) };
+    const r = await jouer({ ...immobile, tickets: 'aucun' });
+    assert.deepEqual([r.sorties, r.modes, r.f.enregistres[0]!.d.sortie.actions], [['flux_1_C/flux_1_C:T2:colis_immobile_suivi_lu'], ['envoi'], ['F1']]);
+    for (const [tickets, motif] of [['ouvert', 'ticket_futurlog_existant'], ['recent', 'ticket_futurlog_existant'], ['inconnu', 'tickets_futurlog_non_relus']] as const) {
+      const n = await jouer({ ...immobile, tickets });
+      assert.deepEqual([n.sorties, n.f.enregistres[0]!.d.sortie.actions], [[`exception/exception:-:${motif}`], []], tickets);
+    }
   });
 
   // COLIS-BLOQUE-RUPTURE-1202 : livré non reçu (A) contre une autre lecture (B), non-réception écrite, Futurlog à 60, page lue « livré » le 9 : T7 en ombre seule.

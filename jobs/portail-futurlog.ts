@@ -19,6 +19,8 @@ import { alerterPortail, detailsLus, ecrireListe, marquerReleves, rattachementDu
 
 // 60 pages de 10 : le portail rend au moins 500 tickets (mesure du 2026-11-23, TotalRequests en annonçait 49). Les détails restent plafonnés par passage.
 export const BORNES_PORTAIL = { pages: 60, details: 30 } as const;
+// « Actualiser » sur une demande (passage `fil`) : le portail rend les tickets les plus récemment créés d'abord ; quatre pages en couvrent une quarantaine (COLIS-IMMOBILE-1223).
+export const BORNES_PORTAIL_FIL = { pages: 4, details: 10 } as const;
 const PANNES_DE_SUITE_MAX = 3;
 // Variables du portail passées au job du passage (.github/workflows/passage.yml), hors de la liste exigée par lireConfig.
 export const VARIABLES_PORTAIL = ['FUTURLOG_PORTAIL_URL', 'FUTURLOG_PORTAIL_LOGIN', 'FUTURLOG_PORTAIL_MOT_DE_PASSE', 'FUTURLOG_PORTAIL_MARCHAND_ID'] as const;
@@ -46,7 +48,7 @@ const codeDe = (e: unknown): string => (e instanceof ErreurPortail ? e.code : 'i
 
 // Un relevé. Rend ses comptes (vide si coupé). Ne lève jamais.
 export async function releverPortail(
-  db: Db, config: ConfigPortail | null, maintenant: Date, journal: (l: string) => void = console.log,
+  db: Db, config: ConfigPortail | null, maintenant: Date, journal: (l: string) => void = console.log, bornes: { pages: number; details: number } = BORNES_PORTAIL,
 ): Promise<Record<string, number>> {
   const comptes: Record<string, number> = {};
   const compter = (cle: string, n = 1): void => {
@@ -81,7 +83,7 @@ export async function releverPortail(
     // Durées par étape (ms), dans les comptes du passage : la lenteur se lit au journal au lieu de se deviner (réunion du 21/12).
     let top = Date.now();
     const duree = (cle: string): void => { compter(cle, Date.now() - top); top = Date.now(); };
-    const liste = await listerTickets(config, session, BORNES_PORTAIL.pages);
+    const liste = await listerTickets(config, session, bornes.pages);
     duree('portail_futurlog_ms_liste');
     compter('portail_futurlog_listes', liste.tickets.length);
     if (liste.suiteInconnue) compter('portail_futurlog_pages_restantes_inconnues');
@@ -117,7 +119,7 @@ export async function releverPortail(
         inchanges.push(t.ticket);
         continue;
       }
-      if (aRelire && aLire.length < BORNES_PORTAIL.details) aLire.push(t);
+      if (aRelire && aLire.length < bornes.details) aLire.push(t);
       else {
         if (aRelire) compter('portail_futurlog_reportes');
         sansDetail.push(t);

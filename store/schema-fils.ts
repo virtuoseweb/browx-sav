@@ -100,8 +100,8 @@ export const reponsesPretes = pgTable('reponses_pretes', {
 ]);
 
 // FIL-FUTURLOG-1218 (migration 0094, store/messages-portail.ts) : messages PUBLICS des tickets Futurlog, lus au portail MyFuturLog par le relevé du passage
-// (jobs/portail-futurlog.ts), gardés en clair comme les fils Gmail (décision du 2026-12-15) pour reconstituer le fil dans le dossier. Ni le routeur ni un envoi
-// ne lisent cette table : texte non fiable, affiché seulement. Une ligne par message (n° de ticket, Id du message chez Futurlog).
+// (jobs/portail-futurlog.ts), gardés en clair comme les fils Gmail (décision du 2026-12-15) pour reconstituer le fil dans le dossier. Texte non fiable : le
+// routeur ne lit pas cette table ; le passage en tire la suite à la cliente, trié en code (SUITE-PORTAIL-1223, core/suite-portail.ts). Une ligne par message (n° de ticket, Id du message chez Futurlog).
 export const AUTEURS_MESSAGE_PORTAIL = ['futurlog', 'marchand'] as const;
 export const messagesPortail = pgTable('messages_portail', {
   ticketFuturlog: text('ticket_futurlog').notNull(),

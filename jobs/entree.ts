@@ -1294,6 +1294,7 @@ export interface EtatStocke {
   // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
   conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
   reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
+  ticketsFuturlog?: Contexte['ticketsFuturlog']; // COLIS-IMMOBILE-1223 : tickets Futurlog par n° (store/tickets-commande.ts), jamais en rejeu
   // RELANCE-NOUVEAU-FIL-1219 : l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs),
   // lu par le passage seulement quand le fil cite un message de la boutique (FilAnalyse.citeBoutique). Jamais en rejeu. Absent : non lu.
   equipeAilleurs?: boolean;
@@ -1586,6 +1587,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
       ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
+      ...(p.stocke.ticketsFuturlog === undefined ? {} : { ticketsFuturlog: p.stocke.ticketsFuturlog }),
       ...(p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
       ...(p.reglages === undefined ? {} : {
         reponseReclamationActive: p.reglages.reponseReclamation,

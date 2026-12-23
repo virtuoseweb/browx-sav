@@ -86,7 +86,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { BROUILLONS_BROWX, MESSAGES_ATTENTE, brouillonFerme } from '../core/route/types.ts';
-import type { CodeAction, CodeMessage } from '../core/route/types.ts';
+import type { CodeAction, CodeMessage, TicketsCommande } from '../core/route/types.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import { ficheDemandeLePays } from '../core/route/catalogue.ts';
 import { nomDuPays } from '../core/route/sources.ts';
@@ -103,6 +103,7 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
+import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
@@ -271,6 +272,8 @@ export interface DepotEcriture {
   // F2, F3 (migration 0038) : validation humaine en cours du fil (store/validations.ts, validationDuFil), relue juste avant le ticket. Toujours posé
   // par depotReel ; absent : aucune validation, donc aucun ticket F2 ni F3.
   validation?(filId: string): Promise<ValidationLue | null>;
+  // COLIS-IMMOBILE-1223 : tickets Futurlog de la commande, ceux de l'équipe compris, relus juste avant d'ouvrir F1 (store/tickets-commande.ts). Toujours posée par depotReel.
+  ticketsDeLaCommande?(commande: string): Promise<TicketsCommande>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
   ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
@@ -968,6 +971,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
+    // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
+    if (code === 'F1' && o.depot.ticketsDeLaCommande !== undefined && (await o.depot.ticketsDeLaCommande(commande)) !== 'aucun') return ticketSansEmail(c, 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
@@ -1442,7 +1447,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       else {
         // Lot V5 (P4b) : la ligne d'un geste hérite des actions de la décision qui l'a préparé (F1 du T2) ; ce ticket n'est pas celui de CET e-mail,
         // l'exception reste celle du motif (jamais « ticket ouvert, e-mail à faire »).
-        await o.depot.annulerEtException(l.id, detail, exceptionLigne(geste === undefined ? l : { ...l, actions: [] }, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
+        await o.depot.annulerEtException(l.id, detail, exceptionLigne(geste === undefined && !estRedaction ? l : { ...l, actions: [] }, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
         compter('exception_envoi');
       }
       compter('envoi_annule');
@@ -3428,6 +3433,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async disjoncterMoteur() {
       await couperMoteurEnvoi(db);
     },
+    ticketsDeLaCommande: async (commande) => (await ticketsDesCommandes(db, [commande], new Date()))[commande] ?? 'inconnu',
     async porteT66(id, commande) {
       const [p] = await requeteParametre(db, CLE_REPONSE_RECLAMATION);
       if (deuxPositionsDeValeur(CLE_REPONSE_RECLAMATION, p?.valeur ?? null) !== 'auto') return 'reponse_reclamation_coupee';

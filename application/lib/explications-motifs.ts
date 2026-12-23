@@ -645,6 +645,16 @@ const TABLE: Record<string, Explication> = {
     'La preuve de l’immobilité, lue chez le transporteur.',
     'Lire le suivi chez le transporteur pour ouvrir la réclamation seul. C’est déjà préparé, en observation.',
   ),
+  ticket_futurlog_existant: e(
+    'Le colis ne bouge plus, mais un ticket Futurlog existe déjà pour cette commande : le service n’en ouvre jamais un second.',
+    'La suite du ticket déjà ouvert.',
+    'Regarder la réponse de Futurlog dans le ticket, puis relancer dans ce même ticket si besoin.',
+  ),
+  tickets_futurlog_non_relus: e(
+    'Le colis ne bouge plus, mais les tickets Futurlog n’ont pas pu être relus : le service n’ouvre pas de réclamation sans savoir s’il y en a déjà une.',
+    'La liste à jour des tickets Futurlog.',
+    'Cliquer sur « Actualiser » : le service relit les tickets, puis reprend la demande.',
+  ),
   ecriture_futurlog_ambigue: e(
     'Une demande à Futurlog a été tentée et son résultat est incertain : on ne sait pas si le ticket est ouvert.',
     'Savoir si le ticket est ouvert. Vérifiez dans MyFuturLog.',

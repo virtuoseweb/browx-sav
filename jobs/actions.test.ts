@@ -1178,6 +1178,19 @@ describe('F1 puis T2 (faux routeur : T2 non bloqué)', () => {
     assert.deepEqual(w.appels.filter((a) => a !== 'lireFil'), ['creerTicket', 'planifier', 'envoyer:T2']);
   });
 
+  it('COLIS-IMMOBILE-1223 : un ticket ouvert par l\'équipe entre la décision et l\'appel : ni second ticket ni T2, l\'équipe est prévenue ; aucun : le ticket part', async () => {
+    for (const etat of ['ouvert', 'recent', 'inconnu'] as const) {
+      const w = monde();
+      w.depot.ticketsDeLaCommande = async (c) => (c === '#15400' ? etat : 'aucun');
+      await w.planifier(decisionF1(w, 'f1'));
+      assert.deepEqual([w.ticketsCrees.length, w.envois.length, w.ecriture.comptes.ticket_futurlog_existant], [0, 0, 1], etat);
+    }
+    const w = monde();
+    w.depot.ticketsDeLaCommande = async () => 'aucun';
+    await w.planifier(decisionF1(w, 'f1'));
+    assert.deepEqual([w.ticketsCrees.length, w.envois[0]!.codeMessage], [1, 'T2']);
+  });
+
   it('ticket ambigu (coupure, 5xx, réponse sans n°, erreur inconnue) : aucun e-mail, jamais de rejeu du ticket par une nouvelle décision', async () => {
     for (const erreur of [new ErreurFuturlog(0, 'coupé', 'ticket_ambigu'), new ErreurFuturlog(200, 'sans n°', 'ticket_ambigu', 12), new TypeError('imprévu')]) {
       const w = monde();

@@ -12,7 +12,9 @@ import { fichesGeneralesConnues } from './connaissance.ts';
 import { requetePlanifierEnvoi, violationUnique } from './db.ts';
 import type { Db, LigneEnvoi } from './db.ts';
 import { lireReglagesRedaction } from './redactions.ts';
+import { closEnSql } from './dossiers.ts';
 import { redactions } from './schema-redaction.ts';
+import { dossiers } from './schema.ts';
 
 const VERROU_REDACTION_JOUR = 'browx-sav:redaction-envoi-jour';
 const colonnes = { id: redactions.id, filId: redactions.filId, issue: redactions.issue, juge: redactions.juge, jugeCodes: redactions.jugeCodes, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites };
@@ -71,9 +73,10 @@ export async function blocFichesRedaction(db: Db): Promise<string | undefined> {
 // pour un e-mail de Futurlog rattaché à l'équipe (exception `mail_futurlog_a_lire` de clé `ticket:<id>:mail:<id du mail>`, store/enquetes.ts), le fil de la
 // cliente du ticket, son demandeur haché, la commande du ticket et la décision de l'exception. Null : mail inconnu ou sans exception (constat, accusé).
 // `premier` : aucun autre e-mail de ce ticket avant lui (le premier recopie souvent notre demande : jamais suivi seul).
-export interface CibleSuiteFuturlog { filId: string; demandeurHache: string | null; commande: string | null; decisionId: number; mailId: number; premier: boolean }
+// `cle` : l'e-mail (`12`) ou le message du portail (`p112977-8812`) qui fait écrire ; une seule suite par clé (`reprise-futurlog-<cle>`).
+export interface CibleSuiteFuturlog { filId: string; demandeurHache: string | null; commande: string | null; decisionId: number; cle: string; premier: boolean }
 export async function cibleSuiteFuturlog(db: Pick<Db, 'execute'>, messageGmailMail: string): Promise<CibleSuiteFuturlog | null> {
-  const [l] = await db.execute(sql`select d.id as "decisionId", d.fil_id as "filId", d.demandeur_hache as "demandeurHache", t.commande as commande, m.id as "mailId",
+  const [l] = await db.execute(sql`select d.id as "decisionId", d.fil_id as "filId", d.demandeur_hache as "demandeurHache", t.commande as commande, m.id::text as cle,
       not exists (select 1 from mails_futurlog p where p.ticket_futurlog = m.ticket_futurlog and p.dossier_id = m.dossier_id and p.id < m.id) as premier
     from mails_futurlog m
     join tickets t on t.ticket_futurlog = m.ticket_futurlog and t.dossier_id = m.dossier_id
@@ -81,4 +84,34 @@ export async function cibleSuiteFuturlog(db: Pick<Db, 'execute'>, messageGmailMa
     where m.message_gmail = ${messageGmailMail} and d.motif = 'mail_futurlog_a_lire'
     order by t.id desc limit 1`) as unknown as CibleSuiteFuturlog[];
   return l ?? null;
+}
+
+// SUITE-PORTAIL-1223 (Simon, 2026-12-23, 9 h 34 : « on attend la vrai réponse puis on réenvoi un email même si entre temps la cliente n'a pas répondu pour la tenir
+// informé ») : les réponses de Futurlog n'arrivent presque jamais par e-mail (deux lignes dans `mails_futurlog` le 2026-12-23) ; elles se lisent au portail. Par ticket
+// rattaché à un dossier ouvert : les messages de Futurlog plus récents que tout ce qui s'est écrit avec la cliente (elle, l'équipe, le service, toutes ses
+// conversations), jamais avant la mise en service (aucun rattrapage) ni au-delà de trois jours. Le tri du texte est fait par core/suite-portail.ts.
+export const SUITE_PORTAIL_DEPUIS = new Date('2026-12-23T11:00:00Z');
+const SUITE_PORTAIL_JOURS = 3;
+export interface TicketASuivre { ticket: string; commande: string | null; flux: string | null; filId: string; demandeurHache: string | null; decisionId: number; messages: { id: string; le: Date; texte: string }[] }
+export async function ticketsASuivre(db: Pick<Db, 'execute'>, maintenant: Date): Promise<TicketASuivre[]> {
+  const depuis = new Date(Math.max(SUITE_PORTAIL_DEPUIS.getTime(), maintenant.getTime() - SUITE_PORTAIL_JOURS * 24 * 3600_000));
+  const lignes = await db.execute(sql`select p.ticket_futurlog as ticket, p.commande as commande, ${dossiers.flux} as flux, ${dossiers.demandeurHache} as "demandeurHache", f.id as "filId",
+      (select max(d.id) from decisions d where d.fil_id = f.id) as "decisionId", m.message_id as id, m.le as le, m.texte as texte
+    from messages_portail m
+    join tickets_portail p on p.ticket_futurlog = m.ticket_futurlog
+    join ${dossiers} on ${dossiers.id} = p.dossier_id
+    join lateral (select x.id from dossiers_fils df join fils x on x.id = df.fil_id where df.dossier_id = p.dossier_id order by x.dernier_message_le desc nulls last, x.id desc limit 1) f on true
+    where m.auteur = 'futurlog' and m.le >= ${depuis.toISOString()}::timestamptz and not ${closEnSql(maintenant)}
+      and not exists (select 1 from dossiers_fils df join fils x on x.id = df.fil_id where df.dossier_id = p.dossier_id and x.dernier_message_le > m.le)
+      and not exists (select 1 from envois e join dossiers_fils df on df.fil_id = e.fil_id where df.dossier_id = p.dossier_id and e.statut not in ('annule', 'echec') and coalesce(e.envoye_le, e.cree_le) > m.le)
+      and not exists (select 1 from envois_manuels e where e.dossier_id = p.dossier_id and e.statut not in ('annule', 'echec') and coalesce(e.envoye_le, e.cree_le) > m.le)
+    order by p.ticket_futurlog, m.le, m.message_id`) as unknown as { ticket: string; commande: string | null; flux: string | null; demandeurHache: string | null; filId: string; decisionId: number | null; id: string; le: string | Date; texte: string }[];
+  const par = new Map<string, TicketASuivre>();
+  for (const l of lignes) {
+    if (l.decisionId === null) continue;
+    const t = par.get(l.ticket) ?? { ticket: l.ticket, commande: l.commande, flux: l.flux, filId: l.filId, demandeurHache: l.demandeurHache, decisionId: l.decisionId, messages: [] };
+    t.messages.push({ id: l.id, le: new Date(l.le), texte: l.texte });
+    par.set(l.ticket, t);
+  }
+  return [...par.values()];
 }

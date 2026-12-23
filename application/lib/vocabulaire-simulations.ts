@@ -278,7 +278,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : stock lu, ombre seule.
   produit_en_rupture_lu: 'Le produit demandé est en rupture de stock d’après le stock lu : la réponse type propose l’alerte de retour en stock sur sa fiche.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
-  // SUIVI-COLIS-RECLAMATION (2026-12-02) : immobilité lue chez le transporteur, en ombre seule.
+  // SUIVI-COLIS-RECLAMATION (2026-12-02) : immobilité lue chez le transporteur.
   colis_immobile_suivi_lu: 'Le transporteur n’indique plus aucun mouvement depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
   e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
   retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',

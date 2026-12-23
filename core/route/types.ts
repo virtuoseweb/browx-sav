@@ -269,6 +269,9 @@ export interface Fil {
   envoiAmbigu: { messageSortantDansFil: boolean } | null; // C16 : intention écrite sans résultat connu
 }
 
+// COLIS-IMMOBILE-1223 : `ouvert`, un ticket non résolu ; `recent`, résolu depuis peu (Futurlog vient de répondre) ; `inconnu`, le relevé du portail est trop ancien.
+export type TicketsCommande = 'aucun' | 'ouvert' | 'recent' | 'inconnu';
+
 export interface Contexte {
   maintenant: string; // instant ISO : le passage, ou l'heure d'envoi
   mode: 'a' | 'b'; // mode d'envoi (§4 bis.2) ; b = brouillon relu
@@ -279,6 +282,9 @@ export interface Contexte {
   ticketF1: null | 'confirme' | 'ambigu'; // issue de l'écriture Futurlog déjà tentée (§6)
   rebondNotreEnvoi: boolean; // R15 a : rapport de non-remise d'un de nos envois
   ticketF1Ouvert: boolean; // un ticket F1 est ouvert pour la commande concernée
+  // COLIS-IMMOBILE-1223 : tickets Futurlog de chaque commande lue, ceux de l'équipe compris (store/tickets-commande.ts : relevé du portail et messages écrits depuis
+  // le dossier). Une réclamation F1 ne s'ouvre qu'à `aucun`. Posé par le passage réel seul ; absent (rejeu, anciens dossiers d'essai) : non lu, routeur d'avant.
+  ticketsFuturlog?: Readonly<Record<string, TicketsCommande>>;
   // Lot conversation L2 (champs optionnels : absents, comportement d'avant). Réclamations F1, F2 ou F3 ouvertes en base, par n° de commande cité ou
   // connu (store/db.ts reclamationsOuvertes, lot L4) : T66 (D-C4).
   reclamations?: Readonly<Record<string, ReclamationLue>>;

@@ -76,7 +76,9 @@ set -u
 # LITIGES-SUIVI-1223 : application/lib/litiges-rendu.spec.ts 13 (+5), application/lib/droits-litiges.spec.ts 6 (+1) ; MIN_TOTAL 2660 + 6 = 2666.
 # RETOURS-REUNION-1223 : jobs/dernier-auteur.test.ts 7 (+1, « Actualiser » et réponse remplacée) ; MIN_TOTAL 2666 + 1 = 2667.
 # SPAM-REMONTE-1223 : fichier neuf store/spam.test.ts 2 ; MIN_TOTAL 2667 + 2 = 2669.
-MIN_TOTAL=2669
+# COLIS-IMMOBILE-1223 et SUITE-PORTAIL-1223 : fichiers neufs store/tickets-commande.test.ts 4 et jobs/parcours/suite-portail.test.ts 9 ; jobs/passage.test.ts 218 mesuré (+1) ;
+# MIN_TOTAL 2669 + 14 = 2683.
+MIN_TOTAL=2683
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -144,7 +146,7 @@ plancher_de() {
     jobs/connaissance-recherche.test.ts) echo 6 ;;
     jobs/connaissance-boite.test.ts) echo 29 ;;
     jobs/valeurs-relecture.test.ts) echo 8 ;;
-    jobs/passage.test.ts) echo 214 ;;
+    jobs/passage.test.ts) echo 218 ;;
     jobs/porte-t66.test.ts) echo 5 ;;
     jobs/portail-futurlog.test.ts) echo 9 ;;
     jobs/tickets-manuels.test.ts) echo 4 ;;
@@ -249,6 +251,8 @@ plancher_de() {
     store/simulations-texte.test.ts) echo 12 ;;
     store/sous-categories.test.ts) echo 9 ;;
     store/spam.test.ts) echo 2 ;;
+    store/tickets-commande.test.ts) echo 4 ;;
+    jobs/parcours/suite-portail.test.ts) echo 9 ;;
     store/suivi-reclamation.test.ts) echo 15 ;;
     store/traitement.test.ts) echo 14 ;;
     store/validations.test.ts) echo 20 ;;

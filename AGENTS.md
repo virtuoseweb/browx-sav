@@ -143,6 +143,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   de l'équipe ne demande plus rien ; aucun montant ni remboursement décidé par elle (`docs/decisions-delegation.md`).
   Amendé le 2026-12-23 (Brow.X, réunion, `RETOURS-REUNION-1223`) : la réponse de l'équipe remplace celle du service encore planifiée (`REPONSE-REMPLACEE-1223`) ; « Actualiser » fait traiter tout de suite la demande
   de la cliente qui attend, sous les mêmes gardes (`ACTUALISER-TRAITE-1223`, `docs/decisions-delegation.md`).
+  Amendé le 2026-12-23 (Brow.X, #19541 ; Simon : « on attend la vrai réponse puis on réenvoi un email même si entre temps la cliente n'a pas répondu », `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`) : immobilité prouvée
+  par la date du transporteur et aucun ticket Futurlog sur la commande (équipe comprise) : F1 puis T2 en réel ; une vraie nouvelle de Futurlog lue au portail (tri en code, `core/suite-portail.ts`) fait écrire
+  une suite à la cliente, jamais une démarche annoncée, une question à l'équipe ni une affaire d'argent (`docs/decisions-delegation.md`).
 
 ## Secrets
 

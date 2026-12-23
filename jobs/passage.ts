@@ -33,7 +33,7 @@
 // manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
 import { echeancesOuvertes } from '../store/conversations.ts';
-import { configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
+import { BORNES_PORTAIL, BORNES_PORTAIL_FIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
 import { depotLogistiqueReel, exceptionColisRevenu, lecteursReels, releverRetoursEtStocks } from './retours-stocks.ts';
 import type { LecteursLogistique } from './retours-stocks.ts';
 import { jouerEcheances } from './echeances.ts';
@@ -55,8 +55,9 @@ import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRed
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
 import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
-import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
-import type { CibleSuiteFuturlog } from '../store/redaction-envoi.ts';
+import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi, ticketsASuivre } from '../store/redaction-envoi.ts';
+import type { CibleSuiteFuturlog, TicketASuivre } from '../store/redaction-envoi.ts';
+import { nouvellesDuTicket } from '../core/suite-portail.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -154,6 +155,7 @@ import { decisionException, diffuserAlertes, diffusionReelle, ecritureReelle, so
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
 import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCampagne } from '../store/campagnes.ts';
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
+import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { FLUX_DU_TICKET, validationDuFil } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
 import { ecrireExceptionRebond } from '../store/rebonds.ts';
@@ -408,6 +410,7 @@ export function numeroColisPrive(c: Pick<CommandeLue, 'colisSuivi'>): string | n
   }
 }
 
+const SUITES_PORTAIL_MAX = 10; // SUITE-PORTAIL-1223 : suites écrites par passage, le reste au suivant
 export interface Stockage {
   spam?: DepotSpam; // SPAM-REMONTE-1223 (store/spam.ts)
   etatDuFil(filId: string): Promise<EtatDuFil | null>;
@@ -438,6 +441,8 @@ export interface Stockage {
   // Optionnel : un faux stockage sans elle ne relit aucune demande (réponse à T9 routée comme avant, fil NOUVEAU).
   derniereDemandeDuFil?(filId: string, message: string): Promise<DemandeDuFil | null>;
   reclamationsOuvertes?(commandes: string[]): Promise<NonNullable<EtatStocke['reclamations']>>;
+  // COLIS-IMMOBILE-1223 : tickets Futurlog de chaque commande, ceux de l'équipe compris (store/tickets-commande.ts). Jamais en rejeu. Optionnel : absent, la ligne C reste celle d'avant.
+  ticketsDesCommandes?(commandes: string[]): Promise<NonNullable<EtatStocke['ticketsFuturlog']>>;
   // RELANCE-NOUVEAU-FIL-1219 (R11 a) : l'équipe est la dernière autrice d'un autre fil du même demandeur depuis `depuis` (store/db.ts
   // equipeDerniereAilleurs). Lu seulement pour un fil neuf qui cite un message de la boutique, jamais en rejeu. Optionnel : un faux stockage sans lui ne
   // pose rien (routeur d'avant).
@@ -459,6 +464,7 @@ export interface Stockage {
   // Lot A2 : `ctx` porte le passage et la version de l'exception `mail_futurlog_a_lire` (écrite par le magasin pour tout mail neuf autre que `recue`).
   rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>, ctx: { passageId: number; versionRouteur: string; compter?: (nom: string) => void }): Promise<IssueRattachement>;
   cibleSuiteFuturlog?(messageGmail: string): Promise<CibleSuiteFuturlog | null>; // SUITE-FUTURLOG-1222 (store/redaction-envoi.ts)
+  ticketsASuivre?(maintenant: Date): Promise<TicketASuivre[]>; // SUITE-PORTAIL-1223 : réponses de Futurlog lues au portail (store/redaction-envoi.ts)
   // Lot A2 : formules et séparateur des e-mails Futurlog réglés (store/enquetes.ts lireReglagesFuturlog), lus au début du passage. Jamais en rejeu.
   // Absent : aucun réglage (tout mail lu est `autre`, donc à lire par l'équipe).
   reglagesFuturlog?(): Promise<ReglagesMailFuturlog>;
@@ -864,7 +870,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
   // Relevé du portail MyFuturLog : après les lectures Futurlog, avant les décisions (le routeur et la porte de T66 lisent son signal « Futurlog a
   // répondu », store/db.ts mailDepuis). Jamais en rejeu, ni pour un fil ou une campagne. Une panne est comptée par le relevé, jamais levée.
-  if (rejeu === null && cibles === null && p.portail) for (const [cle, n] of Object.entries(await p.portail())) compter(cle, n);
+  // COLIS-IMMOBILE-1223 : pour un seul fil (« Actualiser »), les derniers tickets seulement (BORNES_PORTAIL_FIL) : le routeur doit savoir si l'équipe vient d'en ouvrir un.
+  if (rejeu === null && (cibles === null || (p.fil ?? null) !== null) && p.portail) for (const [cle, n] of Object.entries(await p.portail())) compter(cle, n);
 
   const depuis = rejeu !== null ? new Date(maintenant.getTime() - rejeu * JOUR_MS)
     : p.curseur !== null ? new Date(new Date(p.curseur).getTime() - RECOUVREMENT_MS) : deuxJoursOuvresAvant(maintenant);
@@ -1354,6 +1361,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           ...avant, historiqueEnvois: historiqueDesEnvois(await stockage.envoisRecents(hache, numeros, fenetre, f.filId, numerosCites(f, A, B)), maintenant),
           ticketF1: ticket.etat, ticketF1Ouvert: ticket.ouvert,
           ...(stockage.reclamationsOuvertes ? { reclamations: await stockage.reclamationsOuvertes([...new Set([...numeros, ...aLire])].sort()) } : {}),
+          ...(stockage.ticketsDesCommandes ? { ticketsFuturlog: await stockage.ticketsDesCommandes([...new Set([...numeros, ...aLire])].sort()) } : {}),
         };
       }
       // Pièce que le flux n'a pas demandée (R2.2) : A et B ont lu le TEXTE. Hors voie G4 (lecture coupée, texte hors codes ouvrables, veto de la
@@ -1981,6 +1989,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       compter('suite_futurlog_en_echec');
     }
   }
+  if (rejeu === null && !campagne && p.suiteFuturlog !== undefined && stockage.ticketsASuivre !== undefined) {
+    try {
+      await suivrePortail(p.suiteFuturlog, await stockage.ticketsASuivre(maintenant));
+    } catch (e) {
+      if (estArret(e)) throw e;
+      compter('suite_portail_en_echec');
+    }
+  }
   // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22 : « si entre temps on a eu une réponse Futurlog qui devrait donner suite à une demande client […] on le fait,
   // même si avant un agent humain s'est occupé d'une partie du cas ») : e-mail de Futurlog rattaché à l'équipe (ni accusé, ni constat) d'un ticket dont
   // ce n'est pas le premier e-mail. Le fil de la cliente est relu : même demandeur authentifié, aucun texte masqué ni consigne, et rien d'écrit depuis
@@ -1992,6 +2008,37 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const cible = await cibler(m.messageGmail);
     if (cible === null) return non('sans_cible');
     if (cible.premier) return non('premier_mail');
+    await ecrireSuite(cible, logisticien, new Date(m.recuLe).getTime(), suite, non);
+  }
+  // SUITE-PORTAIL-1223 (Simon, 2026-12-23 : « si futurlog dis ok on regarde ce n'est qu'une réponse automatique on attend la vrai réponse puis on réenvoi un email même si
+  // entre temps la cliente n'a pas répondu ») : même suite, depuis les messages lus au portail. Le texte est trié en code (core/suite-portail.ts) : une démarche
+  // annoncée, une question à l'équipe ou une affaire d'argent n'écrit rien. Au plus SUITES_PORTAIL_MAX par passage, une par conversation.
+  async function suivrePortail(suite: NonNullable<ParametresPassage['suiteFuturlog']>, tickets: readonly TicketASuivre[]): Promise<void> {
+    const suivis = new Set<string>();
+    for (const t of tickets) {
+      if (cibles !== null && !cibles.includes(t.filId)) continue;
+      const n = nouvellesDuTicket(t.messages, t.commande, t.flux === 'flux_4');
+      if (typeof n === 'string') {
+        compter(`suite_portail_${n}`);
+        continue;
+      }
+      if (suivis.has(t.filId) || suivis.size >= SUITES_PORTAIL_MAX) {
+        compter('suite_portail_reportee');
+        continue;
+      }
+      suivis.add(t.filId);
+      compter('suite_portail_nouvelle');
+      try {
+        await ecrireSuite({ filId: t.filId, demandeurHache: t.demandeurHache, commande: t.commande, decisionId: t.decisionId, cle: `p${t.ticket}-${n.cle}`, premier: false }, n.texte, n.le.getTime(), suite,
+          (raison) => compter(`suite_futurlog_${raison}`));
+      } catch (e) {
+        if (estArret(e)) throw e;
+        compter('suite_futurlog_en_echec');
+      }
+    }
+  }
+  // Le fil de la cliente est relu dans Gmail : même demandeur authentifié, ni texte masqué ni consigne, rien d'écrit depuis `recu` (la réponse de Futurlog).
+  async function ecrireSuite(cible: CibleSuiteFuturlog, logisticien: string, recu: number, suite: NonNullable<ParametresPassage['suiteFuturlog']>, non: (raison: string) => void): Promise<void> {
     if (cible.demandeurHache === null) return non('demandeur_inconnu');
     const fil = await lireFilBrut(cible.filId);
     const nos = nosEnvois((await stockage.envoisDuFil(cible.filId)).nos);
@@ -2003,7 +2050,6 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (f.exclusion !== null || f.masqueSansPlace || f.texteMasque !== '') return non('texte_masque');
     const texte = texteClassifieur(f);
     if (consigneLue(texte)) return non('consigne');
-    const recu = new Date(m.recuLe).getTime();
     const apres = fil.messages.filter((x) => x.date > recu);
     if (apres.some((x) => deLEquipe(x, p.boite))) return non('deja_suivie');
     if (apres.length > 0) return non('cliente_a_ecrit');
@@ -2497,12 +2543,14 @@ export function stockageReel(db: Db): Stockage {
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
     rattacherMailFuturlog: (m, ctx) => rattacherMailFuturlog(db, m, ctx),
     cibleSuiteFuturlog: (id) => cibleSuiteFuturlog(db, id),
+    ticketsASuivre: (maintenant) => ticketsASuivre(db, maintenant),
     reglagesFuturlog: () => lireReglagesFuturlog(db),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
     validationDuFil: (filId) => validationDuFil(db, filId),
     conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
     derniereDemandeDuFil: (filId, message) => derniereDemandeDuFil(db, filId, message),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
+    ticketsDesCommandes: (commandes) => ticketsDesCommandes(db, commandes, new Date()),
     equipeDerniereAilleurs: (hache, filId, depuis) => equipeDerniereAilleurs(db, hache, filId, depuis),
     conversationsReprises: (hache, filId, depuis, cite, limite) => conversationsReprises(db, hache, filId, depuis, cite, limite),
     retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
@@ -2723,7 +2771,7 @@ export async function redactionEnvoiDuPassage(
 export function suiteFuturlogDuPassage(db: Db, v: VoieCDuPassage | undefined, o: { passageId: number; boite: string }): ParametresPassage['suiteFuturlog'] {
   if (v === undefined) return undefined;
   return async (c) => {
-    const simulation = { filId: c.cible.filId, rang: 1, versionOmbre: `${PREFIXE_SUITE_FUTURLOG}${c.cible.mailId}` };
+    const simulation = { filId: c.cible.filId, rang: 1, versionOmbre: `${PREFIXE_SUITE_FUTURLOG}${c.cible.cle}` };
     if ((await lireRedactionDeSimulation(db, simulation)) !== null) return c.compter('suite_futurlog_deja_redigee');
     const modeles = blocModelesProches(v.index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
     await redigerSuiteFuturlog(v.depot, v.client, {
@@ -2887,7 +2935,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
           suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
-          portail: () => releverPortail(base.db, (d.portail ?? configPortailDeEnv)(env), new Date()),
+          portail: () => releverPortail(base.db, (d.portail ?? configPortailDeEnv)(env), new Date(), console.log, filCible === null ? BORNES_PORTAIL : BORNES_PORTAIL_FIL),
           etape: (e) => noterEtape(base.db, passageId, e),
           fils: ciblesCampagne, enquetes,
         });

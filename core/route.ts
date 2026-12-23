@@ -145,6 +145,21 @@ const NON_RETIRE: readonly RegExp[] = [
   'delai* depase*',
 ].map((m) => motif(m));
 
+// COLIS-IMMOBILE-1223 (Brow.X, commande #19541) : la cliente dit que son colis n'avance plus (formes repliées). Avec cette plainte ET la date du dernier événement lue
+// chez le transporteur, deux jours ouvrés pleins sans mouvement suffisent ; sans elle, le délai de la ligne C (IMMOBILE_N_JO, strictement dépassé) ne change pas.
+const COLIS_BLOQUE_DIT: readonly RegExp[] = [
+  'bloque|bloques|imobile|imobilise*|coince*|stagne*|fige*',
+  'navance|nevolue|bouge|avance|evolue|progrese plus|pas',
+  'na|nont pas|plus bouge|avance|evolue|progrese',
+  'aucun|aucune mouvement|evolution|mise|avancement|actualisation|nouvele',
+  'sans mise a jour',
+  'plus de mise a jour|mouvement|nouveles',
+  'pas de mise a jour|mouvement',
+  'nest plus|pas mis a jour',
+  'toujours|reste* au meme',
+  'meme statut|stade|endroit',
+].map((m) => motif(m));
+
 // T13 (« trop tard », décision de Simon du 2026-11-16, docs/routage.md §3.1 annulation et modification) : états où le modèle est vrai, d'après la
 // règle d'annulation de Brow.X du 2026-10-29 (docs/capacites-sav.md) : colisée (30 avec colis) ou en route (40, 55, 60). Ailleurs il serait faux :
 // à 1 l'équipe annule elle-même, à 25 et 30 non colisé un ticket Futurlog annule, à 70 le colis non retiré revient puis est remboursé, à 90 c'est une
@@ -862,6 +877,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   let cheminEnOmbre = false;
   let leveeAutreJouee = false; // SUITE-AUTRE-OMBRE-1203 : posé à l'étape reponse_apres_modele seule, relu par fin()
   let nonRetireEstLaDemande = false; // MODELES-MANQUANTS-1202 (point 2) : posé à la garde des signaux, relu à la branche de T181
+  let immobileEstLaDemande = false; // COLIS-IMMOBILE-1223 : posé à la garde des signaux, relu à la table du suivi
   // SUIVI-COLIS-1202, suite : divergence livré non reçu départagée par la livraison lue chez le transporteur (posé au départage, relu par le flux 4).
   let livreNonRecuParSuivi = false;
   // Livraison lue chez le transporteur, date passée (dateLivraisonCitable). Mondial Relay y est inclus (décision 48 de Simon du 2026-12-02 : « Oui, inclure
@@ -2142,8 +2158,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
     concordance.push('signal_evenement_non_retire_est_la_demande');
     diag.concordance = [...concordance];
   }
+  // COLIS-IMMOBILE-1223 : « bloqué chez le transporteur » lu comme un événement du transporteur par A ou B seuls (production, #19541 : aucun mot du lexique), sur un suivi
+  // dont l'immobilité est PROUVÉE par la date du dernier événement : le signal est la demande même. Un avis de passage, un retour à l'expéditeur, un colis en instance
+  // (lexique) bloquent toujours ; la seule sortie permise ensuite est la ligne C ou une exception (immobileEstLaDemande, relu après les gardes).
+  immobileEstLaDemande = flux === 'suivi' && signaux.has('evenement_transporteur') && !L.signaux.has('evenement_transporteur') && signalement === null &&
+    e.contexte.ticketsFuturlog !== undefined && commandeRetenue !== undefined && immobilite(commandeRetenue) === 'immobile';
+  if (immobileEstLaDemande) {
+    concordance.push('signal_evenement_colis_immobile');
+    diag.concordance = [...concordance];
+  }
   const bloque = bloqueurs.filter((s) => signaux.has(s) && !(evenementModeleSeul && s === 'evenement_transporteur') && !(sansContenuEstLaDemande && s === 'colis_recu_sans_contenu') &&
-    !(nonRetireEstLaDemande && s === 'evenement_transporteur'));
+    !((nonRetireEstLaDemande || immobileEstLaDemande) && s === 'evenement_transporteur'));
   // Recours-7 : sur un suivi (ou un point relais), le seul signal `evenement_transporteur` se lève pour le rejeu du recours (levée `signal_transporteur`) :
   // la table continue ; si elle donne T10 à T12, le recours peut le proposer. Autre commande, santé, plusieurs signaux : l'exception d'avant.
   const signalLevable = flux === 'suivi' && bloque.length === 1 && bloque[0] === 'evenement_transporteur' && leveeOuverte(LEVEE_SIGNAL_TRANSPORTEUR);
@@ -2383,6 +2408,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T181', motif: 'colis_non_retire_revenu', regle: '§3.1 suivi, T181 (décision 29, MODELES-MANQUANTS-1202)', prenom });
   // Signal levé pour T181 seul : toute autre sortie de la table est celle d'avant le lot, l'exception du signal.
   if (nonRetireEstLaDemande) return exception('signal_evenement_transporteur', 'R8');
+  // Signal levé pour la ligne C seule (COLIS-IMMOBILE-1223) : hors d'un colis en route, l'exception du signal.
+  if (immobileEstLaDemande && !(intention === 'suivi_colis' && etat !== null && [40, 55, 60].includes(etat) && cmd.etatsColis.length === 1)) return exception('signal_evenement_transporteur', 'R8');
   // SUIVI-COLIS-1202 : suivi lu chez le transporteur, en ombre seule (route du jour : l'exception ; aucun réglage ne l'ouvre). Rend la réponse que l'étape
   // lue désigne, une exception au motif précis (tentative de livraison échouée, état lu contraire à Futurlog), ou null : rien d'utilisable, la sortie
   // d'avant reste. Gardes communes : identité par la voie 1, 2 ou 3 (le modèle divulgue le n°), rien de déjà traité, aucun mot d'argent, aucun
@@ -2492,6 +2519,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
         return exception('historique_colisage_insuffisant', '§3.1 âge du colisage');
       }
       if ([40, 55, 60].includes(etat)) {
+        // COLIS-IMMOBILE-1223 : la date lue chez le transporteur fait foi AVANT nos bornes tirées de Futurlog (`immobileJO` compte depuis le changement d'état vu par
+        // nos passages : #19541, immobile chez Colis Privé depuis le 17, n'y paraissait que depuis le 20). Un seul colis : la page lue est la sienne.
+        const immobileLu = immobilite(cmd);
+        if (e.contexte.ticketsFuturlog !== undefined && immobileLu === 'immobile' && cmd.etatsColis.length === 1) return ligneC(true);
         // SUIVI-SANS-LIEN-1202 (décision 49) : T184 (T11 sans lien) et T187 (colis pris en charge, sans mouvement ni date), ombre seule. Gardes de T11 rejouées ici : tous les colis
         // 40, 55 ou 60 (et au moins un), identité par la voie 1, 2 ou 3, aucun mot d'argent, aucun mot de délai hors express (T19 exige le lien), et un suivi lu seulement
         // s'il va dans le même sens (jamais préparation, livré, point relais ni tentative échouée). Sinon l'exception d'avant, construite au besoin (`avant`).
@@ -2534,11 +2565,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
           // changé). Ligne C d'avant (gardes R6 et ticket ambigu, action F1 puis T2), en ombre seule : route du jour l'exception, aucun ticket (jobs/actions.ts
           // n'ouvre F1 qu'en mode envoi, jamais atteint quand la route du jour diffère, store/db.ts modeEffectif). Tentative échouée lue : le motif du lot
           // suivi, l'équipe. Rien de lu, mouvement récent chez le transporteur, livré ou au relais : l'exception d'avant.
-          const lue = suiviLu === null ? null : immobiliteLue(suiviLu, maintenant, { enRoute: IMMOBILE_N_JO, nonEnleve: NON_ENLEVE_N_JO });
+          const lue = immobilite(cmd);
           if (lue === 'tentative') return exception('suivi_tentative_echouee', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)');
-          if (lue === 'immobile') return ligneC(true);
+          if (lue === 'immobile' && e.contexte.ticketsFuturlog === undefined) return ligneC(true); // tickets lus : déjà tranché plus haut (un seul colis)
           return priseEnChargeOu(() => exception('preuve_transporteur_absente', 'R14 b'));
         }
+        // COLIS-IMMOBILE-1223 : « expédié » depuis plus de N jours chez Futurlog, mais un mouvement plus récent lu chez le transporteur : aucune réclamation.
+        if (e.contexte.ticketsFuturlog !== undefined && suiviLu !== null && immobileLu === null) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60, mouvement lu chez le transporteur (COLIS-IMMOBILE-1223)');
         return ligneC();
       }
       return exception('etat_sans_ligne', '§3.1 règle générale');
@@ -2827,11 +2860,23 @@ function routerSansInterrupteur(e: Entree): Sortie {
   }
 
   // --- Ligne C : ticket Futurlog puis modèle de réclamation ---
-  // SUIVI-COLIS-RECLAMATION : `parSuivi` (immobilité lue chez le transporteur) garde les gardes et l'action, change le motif et la règle, en ombre seule.
+  // Immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), aux délais de la ligne C ; COLIS-IMMOBILE-1223 : un jour ouvré de moins en route
+  // quand la cliente dit elle-même que son colis n'avance plus.
+  function immobilite(c: CommandeLue): ReturnType<typeof immobiliteLue> {
+    if (c.suiviTransporteur == null || c.suiviTransporteur.etape === 'inconnu') return null;
+    const dit = e.contexte.ticketsFuturlog !== undefined && COLIS_BLOQUE_DIT.some((m) => contient(plier(texteLu), m));
+    return immobiliteLue(c.suiviTransporteur, maintenant, { enRoute: dit ? IMMOBILE_N_JO - 1 : IMMOBILE_N_JO, nonEnleve: NON_ENLEVE_N_JO });
+  }
+
+  // SUIVI-COLIS-RECLAMATION : `parSuivi` (immobilité lue chez le transporteur) garde les gardes et l'action, change le motif et la règle.
   function ligneC(parSuivi = false): Sortie {
     // F1 ouvre un ticket Futurlog : une erreur de commande y coûte davantage, R6 garde le veto plein (docs/routage.md R6, 2026-11-16).
     if (r6PourF1EtT1) return exception('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)', { lecture: false });
     if (e.contexte.ticketF1 === 'ambigu') return exception('ecriture_futurlog_ambigue', '§6');
+    // COLIS-IMMOBILE-1223 : jamais un second ticket pour la même commande, y compris quand le premier vient de l'équipe.
+    const tickets = numeroRetenu === null ? undefined : e.contexte.ticketsFuturlog?.[numeroRetenu];
+    if (tickets === 'ouvert' || tickets === 'recent') return exception('ticket_futurlog_existant', '§3.1 ligne C, un ticket Futurlog porte déjà la commande (COLIS-IMMOBILE-1223)');
+    if (tickets === 'inconnu') return exception('tickets_futurlog_non_relus', '§3.1 ligne C, relevé des tickets Futurlog trop ancien (COLIS-IMMOBILE-1223)');
     if (parSuivi) {
       return avecEnvoi({
         route: 'flux_1_C',
@@ -2839,7 +2884,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
         motif: 'colis_immobile_suivi_lu',
         regle: '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)',
         actions: ['F1'],
-        ombreSeule: true,
+        ombreSeule: tickets !== 'aucun', // tickets de la commande non lus (rejeu) : en ombre seule, comme avant COLIS-IMMOBILE-1223
       });
     }
     return avecEnvoi({

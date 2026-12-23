@@ -600,9 +600,12 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t184', condition: 'En transit, mouvement récent, sans lien conforme : T184 (ombre seule)', sorties: [envoi('modele_brow_x', 'T184', 'colis_en_acheminement_sans_lien', '§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-t187', condition: 'En transit, sans mouvement prouvé : T187, pris en charge (ombre seule)', sorties: [envoi('modele_brow_x', 'T187', 'colis_pris_en_charge_sans_mouvement', '§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-preuve', condition: 'Immobile, sans preuve du transporteur', sorties: [x('preuve_transporteur_absente', 'R14 b')], gardeFou: 'preuve', branche: 'suivi_colis' },
-      // SUIVI-COLIS-RECLAMATION (décision 27, 2026-12-02) : immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), ligne C en
-      // ombre seule ; une tentative échouée lue garde le nœud suivi-lu-tentative.
-      { id: 'suivi-lu-c', condition: 'Immobile selon le transporteur : ticket F1 puis T2 (ombre seule)', sorties: [envoi('flux_1_C', 'T2', 'colis_immobile_suivi_lu', '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)')], branche: 'suivi_colis' },
+      // SUIVI-COLIS-RECLAMATION (décision 27, 2026-12-02) : immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), ligne C ; une
+      // tentative échouée lue garde le nœud suivi-lu-tentative. COLIS-IMMOBILE-1223 : réelle quand les tickets Futurlog de la commande sont lus et qu'il n'y en a aucun.
+      { id: 'suivi-mouvement-lu', condition: 'Expédié depuis longtemps chez Futurlog, mouvement récent lu chez le transporteur', sorties: [x('mouvement_recent_cas_b', '§3.1 suivi 40/55/60, mouvement lu chez le transporteur (COLIS-IMMOBILE-1223)')], gardeFou: 'preuve', branche: 'suivi_colis' },
+      { id: 'suivi-ticket-existant', condition: 'Colis immobile, un ticket Futurlog porte déjà la commande', sorties: [x('ticket_futurlog_existant', '§3.1 ligne C, un ticket Futurlog porte déjà la commande (COLIS-IMMOBILE-1223)')], gardeFou: 'doublon', branche: 'suivi_colis' },
+      { id: 'suivi-tickets-non-relus', condition: 'Colis immobile, tickets Futurlog non relus depuis 3 heures', sorties: [x('tickets_futurlog_non_relus', '§3.1 ligne C, relevé des tickets Futurlog trop ancien (COLIS-IMMOBILE-1223)')], gardeFou: 'doublon', branche: 'suivi_colis' },
+      { id: 'suivi-lu-c', condition: 'Immobile selon le transporteur : ticket F1 puis T2', sorties: [envoi('flux_1_C', 'T2', 'colis_immobile_suivi_lu', '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)')], branche: 'suivi_colis' },
       { id: 'suivi-f1-ambigu', condition: 'Ticket F1 déjà tenté, issue ambiguë', sorties: [x('ecriture_futurlog_ambigue', '§6')], gardeFou: 'idempotence', branche: 'suivi_colis' },
       {
         id: 'suivi-c',

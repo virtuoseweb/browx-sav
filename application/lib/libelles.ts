@@ -265,6 +265,8 @@ const MOTIFS: Record<string, string> = {
   intention_sans_ligne: 'Demande sans traitement prévu pour cet état',
   parcel_lines_inconnues: 'Contenu des colis inconnu',
   ecriture_futurlog_ambigue: 'Réclamation déjà tentée, issue inconnue',
+  ticket_futurlog_existant: 'Colis immobile, un ticket Futurlog existe déjà',
+  tickets_futurlog_non_relus: 'Colis immobile, tickets Futurlog non relus',
   brouillon_t1_a_16h: 'Brouillon de suivi refusé au passage de 19 h 30',
   brouillon_t1_hors_11h: 'Brouillon de suivi refusé hors du passage de 11 h',
   t1_apres_enlevement: 'Réponse de suivi après l\'enlèvement du jour',

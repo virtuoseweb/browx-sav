@@ -1709,3 +1709,20 @@ panne après trois essais garde les pages déjà lues ; un détail en panne lais
   suite dans la fenêtre d'envoi (`executerDus({ fil })`), sous le même contrôle du disjoncteur. Mêmes gardes que « Relancer le flux » ; une demande marquée « Traité » ou déjà répondue ne se rejoue pas ; cinq minutes entre deux.
 - Attestations vierges de Brow.X jointes à une réponse de l'équipe (cinq, empreinte contrôlée, `application/lib/attestations.ts`), avec ou sans commande.
 - « Commande #… dans Shopify » ouvre la page de la commande (`/api/commande-shopify`, identifiant lu au clic), et non plus la recherche ; le suivi et ces liens sont en tête de la colonne de droite.
+
+## Colis immobile et réponse de Futurlog (Brow.X et Simon, 2026-12-23, `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`)
+
+Demandes, mot pour mot. Brow.X, commande #19541 : « Créer automatiquement un ticket auprès de Futurlog afin de localiser le colis et de demander l'ouverture d'une réclamation auprès du transporteur, étant donné que le suivi du
+colis n'évolue plus. Répondre automatiquement à la cliente pour lui présenter nos excuses pour ce désagrément, l'informer qu'une réclamation va être ouverte […] et lui préciser que nous reviendrons vers elle dès que nous aurons
+un retour du transporteur. » Simon, 9 h 34 : « ensuite être en attente d'une réponse futurlog puis répondre quand on a une réponse […] si futurlog dis ok on regarde ce n'est qu'une réponse automatique on attend la vrai réponse
+puis on réenvoi un email même si entre temps la cliente n'a pas répondu pour la tenir informé ».
+
+- `COLIS-IMMOBILE-1223` : la ligne C du suivi lu (`colis_immobile_suivi_lu`, en ombre seule depuis la décision 27) ouvre F1 puis envoie T2 (texte avec excuses) quand la date du dernier événement lue chez le transporteur prouve
+  l'immobilité ET qu'aucun ticket Futurlog ne porte la commande, ceux de l'équipe compris (`store/tickets-commande.ts`). Le délai reste de trois jours ouvrés pleins, deux si la cliente dit que son colis n'avance plus.
+  Ticket ouvert, ou résolu depuis moins de sept jours : `ticket_futurlog_existant`, la voie C peut répondre, aucun second ticket. Relevé du portail de plus de trois heures : `tickets_futurlog_non_relus`. Relu juste avant l'appel.
+  « Colis bloqué » lu comme un événement du transporteur n'arrête plus la demande si l'immobilité est prouvée ; avis de passage, retour à l'expéditeur, santé et plainte gardent leur chemin.
+  Limite : la date du dernier événement n'est lue que pour UPS (Shopify) et Colis Privé. Ailleurs, l'équipe garde la main (`preuve_transporteur_absente`).
+- `SUITE-PORTAIL-1223` : les réponses de Futurlog n'arrivent presque jamais par e-mail (deux en base) ; elles sont lues au portail à chaque passage. Tri en code avant toute IA (`core/suite-portail.ts`) : démarche annoncée, on attend ;
+  question, annulation, colis perdu ou contestation, l'équipe ; indemnisation, avoir ou stock, jamais dit à la cliente ; une vraie nouvelle du colis fait écrire une suite (mêmes rédacteur, juge et contrôles que `SUITE-FUTURLOG-1222`).
+  Une suite par nouvelle, dix par passage, jamais si la cliente, l'équipe ou le service a écrit depuis, jamais sur un dossier clos, aucun rattrapage avant la mise en service. « Livré » n'est pas une nouvelle pour qui dit ne rien
+  avoir reçu : l'équipe. Mesure sur 317 messages de Futurlog (30 jours) : 120 démarches, 91 affaires internes, 88 pour l'équipe, 18 nouvelles, toutes relues et justes.
