@@ -78,7 +78,7 @@ set -u
 # SPAM-REMONTE-1223 : fichier neuf store/spam.test.ts 2 ; MIN_TOTAL 2667 + 2 = 2669.
 # COLIS-IMMOBILE-1223 et SUITE-PORTAIL-1223 : fichiers neufs store/tickets-commande.test.ts 4 et jobs/parcours/suite-portail.test.ts 9 ; jobs/passage.test.ts 218 mesuré (+1) ;
 # MIN_TOTAL 2669 + 14 = 2683.
-# DOCUMENTS-IA-1223 : fichier neuf jobs/parcours/documents-ia.test.ts 14 (attestation jointe par la voie C, contrôlée au retour, F3 sans clic, une seule nouvelle demande, article manquant sans n°) ; MIN_TOTAL 2683 + 11 = 2694.
+# DOCUMENTS-IA-1223 : fichier neuf jobs/parcours/documents-ia.test.ts 14 (attestation jointe par la voie C, contrôlée au retour, F3 sans clic, une seule nouvelle demande, article manquant sans n°) ; MIN_TOTAL 2683 + 14 = 2697.
 MIN_TOTAL=2697
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
