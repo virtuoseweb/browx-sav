@@ -194,6 +194,21 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     assert.equal((await c.motifs()).at(-1), 'ticket_futurlog_existant');
   });
 
+  it('N. comme en production : relevé du portail lu à chaque passage, tickets d\'autres commandes présents : le document part, puis F3 s\'ouvre', async () => {
+    const c = await ouvrir();
+    await h.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le, detail_maj_le) values
+      ('990010', 'attente_futurlog', 'open', '#28001', now(), now(), 1, now(), now()), ('990011', 'resolu', 'solved', '#28002', now() - interval '40 days', now() - interval '30 days', 2, now(), now()),
+      ('990012', 'en_cours', 'open', null, now(), now(), 1, now(), now())`;
+    const releve = (heure: 11 | 19) => h.sql`insert into parametres (cle, valeur) values ('portail_futurlog_liste_le', ${creneauSuivant(new Date(), heure).toISOString()}) on conflict (cle) do update set valeur = excluded.valeur`;
+    await releve(11);
+    await c.passage(11);
+    assert.equal(c.m.envoyes[0]?.pieces?.length, 1, JSON.stringify(await c.motifs()));
+    c.repondre('Voici l\'attestation complétée.', ATTESTATION);
+    await releve(19);
+    await c.passage(19);
+    assert.deepEqual(await c.tickets(), ['F3:cree'], JSON.stringify(await c.motifs()));
+  });
+
   it('M. la pièce d\'identité est dans le même fichier que l\'attestation : rien ne part chez Futurlog sans une personne', async () => {
     const c = await ouvrir();
     await c.passage(11);

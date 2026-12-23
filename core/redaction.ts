@@ -534,6 +534,7 @@ export const SYSTEME_REDACTION = [
   '- Si le fait attestation_jointe ou justificatifs_joints est fourni : la suite de cette demande est écrite juste après ton texte, tu ne l\'écris pas. Écris une',
   '  ou deux phrases : ce que tu as compris de ce qui lui arrive, avec un mot d\'excuse ou qui rassure, puis la réponse à ses autres questions s\'il y en a. Ne demande',
   '  ni document, ni photo, ni vérification, n\'écris pas où en est le colis, ni que nous vérifions ou étudions cette demande ; cite ce fait dans faits_cites.',
+  '  Sans le fait piece_recue, la photo ou le document qu\'elle dit joindre ne nous est pas arrivé : ne la remercie pas pour cet envoi.',
   '- Si le fait commande_connue est fourni : ne demande JAMAIS le numéro de commande, et n\'affirme rien de cette commande.',
   '- Si le fait remboursement_annonce est fourni et que la cliente parle du remboursement : rassure-la avec cette phrase exacte, « Nous procédons bien au',
   '  remboursement de votre commande », et cite remboursement_annonce dans faits_cites. N\'écris jamais qu\'il est déjà fait, ni son montant, ni sa date ; si elle',
