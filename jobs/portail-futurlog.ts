@@ -15,7 +15,7 @@ import { garderMessagesPortail, ticketsARattraper } from '../store/messages-port
 import { requeteParametre } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
-import { alerterPortail, detailsLus, marquerReleves, rattachementDuTicket, relevesStables, requeteEcrireReleve } from '../store/tickets-portail.ts';
+import { alerterPortail, detailsLus, ecrireListe, marquerReleves, rattachementDuTicket, rattachementsDesTickets, relevesStables, requeteEcrireReleve } from '../store/tickets-portail.ts';
 
 // 60 pages de 10 : le portail rend au moins 500 tickets (mesure du 2026-11-23, TotalRequests en annonçait 49). Les détails restent plafonnés par passage.
 export const BORNES_PORTAIL = { pages: 60, details: 30 } as const;
@@ -99,8 +99,12 @@ export async function releverPortail(
     const ordre = [...liste.tickets.filter((t) => rattraper.has(t.ticket)), ...liste.tickets.filter((t) => !rattraper.has(t.ticket))];
     const stables = await relevesStables(db, liste.tickets.map((t) => t.ticket));
     const inchanges: string[] = [];
-    let details = 0;
     let msDetails = 0;
+    const compterRattachement = (r: { dossierId: number | null }): void => compter(r.dossierId === null ? 'portail_futurlog_non_rattaches' : 'portail_futurlog_rattaches');
+    // ACTUALISATION-1223 : sans détail à lire (rien de neuf, ou au-delà de la borne), les tickets s'écrivent ensemble, et d'abord : un détail en panne ne les retient plus.
+    // Mesure en production (22 et 23 décembre 2026) : environ 520 tickets sans demande rattachée, écrits un par un, prenaient de 264 à 345 s par passage.
+    const aLire: typeof ordre = [];
+    const sansDetail: typeof ordre = [];
     for (const t of ordre) {
       const aRelire = aRelireDe(t);
       const s = stables.get(t.ticket);
@@ -108,38 +112,43 @@ export async function releverPortail(
         inchanges.push(t.ticket);
         continue;
       }
+      if (aRelire && aLire.length < BORNES_PORTAIL.details) aLire.push(t);
+      else {
+        if (aRelire) compter('portail_futurlog_reportes');
+        sansDetail.push(t);
+      }
+    }
+    const rattachements = await rattachementsDesTickets(db, sansDetail, maintenant);
+    await ecrireListe(db, sansDetail, rattachements, maintenant);
+    for (const t of sansDetail) compterRattachement(rattachements.get(t.ticket)!);
+    for (const t of aLire) {
       const debutTicket = Date.now();
-      let dernier: DernierMessagePortail | null | undefined; // undefined : détail non lu dans ce passage
-      if (aRelire && details < BORNES_PORTAIL.details) {
-        details++;
-        // ALERTES-1219 : le détail illisible d'UN ticket n'arrête plus le relevé des autres (production, 17 et 18 décembre 2026 : tous les tickets
-        // rangés après lui restaient sans relevé). Le ticket est écrit avec les champs de la liste, son détail reste à relire, l'alerte part en fin
-        // de relevé. Toute autre panne (session, réseau, HTTP) touche tous les tickets : elle arrête, comme avant.
-        const d = await lireTicket(config, session, t.ticket).catch((e: unknown) => {
-          if (!(e instanceof ErreurPortail) || e.code !== 'forme_inattendue') throw e;
-          compter('portail_futurlog_detail_illisible');
-          journal(`portail Futurlog : détail illisible (ticket ${t.ticket}) à ${(e.lieu ?? 'lieu_inconnu').slice(0, 600)}`);
-          return null;
-        });
-        if (d !== null) {
-          dernier = d.dernierMessage;
-          compter('portail_futurlog_details');
-          compter('portail_futurlog_messages_gardes', await garderMessagesPortail(db, t.ticket, d.echanges));
-          if (d.curseurAnciens !== null) compter('portail_futurlog_fil_incomplet');
-          if (rattraper.has(t.ticket)) compter('portail_futurlog_rattrapes');
-          // Message public sans auteur lisible (connectors/futurlog-portail.ts pageDeMessages) : écarté, compté ; `dernier` : c'était le plus récent du ticket.
-          if (d.auteursInconnus > 0) compter('portail_futurlog_auteur_inconnu', d.auteursInconnus);
-          if (d.dernierInconnu) compter('portail_futurlog_dernier_auteur_inconnu');
-          // Le détail fait foi : ses champs remplacent ceux de la liste (lus un instant plus tard).
-          Object.assign(t, { statut: d.statut, statutBrut: d.statutBrut, commande: d.commande, creeLe: d.creeLe, majLe: d.majLe, messages: d.messages });
-        }
-      } else if (aRelire) {
-        compter('portail_futurlog_reportes');
+      let dernier: DernierMessagePortail | null | undefined; // undefined : détail illisible
+      // ALERTES-1219 : le détail illisible d'UN ticket n'arrête plus le relevé des autres (production, 17 et 18 décembre 2026 : tous les tickets
+      // rangés après lui restaient sans relevé). Le ticket est écrit avec les champs de la liste, son détail reste à relire, l'alerte part en fin
+      // de relevé. Toute autre panne (session, réseau, HTTP) touche tous les tickets : elle arrête, comme avant.
+      const d = await lireTicket(config, session, t.ticket).catch((e: unknown) => {
+        if (!(e instanceof ErreurPortail) || e.code !== 'forme_inattendue') throw e;
+        compter('portail_futurlog_detail_illisible');
+        journal(`portail Futurlog : détail illisible (ticket ${t.ticket}) à ${(e.lieu ?? 'lieu_inconnu').slice(0, 600)}`);
+        return null;
+      });
+      if (d !== null) {
+        dernier = d.dernierMessage;
+        compter('portail_futurlog_details');
+        compter('portail_futurlog_messages_gardes', await garderMessagesPortail(db, t.ticket, d.echanges));
+        if (d.curseurAnciens !== null) compter('portail_futurlog_fil_incomplet');
+        if (rattraper.has(t.ticket)) compter('portail_futurlog_rattrapes');
+        // Message public sans auteur lisible (connectors/futurlog-portail.ts pageDeMessages) : écarté, compté ; `dernier` : c'était le plus récent du ticket.
+        if (d.auteursInconnus > 0) compter('portail_futurlog_auteur_inconnu', d.auteursInconnus);
+        if (d.dernierInconnu) compter('portail_futurlog_dernier_auteur_inconnu');
+        // Le détail fait foi : ses champs remplacent ceux de la liste (lus un instant plus tard).
+        Object.assign(t, { statut: d.statut, statutBrut: d.statutBrut, commande: d.commande, creeLe: d.creeLe, majLe: d.majLe, messages: d.messages });
       }
       msDetails += Date.now() - debutTicket;
       const r = await rattachementDuTicket(db, t, maintenant);
       await requeteEcrireReleve(db, t, dernier, r, maintenant);
-      compter(r.dossierId === null ? 'portail_futurlog_non_rattaches' : 'portail_futurlog_rattaches');
+      compterRattachement(r);
     }
     await marquerReleves(db, inchanges, maintenant);
     if (inchanges.length > 0) compter('portail_futurlog_inchanges', inchanges.length);

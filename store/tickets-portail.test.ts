@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { ouvrir, reclamationsOuvertes } from './db.ts';
 import type { Base } from './db.ts';
-import { alerterPortail, detailsLus, rattachementDuTicket, requeteEcrireReleve } from './tickets-portail.ts';
+import { alerterPortail, detailsLus, ecrireListe, rattachementDuTicket, rattachementsDesTickets, requeteEcrireReleve } from './tickets-portail.ts';
 import type { TicketReleve } from './tickets-portail.ts';
 import { dossier as vueDossier, lecteurSql } from './vue-client.ts';
 
@@ -95,6 +95,30 @@ describe('relevé du portail MyFuturLog sur base jetable', { skip: URL_BASE ? fa
     assert.deepEqual([(await ligne())!.dossier_id, (await ligne())!.ticket_id], [d.id, t]);
     await ecrire(releve({ ticket: '777', commande: null }));
     assert.deepEqual([(await ligne('777'))!.dossier_id, (await ligne('777'))!.statut], [null, 'attente_nous']);
+  });
+
+  it('ACTUALISATION-1223 : plusieurs tickets d\'un coup, le même rattachement et les mêmes lignes qu\'un par un ; détail et rattachement connus gardés ; n° en double écrit une fois', async () => {
+    const d1 = await dossier({ commande: '#15400' });
+    const t1 = await ticket(d1, '#15400', '106613');
+    const d2 = await dossier({ commande: '#15500' });
+    await dossier({ commande: '#15501' }); await dossier({ commande: '#15501' });
+    const [d3, d4] = [await dossier({ commande: '#15700' }), await dossier({ commande: '#15701' })];
+    await ticket(d3, '#15700', '500'); await ticket(d4, '#15701', '500');
+    // Détail et rattachement déjà gardés pour 600, que ce relevé ne sait plus rattacher.
+    await ecrire(releve({ ticket: '600', commande: null }), { le: plus(1), auteur: 'futurlog', empreinte: E1 }, { dossierId: d2.id, ticketId: null });
+    const lot = [releve(), releve({ ticket: '200', commande: '#15500' }), releve({ ticket: '201', commande: '#15501' }), releve({ ticket: '400', commande: null }), releve({ ticket: '500', commande: '#15700' }),
+      releve({ ticket: '600', commande: null, statut: 'resolu', statutBrut: 'solved', majLe: plus(3) }), releve({ ticket: '700', commande: null, majLe: plus(2) }), releve({ ticket: '700', commande: null, majLe: plus(1) })];
+    const r = await rattachementsDesTickets(base.db, lot, plus(2));
+    for (const t of lot) assert.deepEqual(r.get(t.ticket), await rattachementDuTicket(base.db, t, plus(2)), t.ticket);
+    await ecrireListe(base.db, lot, r, plus(4));
+    const lus = async (n: string) => { const l = (await ligne(n))!; return [l.dossier_id, l.ticket_id, l.statut]; };
+    assert.deepEqual(await Promise.all(['106613', '200', '201', '400', '500', '600'].map(lus)),
+      [[d1.id, t1, 'attente_nous'], [d2.id, null, 'attente_nous'], [null, null, 'attente_nous'], [null, null, 'attente_nous'], [null, null, 'attente_nous'], [d2.id, null, 'resolu']]);
+    const l600 = (await ligne('600'))!;
+    assert.deepEqual([l600.dernier_auteur, new Date(l600.detail_maj_le as string).toISOString()], ['futurlog', plus(1).toISOString()], 'détail gardé');
+    const [s700] = await base.sql`select maj_le, releve_le from tickets_portail where ticket_futurlog = '700'`;
+    assert.deepEqual([new Date(s700!.maj_le as string).toISOString(), new Date(s700!.releve_le as string).toISOString()], [plus(2).toISOString(), plus(4).toISOString()]);
+    await ecrireListe(base.db, [], new Map(), plus(4));
   });
 
   it('alerte de panne : une seule par code sur 24 h, une autre pour un autre code ; détail = code seul', async () => {

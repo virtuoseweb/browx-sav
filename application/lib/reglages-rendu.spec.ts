@@ -401,8 +401,10 @@ describe('revue de la page Réglages : rendu', () => {
     assert.match(absente, /rg-seg-courant" aria-current="true">Ouvert</);
     assert.match(absente, /Ouvert<\/span><span class="caption secondaire">\(par défaut\)/);
     assert.match(coupee, /rg-seg-courant" aria-current="true">Coupé</);
-    // Voie C (2026-11-23) : seul `redaction_envoi` est sans effet (lot R6, chemin d'envoi non construit) ; sa rangée le dit.
-    assert.deepEqual(I.REGLAGES_SANS_EFFET, ['redaction_envoi', 'recours_envoi']);
+    // Voie C : `redaction_envoi` envoie depuis le 2026-12-20 (jobs/passage.ts) ; la tête compte ces réponses parmi ce qui part sans clic.
+    assert.deepEqual(I.REGLAGES_SANS_EFFET, ['recours_envoi']);
+    assert.deepEqual(I.reponsesSeules(lus({ mode_cron: 'envoi', envoi_actif: 'oui', redaction_envoi: 'envoi' })).map((x) => x.quoi), ['les réponses écrites par l’IA']);
+    assert.deepEqual(I.reponsesSeules(lus({ mode_cron: 'envoi', envoi_actif: 'oui', redaction_envoi: 'ombre' })), []);
     assert.deepEqual(I.reponsesSeules(lus(OUVERT), undefined, true, true).map((x) => x.ancre), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
     const tete = /<header[\s\S]*?<\/header>/.exec(equipe)![0];
     assert.match(tete, /relance-de-la-cliente/);

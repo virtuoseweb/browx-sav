@@ -808,7 +808,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           {demander}
           {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail.
               Sous Répondre (lot UI 5) : c'est l'historique et l'avis, pas le geste du moment ; Répondre arrivait après 1 000 px d'étapes. */}
-          <div className="dm-alerte-detail" data-alerte-detail>{service}</div>
+          <div className="dm-alerte-detail" data-alerte-detail={raison !== null ? 'laissee' : 'traitee'}>{service}</div>
         </div>
         <aside className="dm-cote">
           <ColisRevenus x={x} />

@@ -396,7 +396,7 @@ const ADMINISTRATION: Entree[] = [
       '*': 'Le moteur regarde aussi, en ombre, des demandes que les règles laissaient à l’équipe (un mot d’un autre sujet, un mot hors liste, un n° introuvable, une pièce jointe sans enjeu). Rien ne part seul : la mesure d’abord.',
     } },
   // Voie C (Simon, 2026-11-23, core/redaction-reglages.ts) : la rédaction d'une réponse par l'IA, en ombre seulement (absente = active) ; elle ne regarde que
-  // les demandes que le moteur n'a pas su traiter. L'envoi (`redaction_envoi`) reste fermé : son chemin n'est pas construit (REGLAGES_SANS_EFFET).
+  // les demandes que le moteur n'a pas su traiter. L'envoi suit `redaction_envoi` (REDACTION-ENVOI-1220, ouvert au lancement).
   interrupteurAdmin('redaction_ombre_active', 'redaction-en-essai', 'Mesure', 'Réponses rédigées par le service (essai)',
     ouiNon('Quand aucune réponse type ne convient, l’IA écrit en essai un modèle de réponse ; le service le vérifie et l’enregistre dans « Appris par le service ». Rien ne part.', 'Le service n’écrit plus de modèle de réponse en essai.')),
   {
@@ -404,9 +404,9 @@ const ADMINISTRATION: Entree[] = [
     genre: 'deux_positions', equipeVoit: false, valeurs: ['ombre', 'envoi'], mots: { ombre: 'J’observe', envoi: 'Il répond seul' },
     phrases: {
       ombre: 'Les modèles de réponse écrits par le service sont seulement mesurés contre vos réponses ; aucun ne part.',
-      envoi: 'Un modèle de réponse écrit et vérifié par le service partirait seul, après 30 essais justes par sujet.',
+      envoi: 'Quand aucune réponse type ne convient, l’IA écrit la réponse ; une fois vérifiée, elle part seule.',
     },
-    effets: { ombre: 'Plus aucun modèle écrit par le service ne partira seul.', envoi: 'Les modèles écrits par le service pourront partir seuls, sans date promise ni geste d’argent.' },
+    effets: { ombre: 'Plus aucun modèle écrit par le service ne partira seul.', envoi: 'Les réponses écrites par l’IA et vérifiées partiront seules, sans date promise ni geste d’argent.' },
   },
   { cle: 'redaction_max_jour', ancre: 'redactions-par-jour', section: 'administration', groupe: 'Mesure', libelle: 'Réponses rédigées en essai par jour', genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 10000 }, unite: 'au plus', phrases: { '*': 'Au-delà, le service n’écrit plus de modèle avant le lendemain.' } },
@@ -779,9 +779,8 @@ export interface PartSeul { ancre: string; nom: string; quoi: string; groupe: st
 // Retirer une clé d'ici dans le commit qui la branche. Lot L5 : relance_cliente (échéances et exécuteur, jobs/actions.ts porteRelance) et
 // cloture_sur_remerciement (routeur, jobs/passage.ts) branchés. Intégration de la vague 2 (2026-11-21) : reponse_reclamation_en_cours est lu (jobs/passage.ts,
 // jobs/entree.ts, porteT66) ; il sort d'ici pour la liste juste dessous.
-// Voie C : `redaction_envoi` n'est lu par aucun envoi (lot R6, `tenterRedaction`, non construit).
 // Recours (lot 1) : `recours_envoi` n'est lu par aucun envoi (main ne passe jamais le recours, jobs/passage-recours.test.ts).
-export const REGLAGES_SANS_EFFET: readonly string[] = ['redaction_envoi', 'recours_envoi'];
+export const REGLAGES_SANS_EFFET: readonly string[] = ['recours_envoi'];
 // Revue de la vague 3 : réglages dont l'effet suppose d'autres réglages ouverts (lus comme le passage les lit : store/modeles.ts, jobs/ombre-humain.ts). Une dépendance fermée
 // alors que le réglage est ouvert : la rangée le dit (« Sans effet »), au lieu d'affirmer un effet qui n'a pas lieu. `ouvert` : la valeur du réglage qui l'ouvre.
 const DEPENDANCES: Readonly<Record<string, { ouvert: string | null; exige: readonly { ok: (r: Readonly<Record<string, { effective: string | null }>>) => boolean; phrase: string }[] }>> = {
@@ -822,6 +821,7 @@ const QUOI_REPONSE: Readonly<Record<string, { quoi: string; exige: readonly stri
   reponse_reclamation_en_cours: { quoi: 'les réponses sur une réclamation en cours', exige: ['envoi_actif'], texte: 'reclamation' },
   moteur_envoi: { quoi: 'les réponses types choisies par l’IA', exige: ['envoi_actif', 'moteur_actif'], actif: (v) => v === 'envoi' },
   brouillons_ouverts: { quoi: 'les brouillons de la marque ouverts', exige: ['envoi_actif'], actif: brouillonPartSeul },
+  redaction_envoi: { quoi: 'les réponses écrites par l’IA', exige: ['envoi_actif'], actif: (v) => v === 'envoi' },
   suite_envoi: { quoi: 'les réponses aux messages suivants', exige: ['envoi_actif', 'suite_active'], actif: (v) => v === 'envoi' },
 };
 export function reponsesSeules(r: Readonly<Record<string, { effective: string | null }>>, sansEffet: readonly string[] = REGLAGES_SANS_EFFET,
