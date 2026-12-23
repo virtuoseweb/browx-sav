@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { dateParis, Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/libelles.ts';
-import { adresseShopify } from '../lib/business.ts';
+import { lienCommandeShopify } from '../lib/business.ts';
 import { FAMILLE_GROUPE } from '../lib/demandes-etat.ts';
 import { sujetAffiche } from '../lib/demandes.ts';
 import { PAR_PAGE } from '../lib/demandes-base.ts';
@@ -212,7 +212,7 @@ function LigneTicket({ t, litiges, maintenant, handle, actions }: { t: TicketSui
       <div className="rangee">
         {lienExterne(adresseTicketFuturlog(t.ticketFuturlog), LITIGES.numeroTicket(t.ticketFuturlog), { 'data-lien-futurlog': t.ticketFuturlog })}
         {t.commande === null ? <span className="secondaire">{LITIGES.commandeInconnue}</span>
-          : lienExterne(adresseShopify(handle, { type: 'commande_numero', numero: t.commande }), LITIGES.lienCommande(t.commande), { 'data-lien-shopify': t.commande })}
+          : lienExterne(lienCommandeShopify(handle, t.commande), LITIGES.lienCommande(t.commande), { 'data-lien-shopify': t.commande })}
         {d !== null && <Link href={`/dossiers/${d.id}`} className="bouton bouton-secondaire">{LITIGES.voirDemande}</Link>}
       </div>
       <div className="rangee">
@@ -279,7 +279,7 @@ export function ListeDemandesLitige({ demandes, noms, handle }: { demandes: read
             <p className="marge-nulle"><strong>{[nom, sujetAffiche(d.sujet)].filter((x) => x !== undefined).join(' · ')}</strong><span className="secondaire"> · {LITIGES.demandeDu(jour(d.recuLe))}</span></p>
             <div className="rangee">
               <Link href={`/dossiers/${d.id}`} className="bouton bouton-secondaire">{LITIGES.voirDemande}</Link>
-              {d.commande !== null && lienExterne(adresseShopify(handle, { type: 'commande_numero', numero: d.commande }), LITIGES.lienCommande(d.commande), { 'data-lien-shopify': d.commande })}
+              {d.commande !== null && lienExterne(lienCommandeShopify(handle, d.commande), LITIGES.lienCommande(d.commande), { 'data-lien-shopify': d.commande })}
               <span data-cliente={d.groupe}><Marqueur famille={FAMILLE_GROUPE[d.groupe]}>{LITIGES.cliente[d.groupe]}</Marqueur></span>
             </div>
           </li>

@@ -74,7 +74,8 @@ set -u
 # SUITE-FUTURLOG-1222 (2026-12-22) : fichier neuf jobs/parcours/suite-futurlog.test.ts 7 ; plancher de jobs/parcours/redaction-envoi.test.ts relevé à 13 (mesuré) ; MIN_TOTAL 2573 + 7 = 2580.
 # LITIGES-FUTURLOG-1222 (2026-12-22) : fichiers neufs store/litiges.test.ts 10, application/lib/litiges-rendu.spec.ts 8, application/lib/droits-litiges.spec.ts 5 ; MIN_TOTAL 2580 + 23 = 2603.
 # LITIGES-SUIVI-1223 : application/lib/litiges-rendu.spec.ts 13 (+5), application/lib/droits-litiges.spec.ts 6 (+1) ; MIN_TOTAL 2660 + 6 = 2666.
-MIN_TOTAL=2666
+# RETOURS-REUNION-1223 : jobs/dernier-auteur.test.ts 7 (+1, « Actualiser » et réponse remplacée) ; MIN_TOTAL 2666 + 1 = 2667.
+MIN_TOTAL=2667
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -116,7 +117,7 @@ plancher_de() {
     application/lib/ventes-agregees.spec.ts) echo 15 ;;
     application/lib/valeur-vide-base.spec.ts) echo 3 ;;
     jobs/commandes-non-expediees.test.ts) echo 17 ;;
-    jobs/dernier-auteur.test.ts) echo 6 ;;
+    jobs/dernier-auteur.test.ts) echo 7 ;;
     jobs/ecartes.test.ts) echo 2 ;;
     jobs/identite-passage.test.ts) echo 5 ;;
     jobs/jamais-deux-reponses-freres.test.ts) echo 48 ;;
