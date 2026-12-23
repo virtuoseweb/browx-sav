@@ -166,3 +166,15 @@
 @media (max-width: 600px) { .rt-sommaire a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); } }
 .rt-liste > li[hidden], section.rt-groupe[hidden], section.rt-catalogue[hidden] { display: none !important; }
 .rt-replie[data-court] > summary { display: none; }
+
+/* Réponses types Futurlog (/modeles/futurlog) : éditeur à gauche, ticket d'exemple collant à droite ; une colonne sous 1 000 px. */
+.mf-editeur { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e-4); align-items: start; }
+.mf-editeur > .carte { padding: var(--e-6); gap: var(--e-3); min-width: 0; }
+.mf-editeur .champ { width: 100%; }
+.mf-texte { min-height: 260px; }
+.mf-apercu { position: sticky; top: var(--e-4); }
+@media (max-width: 1000px) {
+  .mf-editeur { grid-template-columns: minmax(0, 1fr); }
+  .mf-apercu { position: static; }
+}
+@media (max-width: 600px) { .mf-editeur > .carte { padding: var(--e-4); } }

@@ -10,7 +10,7 @@ import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts'
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 import { resteACompleter } from '../../../../../core/a-completer.ts';
 import { annulerTicketManuel, demanderTicketManuel } from '../../../../../store/tickets-manuels.ts';
-import { creerModeleFuturlogEquipe, generaliser, supprimerModeleFuturlogEquipe, titreDe } from '../../../../../store/modeles-futurlog-equipe.ts';
+import { creerModeleFuturlogEquipe, generaliser, titreDe } from '../../../../../store/modeles-futurlog-equipe.ts';
 
 async function membre(): Promise<string> {
   const session = await auth();
@@ -66,15 +66,4 @@ export async function annulerMessageFuturlog(f: FormData): Promise<void> {
   const ok = id !== null && await annulerTicketManuel(base().db, id, dossierId, auteur);
   revalidatePath('/', 'layout');
   redirect(`/dossiers/${dossierId}?futurlog=${ok ? 'annule' : 'deja_parti'}#futurlog`);
-}
-
-// Retirer une réponse type Futurlog de l'équipe (depuis « Réponses types Futurlog » d'une demande).
-export async function retirerModeleFuturlog(f: FormData): Promise<void> {
-  await membre();
-  const dossierId = entier(f, 'dossier');
-  const id = entier(f, 'id');
-  if (dossierId === null) redirect('/dossiers');
-  const ok = id !== null && (await supprimerModeleFuturlogEquipe(base().db, id)).ok;
-  revalidatePath('/dossiers/[id]', 'page');
-  redirect(`/dossiers/${dossierId}?futurlog=${ok ? 'modele_retire' : 'modele_introuvable'}#futurlog`);
 }

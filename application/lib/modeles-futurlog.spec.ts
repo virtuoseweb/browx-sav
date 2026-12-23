@@ -7,7 +7,7 @@ import { MODELES_CATALOGUE } from '../../core/catalogue-modeles.ts';
 import { CODES_TICKET, fichierDuModele } from '../../core/modeles.ts';
 import type { CodeModele } from '../../core/modeles.ts';
 import { resteACompleter } from '../../core/a-completer.ts';
-import { remplirFuturlog, sujetEtTexte } from './modeles-futurlog.ts';
+import { CHAMPS_FUTURLOG, EXEMPLE_FUTURLOG, champsInconnus, remplirFuturlog, sujetEtTexte } from './modeles-futurlog.ts';
 
 const codes = [...new Set([...CODES_TICKET, ...MODELES_CATALOGUE.filter((m) => m.role === 'ticket').map((m) => m.code)])];
 const md = (c: string) => readFileSync(new URL(`../../templates/${fichierDuModele(c as CodeModele)}`, import.meta.url), 'utf8');
@@ -28,5 +28,13 @@ describe('réponses types Futurlog', () => {
     assert.ok(resteACompleter(remplirFuturlog('SKU {sku}', v)));
     assert.ok(!resteACompleter(remplirFuturlog('Commande {numero_commande}', v)));
     assert.equal(remplirFuturlog('{numero_suivi}', { ...v, numero_suivi: null }), '[à compléter : n° de suivi]');
+  });
+  it('un champ que rien ne remplit est nommé ; ceux des modèles de départ et de l’éditeur sont tous connus', () => {
+    assert.deepEqual(champsInconnus('{numero_commande} {numéro} {Nom client} {numéro}'), ['{numéro}', '{Nom client}']);
+    for (const c of codes) { const r = sujetEtTexte(md(c))!; assert.deepEqual(champsInconnus(`${r.sujet}\n${r.texte}`), [], c); }
+    for (const c of CHAMPS_FUTURLOG) {
+      assert.deepEqual(champsInconnus(`{${c.nom}}`), []);
+      assert.equal(resteACompleter(remplirFuturlog(`{${c.nom}}`, EXEMPLE_FUTURLOG)), !c.seul, c.nom);
+    }
   });
 });

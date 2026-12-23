@@ -42,3 +42,25 @@ export function remplirFuturlog(t: string, v: ValeursFuturlog): string {
     return val != null && val !== '' ? val : `[à compléter : ${LIBELLES[nom] ?? nom.replace(/_/g, ' ')}]`;
   });
 }
+
+// Champs proposés par l'éditeur (/modeles/futurlog) : `seul` = rempli pour la commande ou le ticket à l'insertion ; les autres deviennent
+// « [à compléter : …] » dans le ticket. `reponse` : connu seulement quand on écrit dans un ticket existant.
+export interface ChampFuturlog { nom: string; libelle: string; seul: boolean; reponse?: true }
+const champ = (nom: string, seul: boolean, reponse?: true): ChampFuturlog => {
+  const l = LIBELLES[nom] ?? 'n° de commande';
+  return { nom, libelle: l.charAt(0).toLocaleUpperCase('fr-FR') + l.slice(1), seul, ...(reponse ? { reponse } : {}) };
+};
+export const CHAMPS_FUTURLOG: readonly ChampFuturlog[] = [
+  champ('numero_commande', true), champ('numero_suivi', true), champ('transporteur', true), champ('numero_ticket', true, true),
+  champ('sku', false), champ('quantite', false), champ('probleme_constate', false), champ('adresse_livraison', false),
+  champ('date_livraison', false), champ('message_client', false),
+];
+
+// Accolades qu'aucune valeur ne remplira (« {numéro} », « {nom} ») : refusées à l'enregistrement, elles partiraient telles quelles chez Futurlog.
+export function champsInconnus(t: string): string[] {
+  const connus = new Set(['numero_commande', 'order_number', ...Object.keys(LIBELLES)]);
+  return [...new Set([...t.matchAll(/\{([^{}\n]*)\}/g)].filter((m) => !connus.has(m[1]!)).map((m) => m[0]))];
+}
+
+// Commande fictive de l'aperçu.
+export const EXEMPLE_FUTURLOG: ValeursFuturlog = { numero_commande: '#19750', numero_suivi: '84154908', transporteur: 'Mondial Relay', numero_ticket: '556677' };

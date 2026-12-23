@@ -2,6 +2,7 @@
 // directement un ticket futurlog ») : chaque ticket du dossier avec ses messages (relevés au portail par le passage), une réponse dans le ticket, et un
 // nouveau ticket lié à une commande du dossier. Lu en base : aucun appel à Futurlog depuis la page. Texte des messages affiché en texte seul.
 import 'server-only';
+import Link from 'next/link';
 import { BoutonAction, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { AideFuturlog } from '../../../../components/aide-futurlog.tsx';
 import { ModeleFuturlogChoix } from '../../../../components/modele-futurlog.tsx';
@@ -20,7 +21,7 @@ import { manuelsDuTicket, nouveauxTickets, pasEncoreReleves, sansImagesFuturlog 
 import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts';
 import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
-import { annulerMessageFuturlog, ecrireAFuturlog, retirerModeleFuturlog } from './commandes-futurlog.ts';
+import { annulerMessageFuturlog, ecrireAFuturlog } from './commandes-futurlog.ts';
 import { listerModelesFuturlogEquipe } from '../../../../../store/modeles-futurlog-equipe.ts';
 import { PREFIXE_MODELE_EQUIPE } from '../../../../lib/modeles-futurlog.ts';
 
@@ -38,8 +39,6 @@ const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
   a_completer: { texte: 'Remplacez d’abord les passages entre crochets : rien n’est parti.', erreur: true },
   deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
-  modele_retire: { texte: 'Réponse type Futurlog retirée.', erreur: false },
-  modele_introuvable: { texte: 'Réponse type déjà retirée.', erreur: true },
 };
 const NOTES_MODELE: Record<string, { texte: string; erreur: boolean }> = {
   garde: { texte: 'Gardé comme réponse type Futurlog : vous la retrouvez dans « Réponses types Futurlog ».', erreur: false },
@@ -238,23 +237,7 @@ export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, m
           </form>
         )}
       </details>
-      {equipe.length > 0 && (
-        <details className="dm-futurlog-nouveau" data-modeles-futurlog-equipe>
-          <summary className="caption">Vos réponses types Futurlog ({equipe.length})</summary>
-          <ul className="liste-simple">
-            {equipe.map((m) => (
-              <li key={m.id} className="rangee">
-                <span>{m.titre}</span>
-                <form action={retirerModeleFuturlog} className="form-ligne">
-                  <input type="hidden" name="dossier" value={dossierId} />
-                  <input type="hidden" name="id" value={m.id} />
-                  <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-retirer-modele-futurlog': String(m.id) }}>Retirer</BoutonAction>
-                </form>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <p className="caption marge-nulle"><Link href={`/modeles/futurlog?demande=${dossierId}`} data-gerer-modeles-futurlog>Créer ou modifier une réponse type Futurlog</Link></p>
     </section>
   );
 }
