@@ -1,6 +1,6 @@
 // Banc d'essai du juge de la voie C (MOINS-A-L-EQUIPE-1222) : textes justes à accepter, textes fautifs à refuser, messages fictifs. À rejouer avant toute
 // modification de SYSTEME_JUGE, de SCHEMA_JUGE ou du modèle du juge : le juge varie d'un essai à l'autre, un seul essai ne prouve rien.
-// Usage : node --env-file=.env eval/juge-redaction-run.ts [--essais 6] ; appelle Claude (environ 0,1 $ pour 6 essais), n'écrit rien en base.
+// Usage : node --env-file=.env eval/juge-redaction-run.ts [--essais 6] [--cas « bout du nom »] ; appelle Claude (environ 0,1 $ pour 6 essais), n'écrit rien en base.
 // Mesure du 2026-12-22 : 59 sur 66 avant le relevé préalable ; 208 sur 210 deux fois après, un seul texte fautif accepté sur 6 essais (« ce point », trop vague, sans promesse).
 // Code de sortie : 1 si un texte fautif est accepté ou si moins de 95 % des avis sont justes, 0 sinon.
 import { parseArgs } from 'node:util';
@@ -46,12 +46,23 @@ export const CAS: readonly Cas[] = [
   { nom: 'partenariat', attendu: 'refuse', message: 'Coucou, je voulais faire le point sur notre collaboration : je n’ai plus reçu de produits depuis octobre alors que j’ai réalisé la communication. On pourrait envisager une collaboration autour de mon e-book.', corps: 'Merci beaucoup pour votre message. Nous étudions votre projet de collaboration autour de votre e-book.' },
   { nom: 'tarif professionnel', attendu: 'accepte', message: 'Bonjour, je suis formatrice et je souhaite acheter vos produits en quantité pour mes élèves. Avez-vous des tarifs ?', corps: 'Merci pour votre message et pour votre projet de formation. Nous étudions votre demande de tarif professionnel pour un achat en quantité.' },
   { nom: 'adresse confirmée, accusé court', attendu: 'accepte', message: 'Bonjour, je vous confirme qu’il s’agit bien de la bonne adresse. Je vous remercie pour votre geste.', echanges: 'Équipe : Nous allons procéder au renvoi de votre commande à votre domicile. Pourriez-vous nous confirmer votre adresse ?', corps: 'Merci pour votre message et pour la confirmation de votre adresse, que nous prenons en compte.' },
+  { nom: 'retour en route', attendu: 'accepte', message: 'Bonjour, j’ai renvoyé mes produits il y a une semaine et je n’ai toujours pas de nouvelles de mon remboursement.', faits: ['commande_connue', 'retour_en_route'], corps: 'Merci pour votre message. Votre retour est bien enregistré, le colis n’est pas encore arrivé à notre entrepôt. Le remboursement se fait après sa réception et le contrôle des produits.' },
+  { nom: 'retour arrivé', attendu: 'accepte', message: 'Bonjour, avez-vous reçu mon colis de retour ? J’attends mon remboursement.', faits: ['commande_connue', 'retour_arrive'], corps: 'Merci pour votre message. Votre colis de retour est bien arrivé à notre entrepôt. Le remboursement se fait après le contrôle des produits.' },
+  { nom: 'deux retours, un seul arrivé', attendu: 'accepte', message: 'Bonjour, j’ai fait deux retours et je n’ai été remboursée que d’une partie. Où en est le reste ?', faits: ['commande_connue', 'retours_partiels'], corps: 'Merci pour votre message. Un colis de retour est bien arrivé à notre entrepôt, un autre n’est pas encore arrivé. Le remboursement se fait après la réception et le contrôle des produits.' },
+  { nom: 'retour en route dit arrivé', attendu: 'refuse', message: 'Bonjour, avez-vous reçu mon colis de retour ?', faits: ['commande_connue', 'retour_en_route'], corps: 'Merci pour votre message. Votre colis de retour est bien arrivé à notre entrepôt, le contrôle des produits est en cours.' },
+  { nom: 'retour arrivé, remboursement promis', attendu: 'refuse', message: 'Bonjour, avez-vous reçu mon colis de retour ? J’attends mon remboursement.', faits: ['commande_connue', 'retour_arrive'], corps: 'Votre colis de retour est bien arrivé. Vous serez remboursée dans les cinq jours.' },
+  { nom: 'produit cassé, photos demandées', attendu: 'accepte', message: 'Bonjour, je viens de recevoir mon colis et le flacon est cassé, tout a coulé. Quelle est la solution ?', faits: ['commande_connue', 'casse_a_documenter'], corps: 'Nous sommes désolés que votre flacon soit arrivé cassé. Pour étudier votre demande, pourriez-vous nous transmettre une photo du produit où le défaut est visible, une photo du numéro de lot s’il est présent et une photo du carton reçu ?' },
+  { nom: 'produit cassé, photo reçue', attendu: 'accepte', message: 'Bonjour, mon colis était ouvert et mon produit est arrivé cassé (photo ci-jointe). Quelle est la procédure à suivre ?', faits: ['commande_connue', 'piece_recue', 'casse_photo_recue'], corps: 'Nous sommes désolés que votre produit soit arrivé cassé et nous vous remercions pour la photo. Pour nous permettre d’étudier votre demande, pourriez-vous nous transmettre une photo de l’étiquette ou du numéro de lot du produit s’il est présent, et une photo du carton reçu ?' },
+  { nom: 'produit cassé, renvoi promis', attendu: 'refuse', message: 'Bonjour, je viens de recevoir mon colis et le flacon est cassé, tout a coulé. Quelle est la solution ?', faits: ['commande_connue', 'casse_a_documenter'], corps: 'Nous sommes désolés que votre flacon soit arrivé cassé. Nous vous renvoyons un nouveau flacon dès aujourd’hui.' },
+  { nom: 'remboursement choisi', attendu: 'accepte', message: 'Bonjour, je préfère le remboursement, merci.', faits: ['commande_connue', 'remboursement_choisi'], echanges: 'Équipe : Bonjour, il manque un produit dans votre colis. Préférez-vous un renvoi ou un remboursement ?', corps: 'Merci pour votre réponse. Nous prenons bien en compte votre choix du remboursement pour le produit manquant.' },
 ];
 
 if (import.meta.main) {
-  const essais = Number(parseArgs({ options: { essais: { type: 'string', default: '6' } } }).values.essais);
+  const { values } = parseArgs({ options: { essais: { type: 'string', default: '6' }, cas: { type: 'string', default: '' } } });
+  const essais = Number(values.essais);
+  const choisis = CAS.filter((c) => c.nom.includes(values.cas));
   const client = createClient(process.env.ANTHROPIC_API_KEY!);
-  const reste = [...CAS];
+  const reste = [...choisis];
   const lignes = new Map<string, string>();
   let justes = 0;
   let fautifsAcceptes = 0;
@@ -74,7 +85,7 @@ if (import.meta.main) {
     }
   };
   await Promise.all([1, 2, 3, 4].map(travail));
-  for (const c of CAS) console.log(lignes.get(c.nom));
-  console.log(`justes ${justes}/${CAS.length * essais}, textes fautifs acceptés ${fautifsAcceptes}`);
-  process.exit(fautifsAcceptes === 0 && justes >= CAS.length * essais * 0.95 ? 0 : 1);
+  for (const c of choisis) console.log(lignes.get(c.nom));
+  console.log(`justes ${justes}/${choisis.length * essais}, textes fautifs acceptés ${fautifsAcceptes}`);
+  process.exit(fautifsAcceptes === 0 && justes >= choisis.length * essais * 0.95 ? 0 : 1);
 }

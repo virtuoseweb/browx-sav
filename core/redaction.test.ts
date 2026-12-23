@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { FAITS_REDACTION, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -820,6 +820,26 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     const demande = 'Nous sommes désolés que votre produit soit arrivé cassé. Pour étudier votre demande, pourriez-vous nous transmettre une photo de l\'étiquette ou du numéro de lot du produit et une photo du carton reçu ?';
     assert.equal(dire(demande, 'casse_a_documenter').issue, 'ok');
     assert.equal(annonceUneSuite({ gabarit: demande, faitsCites: ['casse_a_documenter'] }), false);
+  });
+
+  it('casse : une photo déjà reçue ou un problème déjà décrit ne se redemandent pas (825, 834)', () => {
+    const dispo = (f: string) => new Set([f]);
+    const photo = 'Merci pour la photo du produit. Pourriez-vous nous transmettre une photo du produit où le défaut est visible ?';
+    assert.deepEqual(redemandeDuDejaDonne(photo, dispo('casse_photo_recue')), ['photo_deja_recue']);
+    assert.deepEqual(redemandeDuDejaDonne(photo, dispo('casse_a_documenter')), []);
+    assert.deepEqual(redemandeDuDejaDonne('Merci pour la photo du produit. Pourriez-vous nous transmettre une photo de l’étiquette ou du numéro de lot du produit et une photo du carton reçu ?', dispo('casse_photo_recue')), []);
+    assert.deepEqual(redemandeDuDejaDonne('Pourriez-vous nous transmettre une courte description du problème ?', dispo('casse_a_documenter')), ['description_deja_donnee']);
+    assert.deepEqual(redemandeDuDejaDonne(photo, dispo('commande_connue')), []);
+    const lue = (type_piece: string, produit_visible = false) => [{ codes: { type_piece, produit_visible } }];
+    assert.deepEqual([undefined, lue('photo_produit'), lue('photo_colis_etiquette', true), lue('illisible'), lue('photo_colis_etiquette'), lue('capture_ecran', true), lue('facture')].map(photoDuProduitRecue), [true, true, true, true, false, false, false]);
+  });
+
+  it('politesse : le vœu de fin est retiré, le reste de la réponse part (763)', () => {
+    const n = (t: string) => normaliserRedaction(t, 'information').corps;
+    assert.equal(n('Merci pour votre message. Nous sommes ravis que vous ayez bien reçu toute votre commande, et nous vous souhaitons une belle journée.'), 'Merci pour votre message. Nous sommes ravis que vous ayez bien reçu toute votre commande.');
+    assert.equal(n('Merci pour votre message. Nous vous souhaitons une bonne fin de journée.'), 'Merci pour votre message.');
+    assert.equal(n('Merci, vous souhaitez une belle teinte brune.'), 'Merci, vous souhaitez une belle teinte brune.');
+    assert.equal(n('Nous vous souhaitons une belle journée.'), 'Nous vous souhaitons une belle journée.');
   });
 
   it('remboursement choisi : réponse courte à notre question, un seul choix nommé', () => {

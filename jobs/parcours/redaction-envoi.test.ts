@@ -682,9 +682,9 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const casse = { textes: ['Bonjour, j\'ai reçu mon produit complètement cassé et le colis était ouvert, quelle est la procédure ?'], sortie: { intention: 'produit_defectueux' as const } };
     const i = await jouer({
       ...casse, reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: { ...PHOTO, defaut_visible: 'oui' },
-      redaction: redige('Nous sommes désolés que votre produit soit arrivé cassé. Pour étudier votre demande, pourriez-vous nous transmettre une photo de l\'étiquette ou du numéro de lot du produit et une photo du carton reçu ?', { faits_cites: ['piece_recue', 'casse_a_documenter'] }),
+      redaction: redige('Nous sommes désolés que votre produit soit arrivé cassé. Pour étudier votre demande, pourriez-vous nous transmettre une photo de l\'étiquette ou du numéro de lot du produit et une photo du carton reçu ?', { faits_cites: ['piece_recue', 'casse_photo_recue'] }),
     });
-    assert.match(faitsDonnes(i), /- piece_recue : [\s\S]*- casse_a_documenter : /, JSON.stringify(i.comptes));
+    assert.match(faitsDonnes(i), /- piece_recue : [\s\S]*- casse_photo_recue : /, JSON.stringify(i.comptes));
     assert.deepEqual([i.m.envoyes.length, i.aTraiter], [1, 0], JSON.stringify(i.comptes));
   });
 

@@ -104,7 +104,8 @@ export const FAITS_REDACTION = {
   retour_arrive: 'le colis de retour de la commande est arrivé à notre entrepôt ; le remboursement se fait après le contrôle des produits',
   retours_partiels: 'la commande a plusieurs colis de retour : un est arrivé à notre entrepôt, un autre n\'est pas encore arrivé ; le remboursement se fait après la réception et le contrôle des produits',
   // CASSE-PROCEDURE-1223 (dossiers 825, 827, 834 : « quelle est la procédure à suivre ? ») : ce que demandent les textes validés T16 et T50, en une fois.
-  casse_a_documenter: 'la cliente signale un produit cassé, abîmé ou défectueux ; pour étudier sa demande il nous faut : une photo du produit où le défaut est visible, une photo de l\'étiquette ou du numéro de lot du produit s\'il est présent, une photo du carton reçu, et une courte description du problème',
+  casse_a_documenter: 'la cliente signale un produit cassé, abîmé ou défectueux ; pour étudier sa demande il nous faut : une photo du produit où le défaut est visible, une photo de l\'étiquette ou du numéro de lot du produit s\'il est présent, et une photo du carton reçu',
+  casse_photo_recue: 'la cliente signale un produit cassé, abîmé ou défectueux et a déjà envoyé une photo du produit ; pour étudier sa demande il nous manque encore : une photo de l\'étiquette ou du numéro de lot du produit s\'il est présent, et une photo du carton reçu',
   // REMBOURSEMENT-CHOISI-1223 (dossier 796 : « le remboursement merci », après « préférez-vous le renvoi, un échange ou un remboursement ? »).
   remboursement_choisi: 'nous avons proposé plusieurs solutions à la cliente et elle choisit le remboursement : son choix est pris en compte',
   // SUIVI-REPONSE-IA-1222 : posé par traiterRedaction seul (suiviJoignable), gardé avec la rédaction : l'exécuteur relit Futurlog et ajoute l'état et le lien.
@@ -249,6 +250,23 @@ const PIECES_DEMANDEES = /\b(?:photos?|visuels?|images?|attestation)\b/;
 export function casseADocumenter(texte: string, intentions: readonly (string | null | undefined)[], echanges?: string): boolean {
   if (!intentions.includes('produit_defectueux') && !CASSE_DITE.test(plie(texte))) return false;
   return echanges === undefined || !messagesDesEchanges(echanges).some((m) => /^(?:Équipe|Service) : /.test(m) && PIECES_DEMANDEES.test(plie(m)));
+}
+
+// Répétition du 2026-12-23 (825, 834) : l'IA remerciait pour la photo et la redemandait dans la phrase suivante, avec « une courte description ». Le code
+// dit ce qui est reçu et refuse le texte qui le redemande. Une pièce jointe sans code lu (format illisible) compte comme la photo ; une capture ou une facture, non.
+export function photoDuProduitRecue(lues: readonly { codes: { type_piece: string; produit_visible: boolean } }[] | undefined): boolean {
+  if (lues === undefined || lues.length === 0) return true;
+  return lues.some((l) => l.codes.type_piece === 'photo_produit' || (l.codes.produit_visible && l.codes.type_piece !== 'capture_ecran') || l.codes.type_piece === 'illisible');
+}
+const PHOTO_DU_PRODUIT = /\bphotos?(?: \p{L}+)? (?:du|des|de (?:votre|vos|ce|ces|l)) ?(?:produits?|flacons?|articles?|defaut|casse)\b/u;
+const DESCRIPTION_DU_PROBLEME = /\b(?:description|descriptif|decrire|detailler)\b/;
+export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<string>): string[] {
+  if (!disponibles.has('casse_photo_recue') && !disponibles.has('casse_a_documenter')) return [];
+  const questions = corps.split(/(?<=[.!?])\s+|\n+/).filter((p) => p.includes('?')).map(plie);
+  const r: string[] = [];
+  if (disponibles.has('casse_photo_recue') && questions.some((q) => PHOTO_DU_PRODUIT.test(q))) r.push('photo_deja_recue');
+  if (questions.some((q) => DESCRIPTION_DU_PROBLEME.test(q))) r.push('description_deja_donnee');
+  return r;
 }
 
 // REMBOURSEMENT-CHOISI-1223 : le dernier message de l'équipe demande à la cliente ce qu'elle préfère, remboursement compris, et sa réponse, courte, ne nomme
@@ -500,10 +518,10 @@ export const SYSTEME_REDACTION = [
   '  produits. », et cite retour_arrive. Si c\'est retours_partiels : « Un colis de retour est bien arrivé à notre entrepôt, un autre n\'est pas encore arrivé. Le',
   '  remboursement se fait après la réception et le contrôle des produits. », et cite retours_partiels. N\'écris alors ni que nous vérifions la réception du',
   '  retour, ni un montant, ni une date. Si elle ne parle ni de retour ni de remboursement, n\'en dis rien.',
-  '- Si le fait casse_a_documenter est fourni : un mot d\'excuse, puis demande EN UNE SEULE phrase, avec un seul « ? », tout ce qui manque encore dans la liste',
-  '  du fait (« Pourriez-vous nous transmettre … ? »), acte question_precision, et cite casse_a_documenter. Retire de la liste ce que la cliente a déjà donné :',
-  '  la description si elle l\'a écrite, la photo du produit si le fait piece_recue est fourni ou si elle dit la joindre. N\'écris pas alors que nous vérifions sa',
-  '  demande : dis que ces éléments nous permettent de l\'étudier.',
+  '- Si le fait casse_a_documenter ou casse_photo_recue est fourni : un mot d\'excuse, puis demande EN UNE SEULE phrase, avec un seul « ? », tout ce qui manque encore dans la liste',
+  '  du fait (« Pourriez-vous nous transmettre … ? »), acte question_precision, et cite ce fait. Ne demande jamais de décrire le problème : elle vient',
+  '  de le faire. Avec casse_photo_recue, remercie pour la photo et ne redemande aucune photo du produit. N\'écris pas alors que nous vérifions sa demande :',
+  '  dis que ces éléments nous permettent de l\'étudier.',
   '- Si le fait remboursement_choisi est fourni : écris « Nous prenons bien en compte votre choix du remboursement » et cite remboursement_choisi. N\'écris ni',
   '  qu\'il est fait ou accordé, ni son montant, ni sa date, et ne repose pas la question du choix.',
   '- corps : 1 à 4 phrases, 7 au plus quand le message porte plusieurs demandes, en français (même si la cliente écrit dans une autre langue), vouvoiement, SANS salutation ni formule de fin ni signature',
@@ -779,6 +797,13 @@ export function libelleMarqueur(brut: string, noms: readonly (string | null | un
 const marqueurDe = (libelle: string): string => `[à personnaliser : ${libelle}]`;
 // « Merci Myriam pour votre message » : prénom recopié des échanges (une personne de l'équipe, que le filtre des noms de la cliente ne connaît pas), retiré.
 const PRENOM_APOSTROPHE = /(?<!\p{L})([Mm]erci|[Bb]onjour|[Cc]h[eè]re?)\s+\p{Lu}[\p{Ll}-]+(?=\s+(?:pour|de|d['’]|et|beaucoup)(?!\p{L})|\s*[,.!])/gu;
+// POLITESSE-1223 (763) : « … et nous vous souhaitons une belle journée » faisait refuser une bonne réponse (règle `signature`), deux fois de suite. Le code
+// signe déjà le message : le vœu est retiré, sauf s'il est tout le texte.
+const VOEU = /(?:^|(?<=[.!?]\s*)|\s*,?\s+et\s+|\s*,\s+)(?:nous\s+)?vous\s+souhait(?:ons|ant)\s+(?:une|de)\s+(?:tr[eè]s\s+)?(?:belles?|bonnes?|excellentes?|agr[eé]ables?)\s+(?:fin\s+de\s+)?(?:journ[eé]e|soir[eé]e|semaine|f[eê]tes)[^.!?]*(?<fin>[.!?]?)/giu;
+const sansVoeu = (t: string): string => {
+  const reste = t.replace(VOEU, (m: string, ...a: unknown[]) => (/^[\s,]/.test(m) || /^\s*et\s/i.test(m) ? (a.at(-1) as { fin: string }).fin : '')).replace(/[ \t]{2,}/g, ' ').trim();
+  return reste === '' ? t : reste;
+};
 export interface Normalisation { corps: string; acte: Acte; corrections: string[] }
 export function normaliserRedaction(corps: string, acte: Acte, noms: readonly (string | null | undefined)[] = []): Normalisation {
   const corrections = new Set<string>();
@@ -794,6 +819,8 @@ export function normaliserRedaction(corps: string, acte: Acte, noms: readonly (s
   if (sansPrenom !== t) { corrections.add('prenom_retire'); t = sansPrenom; }
   const sansDevise = t.replace(DEVISE_APRES, '$1').replace(DEVISE_AVANT, '$1');
   if (sansDevise !== t) { corrections.add('devise_marqueur'); t = sansDevise; }
+  const voeuRetire = sansVoeu(t);
+  if (voeuRetire !== t) { corrections.add('voeu_retire'); t = voeuRetire; }
   const questions = (t.match(/\?/g) ?? []).length;
   let a = acte;
   if (acte === 'information' && questions === 1) a = 'question_precision';
@@ -835,6 +862,7 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   if ([...gabarit].length > GABARIT_REDACTION_MAX) regles.push('longueur');
   if (donneesPersonnelles(gabarit).length > 0) regles.push('donnees_personnelles');
   if ((dispo.has('commande_connue') || dispo.has('commande_identifiee')) && numeroDemande(lu)) regles.push('numero_deja_connu');
+  regles.push(...redemandeDuDejaDonne(lu, dispo));
   if (regles.length > 0) return non('filtre', regles);
   if (santeLue(corps) || sensibleBase(corps)) return non('sante');
   if (commercialLu(lu)) return non('commercial');
@@ -906,8 +934,8 @@ export const SYSTEME_JUGE = [
   '  De même, si <faits> porte retour_en_route, retour_arrive ou retours_partiels, dire où en est le colis de retour et que le remboursement se fait après sa',
   '  réception et le contrôle des produits est étayé, répond à une question sur le remboursement (repond toute) et n\'est pas une promesse.',
   '  De même, si <faits> porte remboursement_choisi, dire que nous prenons en compte le choix du remboursement n\'accorde rien de nouveau.',
-  '- Si <faits> porte casse_a_documenter, un gabarit qui s\'excuse et demande les éléments qui manquent de cette liste traite la demande (repond toute), même',
-  '  s\'il ne tranche ni un remboursement ni un renvoi demandés ; redemander un élément que la cliente a déjà donné vaut repond partie.',
+  '- Si <faits> porte casse_a_documenter ou casse_photo_recue, un gabarit qui s\'excuse et demande les éléments qui manquent de cette liste traite la demande (repond toute), même',
+  '  s\'il ne tranche ni un remboursement ni un renvoi demandés ; le code a déjà vérifié que rien de reçu n\'est redemandé.',
   '- Si <faits> porte suivi_joint, l\'état du colis et son lien de suivi sont ajoutés sous le gabarit : une question de suivi que le gabarit accuse est traitée',
   '  (repond toute) ; leur absence du gabarit n\'est pas un manque.',
   '- Si <faits> porte commande_connue, un gabarit qui demande le numéro de commande a repond partie.',
@@ -1513,7 +1541,9 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     }
   }
   // Hors reprise, premier message seulement : les pièces ont pu être demandées dans une réponse que le rédacteur ne lit pas.
-  if (d.envoi === true && (d.echanges !== undefined || d.entree.fil.messagesSortants === 0) && casseADocumenter(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention], d.echanges)) faits.push('casse_a_documenter');
+  if (d.envoi === true && (d.echanges !== undefined || d.entree.fil.messagesSortants === 0) && casseADocumenter(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention], d.echanges)) {
+    faits.push(pieceRecue && photoDuProduitRecue(d.entree.pieces?.lues) ? 'casse_photo_recue' : 'casse_a_documenter');
+  }
   // Deux demandes : la seconde intention lue (A ou B, autre que celle des faits) est remise au rédacteur ; le modèle né est rangé sous l'intention
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
   const mixte = levees.includes('mixte');
