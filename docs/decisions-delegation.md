@@ -1694,3 +1694,6 @@ Reste à une personne, volontairement : un montant à rembourser, un refus de Fu
 retour répond « aucune commande ne correspond à ces critères » (815, 817) : question à poser à Futurlog.
 
 Boucle d'amélioration : `.claude/skills/ameliorer-sav/SKILL.md`, avec `scripts/ameliorer/releve.ts` (relevé en lecture seule après un passage) et `scripts/ameliorer/repetition.ts` (passages rejoués sur une copie de la base, aucun envoi).
+
+`PORTAIL-PAGE-EN-PANNE-1223` : le portail Futurlog a rendu une erreur 500 aux deux premiers passages du 2026-12-23 (page 53 de la liste, puis premier détail), et toute la lecture des tickets s'arrêtait. Une page qui reste en
+panne après trois essais garde les pages déjà lues ; un détail en panne laisse son ticket à relire et passe au suivant ; trois détails de suite en panne arrêtent le relevé (`connectors/futurlog-portail.ts`, `jobs/portail-futurlog.ts`).

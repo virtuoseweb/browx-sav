@@ -31,7 +31,7 @@ export interface FauxPortail {
 }
 // `liste` : tous les éléments ; `totalAnnonce` : TotalRequests rendu (faux, comme au portail réel) ; `details` : élément de détail par Id ; `connexion` et `apres` : réponses forcées.
 export function fauxPortail(o: {
-  liste?: Record<string, unknown>[]; totalAnnonce?: number; details?: Record<number, Record<string, unknown>>; connexion?: () => Response; expireApres?: number; reponse?: (chemin: string) => Response | null;
+  liste?: Record<string, unknown>[]; totalAnnonce?: number; details?: Record<number, Record<string, unknown>>; connexion?: () => Response; expireApres?: number; reponse?: (chemin: string, corps: unknown, url: URL) => Response | null;
   marchands?: Record<string, unknown>[]; // GET /api/Merchant/GetAll?isTest=false (tableau nu, forme relevée le 2026-11-23)
   anciens?: Record<string, { SupportRequestMessages: Record<string, unknown>[]; OlderMessagesCursor: string | null }>; // GET GetOlderMessages, par curseur
 } = {}): FauxPortail {
@@ -42,7 +42,7 @@ export function fauxPortail(o: {
     const entetes = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>));
     const corps = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
     appels.push({ chemin: url.pathname + url.search, methode: init?.method ?? 'GET', corps, entetes });
-    const force = o.reponse?.(url.pathname);
+    const force = o.reponse?.(url.pathname, corps, url);
     if (force) return force;
     if (url.pathname === '/api/User/LogIn') {
       if (o.connexion) return o.connexion();
