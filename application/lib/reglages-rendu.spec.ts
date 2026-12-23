@@ -15,7 +15,7 @@ import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
 // Constantes `CLE_…` qui ne nomment pas une clé de `parametres` (groupe de relance, verrous, étiquettes de cache), et l'interrupteur de la route d'ombre :
 // l'application ne le nomme jamais (jobs/ombre-isolement.test.ts), il n'a donc pas de rangée.
-const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes', 'shopify:nonexpedie:liste'];
+const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes', 'shopify:nonexpedie:liste', 'portail_futurlog_liste_le'];
 const ISOLEES = ['ombre_humain_' + 'active'];
 
 const POSE: Record<string, string> = {
@@ -65,7 +65,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Factures (FACTURES-1219, 2026-12-19) : + factures_mode = 144.
     // Envoi de la voie C (REDACTION-ENVOI-1220, 2026-12-20) : + redaction_envoi_max_jour = 145.
     // Facture à l'expédition (FACTURE-AUTO-1221) : + factures_envoi_auto = 146, retiré avec l'écran « E-mails automatiques » (EMAILS-AUTO-1222) = 145.
-    assert.equal(cles.length, 145);
+    // E-mails de clientes tombés dans le spam (SPAM-REMONTE-1223) : + spam_remonte = 146.
+    assert.equal(cles.length, 146);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

@@ -148,7 +148,9 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     await base.sql`truncate tickets_portail, messages_portail, alertes restart identity cascade`;
     const panne = fauxPortail({ liste, details, reponse: (chemin) => (chemin === '/api/SupportRequest/GetById' ? new Response('', { status: 500 }) : null) });
     const c3 = await releverPortail(base.db, configDe(panne.fetch), T, muet);
-    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 2], 'deux tickets écrits par la liste, arrêt au troisième détail en panne');
+    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 3], 'toute la liste est écrite avant le premier détail, arrêt au troisième détail en panne');
+    assert.ok((await lignes()).every((l) => l.detail_maj_le === null), 'chaque détail reste à relire');
+    assert.equal((await base.sql`select valeur from parametres where cle = 'portail_futurlog_liste_le'`)[0]?.valeur, T.toISOString(), 'la liste, elle, fait foi');
     assert.equal(panne.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetById')).length, 9, 'trois essais de trois détails de suite, puis arrêt');
   });
   // PORTAIL-PAGE-EN-PANNE-1223 (production, 23 décembre 2026) : le premier détail en HTTP 500 arrêtait les 29 suivants, la page 53 de la liste perdait les 52 lues.
@@ -165,6 +167,24 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     const page = fauxPortail({ liste: longue, reponse: (chemin, corps) => (chemin === '/api/SupportRequest/GetAllSupportRequests' && (corps as { Page: number }).Page === 2 ? new Response('', { status: 500 }) : null) });
     const c2 = await releverPortail(base.db, configDe(page.fetch), T, muet);
     assert.deepEqual([c2.portail_futurlog_listes, c2.portail_futurlog_liste_interrompue, c2.portail_futurlog_details, c2.portail_futurlog_echec_HTTP_500], [10, 1, 10, undefined]);
+  });
+  // COLIS-IMMOBILE-1223 : la liste ne fait foi que si elle remonte assez loin ; sinon un ticket ouvert par l'équipe, jamais vu, laisserait le service en ouvrir un second.
+  it('date de la liste : arrêtée (panne, borne de pages) avant 30 jours, aucune ; remontée à 30 jours, ou au relevé précédent : datée', async () => {
+    await ouvrirPortail();
+    const jours = (j: number) => new Date(T.getTime() - j * 86_400_000).toISOString();
+    const datee = async () => (await base.sql`select valeur from parametres where cle = 'portail_futurlog_liste_le'`)[0]?.valeur as string | undefined;
+    const vingtCinq = (ancien: number) => Array.from({ length: 25 }, (_, i) => elementPortail(i + 1, { CreatedAt: jours(i === 9 ? ancien : 1) }));
+    const enPanne = (ancien: number) => fauxPortail({ liste: vingtCinq(ancien), reponse: (chemin, corps) => (chemin === '/api/SupportRequest/GetAllSupportRequests' && (corps as { Page: number }).Page === 2 ? new Response('', { status: 500 }) : null) });
+    const relever = async (p: ReturnType<typeof fauxPortail>, quand: Date, pages = 60) => releverPortail(base.db, configDe(p.fetch), quand, muet, { pages, details: 0 });
+    await relever(enPanne(20), T);
+    assert.equal(await datee(), undefined, 'panne, dix tickets de moins de 30 jours');
+    const borne = await relever(fauxPortail({ liste: vingtCinq(20) }), T, 1);
+    assert.deepEqual([borne.portail_futurlog_pages_restantes_inconnues, await datee()], [1, undefined], 'borne de pages');
+    await relever(enPanne(31), T);
+    assert.equal(await datee(), T.toISOString(), 'panne après 30 jours de tickets');
+    const apres = new Date(T.getTime() + 3600_000);
+    await relever(enPanne(20), apres);
+    assert.equal(await datee(), apres.toISOString(), 'les pages lues remontent avant le relevé précédent');
   });
 
   it('idempotence : deux relevés identiques, mêmes lignes, détails lus une seule fois ; un UpdatedAt changé fait relire ce seul ticket', async () => {

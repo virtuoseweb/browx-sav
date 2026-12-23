@@ -33,7 +33,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
-      'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif', 'echeances_actives', 'relance_delai_jours_ouvres',
+      'lecture_pieces_active', 'spam_remonte', CLE_FILS_REJOUES, 'moteur_actif', 'echeances_actives', 'relance_delai_jours_ouvres',
       // Lot L3 (conversation) : seconde échéance, issue sans réponse, puis les trois réglages à deux positions.
       'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse', 'relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement',
       // Base de connaissance (lot K0, H12 c, d et f).
@@ -344,6 +344,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['proposition_active', null, 'oui', 'depart'], ['proposition_active', 'oui', 'non', 'arret'],
       ['sous_categorie_active', null, 'oui', 'depart'], ['sous_categorie_active', 'oui', 'non', 'arret'],
       // Lecture des pièces par l'IA (2026-11-15) : absente = ouverte ; couper = équipe, rouvrir = admin.
+      ['spam_remonte', null, 'non', 'arret'], ['spam_remonte', 'non', 'oui', 'depart'],
       ['lecture_pieces_active', null, 'non', 'arret'], ['lecture_pieces_active', 'non', 'oui', 'depart'],
       // Conversations rejouées par l'ombre : l'IA travaille, jamais un arrêt (baisse comprise).
       [CLE_FILS_REJOUES, null, '70', 'depart'], [CLE_FILS_REJOUES, '70', '5', 'depart'],

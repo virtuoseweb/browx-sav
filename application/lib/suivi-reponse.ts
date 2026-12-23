@@ -1,7 +1,7 @@
 // Suivi du colis posé dans une réponse de l'équipe (réunion du 2026-12-23 : « impossible de répondre avec les liens de suivi ») : n°, lien et transporteur de
 // la commande, lus en direct dans Shopify, complétés par l'état Futurlog gardé. Fonctions pures : aucune lecture ici, rien n'est gardé.
 // Rien d'inventé : plusieurs commandes expédiées ou plusieurs colis, la valeur commune seulement ; sinon elle reste vide, donc visible et bloquante.
-import { lienSuiviConforme } from '../../core/route/lien-suivi.ts';
+import { lienSuiviConforme, lienSuiviReconstruit } from '../../core/route/lien-suivi.ts';
 import type { ExpeditionShopify, LivraisonShopify, SuiviExpeditionShopify } from '../../connectors/shopify.ts';
 import type { ColisGarde } from '../../store/schema.ts';
 import { transporteurShopifyAffichable } from './livraison.ts';
@@ -25,9 +25,26 @@ const nomFuturlog = (c: ColisGarde | undefined): string | null => {
   return nom === TRANSPORTEUR_INCONNU ? null : nom;
 };
 
-export function suiviPourReponse(livraisons: readonly LivraisonShopify[], futurlog: readonly ColisGarde[]): SuiviReponse {
+// Suivi des colis gardés de Futurlog : le lien est reconstruit (jamais gardé en base), avec la même règle que tout autre lien.
+function suiviDesColis(futurlog: readonly ColisGarde[]): SuiviReponse {
+  const colis = futurlog.filter((c) => c.numeroSuivi !== null && c.numeroSuivi.trim() !== '');
+  const lien = lienSuiviConforme(colis.map((c) => ({ numeroSuivi: c.numeroSuivi, url: lienSuiviReconstruit(c.transporteur, c.numeroSuivi) })));
+  return { numero: seul(colis.map((c) => c.numeroSuivi!)), lien: lien.ok ? lien.lien : null, transporteur: seul(colis.map(nomFuturlog)) };
+}
+
+// Lignes Futurlog gardées des seules commandes affichables de la cliente : un n° cité dans le message peut être celui d'une autre cliente, son suivi ne se montre ni
+// ne se propose jamais. `renvois` : celles qui sont suivies par leur renvoi (RENVOI-SUIVI-1223).
+export function futurlogDesCommandes<L extends { commande: string; renvoi?: string }>(lignes: readonly L[], numeros: readonly string[]): { lignes: L[]; renvois: L[] } {
+  const siennes = lignes.filter((l) => numeros.includes(l.commande));
+  return { lignes: siennes, renvois: siennes.filter((l) => l.renvoi !== undefined) };
+}
+
+// `renvoi` (RENVOI-SUIVI-1223) : colis du renvoi d'une commande (`#19387BIS`), que Shopify ne connaît pas. Il remplace le premier envoi de cette commande, dont les
+// livraisons ne sont pas passées ici ; pas encore parti, rien n'est proposé. null : aucune commande renvoyée.
+export function suiviPourReponse(livraisons: readonly LivraisonShopify[], futurlog: readonly ColisGarde[], renvoi: readonly ColisGarde[] | null = null): SuiviReponse {
   const suivies = livraisons.map(derniereExpeditionSuivie).filter((x) => x !== null);
-  if (suivies.length > 1) return SANS_SUIVI; // deux commandes parties : laquelle ?
+  if (suivies.length + (renvoi === null ? 0 : 1) > 1) return SANS_SUIVI; // deux commandes parties : laquelle ?
+  if (renvoi !== null) return suiviDesColis(renvoi);
   if (suivies.length === 1) {
     const { suivis } = suivies[0]!;
     const lien = lienSuiviConforme(suivis.map((s) => ({ numeroSuivi: s.numero, url: s.url })));
@@ -37,6 +54,5 @@ export function suiviPourReponse(livraisons: readonly LivraisonShopify[], futurl
       transporteur: seul(suivis.map((s) => transporteurShopifyAffichable(s.transporteur) ?? nomFuturlog(futurlog.find((c) => c.numeroSuivi === s.numero)))),
     };
   }
-  const colis = futurlog.filter((c) => c.numeroSuivi !== null && c.numeroSuivi.trim() !== '');
-  return { numero: seul(colis.map((c) => c.numeroSuivi!)), lien: null, transporteur: seul(colis.map(nomFuturlog)) };
+  return suiviDesColis(futurlog);
 }

@@ -86,7 +86,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { BROUILLONS_BROWX, MESSAGES_ATTENTE, brouillonFerme } from '../core/route/types.ts';
-import type { CodeAction, CodeMessage } from '../core/route/types.ts';
+import type { CodeAction, CodeMessage, TicketsCommande } from '../core/route/types.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import { ficheDemandeLePays } from '../core/route/catalogue.ts';
 import { nomDuPays } from '../core/route/sources.ts';
@@ -96,14 +96,17 @@ import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonMan
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerAuto, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import { marquerFilLu } from '../connectors/gmail-lu.ts';
+import { sortirDuSpam } from '../connectors/gmail-spam.ts';
 import type { ConfigEnvoi, Courrier, CourrierAuto, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
+import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
+import { clesSuivies, entreesSuivies } from '../core/renvoi.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, montantsDeCommande, obtenirJeton } from '../connectors/shopify.ts';
@@ -270,6 +273,8 @@ export interface DepotEcriture {
   // F2, F3 (migration 0038) : validation humaine en cours du fil (store/validations.ts, validationDuFil), relue juste avant le ticket. Toujours posé
   // par depotReel ; absent : aucune validation, donc aucun ticket F2 ni F3.
   validation?(filId: string): Promise<ValidationLue | null>;
+  // COLIS-IMMOBILE-1223 : tickets Futurlog de la commande, ceux de l'équipe compris, relus juste avant d'ouvrir F1 (store/tickets-commande.ts). Toujours posée par depotReel.
+  ticketsDeLaCommande?(commande: string): Promise<TicketsCommande>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
   ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
@@ -627,6 +632,7 @@ export interface SuiviRelu {
   etats: number[]; // état de la commande puis de chaque colis, à l'échelle de etatFuturlog (35 lu 30, 50 lu 55), comme le routeur
   colise: boolean;
   colis: { numeroSuivi: string | null; url: string | null; dateExpedition: string | null; transporteur?: string | null }[]; // dateExpedition : ShippingDate (garde de T11 à l'état 40) ; transporteur : CarrierCode (T58)
+  renvoi?: true; // RENVOI-SUIVI-1223 : ces colis sont ceux d'un renvoi (`#19387BIS`), pas ceux de la commande d'origine
 }
 
 // Entrées Futurlog d'un n° : null si la commande est absente, a plusieurs entrées ou un code illisible (etatFuturlog, règle du routeur, R14 a).
@@ -967,6 +973,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
+    // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
+    if (code === 'F1' && o.depot.ticketsDeLaCommande !== undefined && (await o.depot.ticketsDeLaCommande(commande)) !== 'aucun') return ticketSansEmail(c, 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
@@ -1024,7 +1032,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (e instanceof ErreurAuthFuturlog) throw e;
         return { refus: 'suivi_illisible' };
       }
-      if (suivi === null || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
+      // RENVOI-SUIVI-1223 : commande renvoyée depuis, la réclamation parlerait du premier colis avec l'état du second.
+      if (suivi === null || suivi.renvoi === true || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
     }
     const id = await x.reserver();
     if (typeof id !== 'number') return { reservation: id };
@@ -1441,7 +1450,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       else {
         // Lot V5 (P4b) : la ligne d'un geste hérite des actions de la décision qui l'a préparé (F1 du T2) ; ce ticket n'est pas celui de CET e-mail,
         // l'exception reste celle du motif (jamais « ticket ouvert, e-mail à faire »).
-        await o.depot.annulerEtException(l.id, detail, exceptionLigne(geste === undefined ? l : { ...l, actions: [] }, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
+        await o.depot.annulerEtException(l.id, detail, exceptionLigne(geste === undefined && !estRedaction ? l : { ...l, actions: [] }, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
         compter('exception_envoi');
       }
       compter('envoi_annule');
@@ -3195,7 +3204,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (arretFuturlog(e)) throw e;
       return { manque: 'suivi_illisible' };
     }
-    const n = suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
+    // RENVOI-SUIVI-1223 : le ticket F1 porte sur le premier colis ; commande renvoyée depuis, le n° relu serait celui du renvoi : une personne relance, ou clôt.
+    const n = suivi?.renvoi !== true && suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
     return n === null || n === undefined || n.trim() === '' ? { manque: 'rendu_impossible' } : { ...base, numero_suivi: n };
   }
   async function pisteDuTicket(f: FaitsTicketRelance): Promise<Piste | 'arret'> {
@@ -3427,6 +3437,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async disjoncterMoteur() {
       await couperMoteurEnvoi(db);
     },
+    ticketsDeLaCommande: async (commande) => (await ticketsDesCommandes(db, [commande], new Date()))[commande] ?? 'inconnu',
     async porteT66(id, commande) {
       const [p] = await requeteParametre(db, CLE_REPONSE_RECLAMATION);
       if (deuxPositionsDeValeur(CLE_REPONSE_RECLAMATION, p?.valeur ?? null) !== 'auto') return 'reponse_reclamation_coupee';
@@ -3717,7 +3728,9 @@ export function lecteurSuivi(lire: () => Promise<ExpeditionFuturlog[]>): (comman
       expeditions = null;
       throw e;
     });
-    return suiviDe((await expeditions).get(commande));
+    const index = await expeditions;
+    const suivi = suiviDe(entreesSuivies(index)(commande)); // RENVOI-SUIVI-1223 : même colis que la décision
+    return suivi !== null && clesSuivies(index)(commande) !== commande ? { ...suivi, renvoi: true } : suivi;
   };
 }
 
@@ -3868,6 +3881,9 @@ export function depotReclamationsCampagneReel(db: Db, passageId: number, version
     issue: async (id, issue) => (await requeteIssueIntention(db, id, issue, passageId)).length > 0,
   };
 }
+
+// SPAM-REMONTE-1223 : seule écriture du passage hors de cet exécuteur, une étiquette (jobs/spam.ts, réglage `spam_remonte`, jamais en passage d'essai).
+export const sortirSpamReel = (token: string, messageId: string): Promise<void> => sortirDuSpam(token, messageId);
 
 // `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
 export async function ecritureReelle(

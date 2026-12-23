@@ -1091,6 +1091,8 @@ export function livraisonBornee(obs: PaireObservation | null, etatLu: number | u
 
 export function commandeLue(l: LecturesCommande): CommandeLue {
   const exp = l.expeditions?.length === 1 ? l.expeditions[0]! : null;
+  // RENVOI-SUIVI-1223 : expédition d'un renvoi (`#19387BIS`, core/renvoi.ts). La livraison et le suivi lus dans Shopify sont ceux du premier colis : ignorés.
+  const renvoi = l.expeditions?.[0] !== undefined && l.expeditions[0].numero !== l.numero;
   const f = etatFuturlog(l.expeditions);
   const obs = l.observation;
   const colise = f?.colise ?? false;
@@ -1141,7 +1143,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     commandeIncomplete: l.erreurs === null || l.erreurs.has(l.numero),
     articleRecuEgalLigneCommandee: !(l.manqueParLignes && manque !== null),
     manque,
-    livreeLe: s.livraisonLe ?? livraisonBornee(obs, f?.etat, l.premierMessageLe ?? null),
+    livreeLe: (renvoi ? null : s.livraisonLe) ?? livraisonBornee(obs, f?.etat, l.premierMessageLe ?? null),
     lignes: s.lignes,
     casEnregistre: l.casEnregistre,
     emailIdentique: s.email !== null && l.demandeur !== '' && s.email === l.demandeur,
@@ -1149,6 +1151,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     codePostal: s.codePostal,
     raisonSociale: s.raisonSociale,
     prenom: s.prenom,
+    ...(renvoi ? { renvoi: true } : {}),
     // Lot D : lectures ajoutées, recopiées seulement quand le connecteur les a lues (une commande construite sans elles reste identique).
     ...(s.pays === undefined ? {} : { pays: s.pays }),
     ...(s.statutFinancier === undefined ? {} : { statutFinancier: s.statutFinancier }),
@@ -1159,7 +1162,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     ...(s.lignesSku === undefined ? {} : { lignesSku: s.lignesSku }),
     // SUIVI-COLIS-1202 : événements Shopify lus avec la commande (même appel, aucune lecture de plus) ; posé seulement quand il y en a. La page
     // Colis Privé, elle, n'est lue que par le passage, sous sa porte (jobs/passage.ts lireSuivisTransporteur).
-    ...(s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),
+    ...(renvoi || s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),
   };
 }
 
@@ -1294,9 +1297,11 @@ export interface EtatStocke {
   // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
   conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
   reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
+  ticketsFuturlog?: Contexte['ticketsFuturlog']; // COLIS-IMMOBILE-1223 : tickets Futurlog par n° (store/tickets-commande.ts), jamais en rejeu
   // RELANCE-NOUVEAU-FIL-1219 : l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs),
   // lu par le passage seulement quand le fil cite un message de la boutique (FilAnalyse.citeBoutique). Jamais en rejeu. Absent : non lu.
   equipeAilleurs?: boolean;
+  spamAncien?: boolean; // SPAM-REMONTE-1223 : message sorti du Spam plus de trois jours après son arrivée (jobs/passage.ts)
 }
 
 export interface ValidationEntree {
@@ -1586,7 +1591,9 @@ export function construireEntree(p: ParametresEntree): Entree {
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
       ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
+      ...(p.stocke.ticketsFuturlog === undefined ? {} : { ticketsFuturlog: p.stocke.ticketsFuturlog }),
       ...(p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
+      ...(p.stocke.spamAncien === true ? { spamAncien: true } : {}),
       ...(p.reglages === undefined ? {} : {
         reponseReclamationActive: p.reglages.reponseReclamation,
         clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,

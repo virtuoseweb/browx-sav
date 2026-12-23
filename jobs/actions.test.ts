@@ -1178,6 +1178,19 @@ describe('F1 puis T2 (faux routeur : T2 non bloqué)', () => {
     assert.deepEqual(w.appels.filter((a) => a !== 'lireFil'), ['creerTicket', 'planifier', 'envoyer:T2']);
   });
 
+  it('COLIS-IMMOBILE-1223 : un ticket ouvert par l\'équipe entre la décision et l\'appel : ni second ticket ni T2, l\'équipe est prévenue ; aucun : le ticket part', async () => {
+    for (const etat of ['ouvert', 'recent', 'inconnu'] as const) {
+      const w = monde();
+      w.depot.ticketsDeLaCommande = async (c) => (c === '#15400' ? etat : 'aucun');
+      await w.planifier(decisionF1(w, 'f1'));
+      assert.deepEqual([w.ticketsCrees.length, w.envois.length, w.ecriture.comptes.ticket_futurlog_existant], [0, 0, 1], etat);
+    }
+    const w = monde();
+    w.depot.ticketsDeLaCommande = async () => 'aucun';
+    await w.planifier(decisionF1(w, 'f1'));
+    assert.deepEqual([w.ticketsCrees.length, w.envois[0]!.codeMessage], [1, 'T2']);
+  });
+
   it('ticket ambigu (coupure, 5xx, réponse sans n°, erreur inconnue) : aucun e-mail, jamais de rejeu du ticket par une nouvelle décision', async () => {
     for (const erreur of [new ErreurFuturlog(0, 'coupé', 'ticket_ambigu'), new ErreurFuturlog(200, 'sans n°', 'ticket_ambigu', 12), new TypeError('imprévu')]) {
       const w = monde();
@@ -2806,12 +2819,12 @@ describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', 
     OrderNumber: '15400', State: 'En préparation', StateCode: 25,
     OrderLines: [{ ProductCode: 'LL0000001', InitialQuantity: 1, ShippedBatchesReturn: [] }], Parcels: [],
   };
-  function lecteur() {
+  function lecteur(expeditions: unknown[] = [expedition]) {
     const etat = { appels: 0, echec: false };
     const f = (async () => {
       etat.appels++;
       if (etat.echec) throw new TypeError('réseau coupé (simulé)');
-      return new Response(JSON.stringify([expedition]), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(expeditions), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
     const config = { baseUrl: 'https://jws.exemple.test/', merchantCode: 'BRW', login: 'login.fictif@exemple.test', apiKey: 'cle-fictive', fetch: f };
     return { etat, suivi: lecteurSuivi(() => lireExpeditions(config, new Date('2026-09-17T00:00:00Z'))) };
@@ -2828,6 +2841,18 @@ describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', 
     assert.equal(inconnue, null);
     assert.deepEqual(suiviPermis('T10', inconnue), { ok: false, motif: 'etat_change' });
     assert.equal(etat.appels, 1, 'GetShipments lu une seule fois pour le passage');
+  });
+
+  it('RENVOI-SUIVI-1223 : commande renvoyée, l\'état relu avant l\'envoi est celui du renvoi', async () => {
+    reessaisFuturlog.attenteBaseMs = 0;
+    const { suivi } = lecteur([{ ...expedition, State: 'Annulée', StateCode: 6 }, { ...expedition, OrderNumber: '15400BIS' }]);
+    const s = await suivi('#15400');
+    assert.deepEqual([s?.etats, s?.renvoi], [[25], true]);
+    const { suivi: simple } = lecteur();
+    assert.equal('renvoi' in (await simple('#15400'))!, false);
+    // Premier colis encore en route : deux colis, aucun état à dire.
+    const { suivi: deux } = lecteur([{ ...expedition, StateCode: 60 }, { ...expedition, OrderNumber: '15400BIS' }]);
+    assert.equal(await deux('#15400'), null);
   });
 
   it('une lecture en échec est oubliée : l\'appel suivant relit Futurlog', async () => {
@@ -3085,7 +3110,7 @@ describe('F2 et F3 après validation humaine : relecture complète, un seul tick
     const t = w.ticketsCrees[0]!;
     assert.equal(t.sujet, 'Réclamation – Erreur de préparation – Commande n°#15400 – SKU LL1274980');
     assert.match(t.message, /La cliente avait commandé 1 × Teinte brune, mais a reçu 1 × Teinte blonde\./);
-    assert.match(t.message, /une commande de réexpédition de 1 pièce\(s\)/);
+    assert.match(t.message, /^À réexpédier :\n- SKU LL1274980 × 1$/m);
     assert.match(t.message, /Message de la cliente :\n\nJ'ai reçu la mauvaise teinte\.\n/);
     assert.deepEqual(t.pieces.map((p) => [p.nom, p.contenu]), [['piece-1.jpg', JPEG]]);
     assert.doesNotMatch(`${t.sujet}${t.message}${t.pieces.map((p) => p.nom).join()}`, /IMG_0001|TEST/);

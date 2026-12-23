@@ -19,6 +19,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
@@ -614,6 +615,8 @@ export const SYSTEME_SECONDE = [
   '  <modeles_proches> ou <echanges> ne donnent pas, et écris à la place, au présent, ce que nous vérifions ;',
   '- code hors_perimetre : le modèle promettait, refusait ou tranchait ; ne dis ni oui ni non et n\'annonce aucune suite : nomme la demande et écris au',
   '  présent que nous l\'étudions ;',
+  '- code nouvelle_du_logisticien_non_dite : le dernier message « Logisticien » dit ce qui est arrivé au colis ; dis-le à la cliente dans une phrase qui commence',
+  '  par « Notre logisticien nous indique que », sans date ni détail interne ;',
   '- garde un accusé utile : ce que l\'on a compris, ce que nous vérifions, ce dont nous avons besoin.',
 ].join('\n');
 // Refus du juge levables par une seconde écriture (VOIEC-JUGE-PARTIE-1126, treizième rejeu : 7 refus sur 8 portaient `repond_partie` seul) : la réponse
@@ -1504,9 +1507,10 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
   let r = await rediger(client, demande, { elaguer: !peutReecrire(c) });
   await appel(r);
   const jugeLevable = jugeLevableDe(r);
-  if ((ISSUES_SECONDE_ECRITURE.has(r.issue) && r.issue !== 'non_couverte') || jugeLevable) {
+  const muette = r.issue === 'ok' && r.gabarit !== null && !ditUneNouvelle(r.gabarit); // SUITE-PORTAIL-1223 : texte juste qui ne dit pas la nouvelle
+  if ((ISSUES_SECONDE_ECRITURE.has(r.issue) && r.issue !== 'non_couverte') || jugeLevable || muette) {
     if (arretRedaction(c) === null) {
-      r = await rediger(client, demande, { refusees: [r.issue, ...r.regles, ...(jugeLevable ? r.jugeCodes : [])] });
+      r = await rediger(client, demande, { refusees: muette ? ['nouvelle_du_logisticien_non_dite'] : [r.issue, ...r.regles, ...(jugeLevable ? r.jugeCodes : [])] });
       await appel(r);
     }
   }
@@ -1517,6 +1521,10 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
 export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null> } = {}): Promise<IssueRedaction | null> {
+  if (d.entree.contexte.spamAncien === true) { // SPAM-REMONTE-1223 : à l'équipe, réponse préparée ; rien ne part seul
+    compter('redaction_non_tentee_spam_ancien');
+    return null;
+  }
   const code = d.sortie.codeMessage ?? '';
   if (d.sortie.diagnostic.etape === 'moteur_choix' && estCodeAppris(code)) {
     compter((await depot.reemploi(Number(code.slice(1)))) ? 'redaction_reemploi' : 'redaction_reemploi_non_ecrit');

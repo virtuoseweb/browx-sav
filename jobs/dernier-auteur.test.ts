@@ -122,6 +122,16 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     assert.equal((await base.sql`select statut from envois where fil_id = 'b'`)[0]!.statut, 'prevu');
   });
 
+  it('SPAM-REMONTE-1223 : message sorti du Spam après trois jours : ni la reprise ni « Actualiser » n\'y répondent, même si le fil est repris par l\'équipe', async () => {
+    const t0 = Date.now() - 2 * 3_600_000;
+    for (const n of ['a', 'b', 'c']) gmail[n] = [cliente(`${n}1`, t0, n)];
+    await passer(null);
+    await base.sql`update fils set etat = 'HUMAIN' where id in ('b', 'c')`;
+    await base.sql`update decisions set motif = 'spam_ancien' where fil_id in ('a', 'b')`;
+    const attente = async (demande?: string[]) => (await filsReprisEnAttente(base.db, 50, new Date(), demande)).sort();
+    assert.deepEqual([await attente(), await attente(['a', 'b', 'c'])], [['c'], ['c']], 'témoin : c, reprise par l\'équipe, sans spam');
+  });
+
   it('cas (a) à (h) : auteur écrit par le passage, réponse Gmail seule revue par la relecture, groupes et compte « À vous » justes', async () => {
     const t0 = Date.now() - 2 * 3_600_000;
     for (const n of ['a', 'b', 'c', 'd', 'e', 'f', 'h']) gmail[n] = [cliente(`${n}1`, t0, n)];

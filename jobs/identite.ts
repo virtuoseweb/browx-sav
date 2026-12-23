@@ -16,6 +16,7 @@ import type { CheminIdentite } from '../store/schema.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { valeursDe } from '../core/faits.ts';
 import type { Fait } from '../core/faits.ts';
+import { commandeDeBase } from '../core/renvoi.ts';
 export type { CheminIdentite };
 
 export const NOMS_MAX_PAR_PASSAGE = 10; // recherches « par le nom » d'un passage : au-delà, le fil reste sans identité (une requête de plus par fil)
@@ -162,7 +163,7 @@ export function commandeDuSuivi(suivis: readonly string[], expeditions: readonly
   const plie = (s: string): string => s.replace(/\s+/g, '').toUpperCase();
   const voulus = new Set(suivis.map(plie).filter((s) => s.length >= 8));
   if (voulus.size === 0) return null;
-  const trouvees = new Set(expeditions.filter((e) => e.colis.some((c) => c.numeroSuivi !== null && voulus.has(plie(c.numeroSuivi)))).map((e) => e.numero));
+  const trouvees = new Set(expeditions.filter((e) => e.colis.some((c) => c.numeroSuivi !== null && voulus.has(plie(c.numeroSuivi)))).map((e) => commandeDeBase(e.numero))); // RENVOI-SUIVI-1223 : « #19387BIS » est la commande #19387
   return trouvees.size === 1 ? [...trouvees][0]! : null;
 }
 

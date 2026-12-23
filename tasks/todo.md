@@ -1,5 +1,13 @@
 # Suivi · Brow.X SAV
 
+## E-mails de clientes tombés dans le Spam (SPAM-REMONTE-1223, demande de Brow.X)
+
+- [x] Remontée au passage, réglage `spam_remonte` (`docs/architecture.md`). En ombre (`mode_cron`), rien n'est déplacé.
+- [ ] `SPAM-CLIENTE-60J` : « cliente Shopify » ne voit que les commandes de 60 jours (plus ancien : seulement par n° cité ou dossier en base).
+- [ ] `SPAM-DEMARCHAGE-LEXIQUE` : démarchage lu par lexique seulement (aucun appel IA) ; à mesurer sur le premier mois.
+- [ ] `SPAM-DEBIT` : 20 fils et 1 000 messages listés par passage au plus ; le budget de 90 s n'est vérifié qu'entre deux fils (un appel peut attendre le quota au-delà).
+- [ ] `SPAM-JUGE-UNE-FOIS` : un message non reconnu n'est jamais rejugé (cliente qui commande après coup).
+
 ## Premiers envois réels (Brow.X, 2026-12-22)
 
 - [x] `ACTUALISATION-NAVIGATION-1222` : naviguer pendant une actualisation (PR 66).

@@ -1709,3 +1709,37 @@ panne après trois essais garde les pages déjà lues ; un détail en panne lais
   suite dans la fenêtre d'envoi (`executerDus({ fil })`), sous le même contrôle du disjoncteur. Mêmes gardes que « Relancer le flux » ; une demande marquée « Traité » ou déjà répondue ne se rejoue pas ; cinq minutes entre deux.
 - Attestations vierges de Brow.X jointes à une réponse de l'équipe (cinq, empreinte contrôlée, `application/lib/attestations.ts`), avec ou sans commande.
 - « Commande #… dans Shopify » ouvre la page de la commande (`/api/commande-shopify`, identifiant lu au clic), et non plus la recherche ; le suivi et ces liens sont en tête de la colonne de droite.
+
+## Colis immobile et réponse de Futurlog (Brow.X et Simon, 2026-12-23, `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`)
+
+Demandes, mot pour mot. Brow.X, commande #19541 : « Créer automatiquement un ticket auprès de Futurlog afin de localiser le colis et de demander l'ouverture d'une réclamation auprès du transporteur, étant donné que le suivi du
+colis n'évolue plus. Répondre automatiquement à la cliente pour lui présenter nos excuses pour ce désagrément, l'informer qu'une réclamation va être ouverte […] et lui préciser que nous reviendrons vers elle dès que nous aurons
+un retour du transporteur. » Simon, 9 h 34 : « ensuite être en attente d'une réponse futurlog puis répondre quand on a une réponse […] si futurlog dis ok on regarde ce n'est qu'une réponse automatique on attend la vrai réponse
+puis on réenvoi un email même si entre temps la cliente n'a pas répondu pour la tenir informé ».
+
+- `COLIS-IMMOBILE-1223` : la ligne C du suivi lu (`colis_immobile_suivi_lu`, en ombre seule depuis la décision 27) ouvre F1 puis envoie T2 (texte avec excuses) quand la date du dernier événement lue chez le transporteur prouve
+  l'immobilité ET qu'aucun ticket Futurlog ne porte la commande, ceux de l'équipe compris (`store/tickets-commande.ts`). Le délai reste de trois jours ouvrés pleins, deux si la cliente dit que son colis n'avance plus.
+  Ticket ouvert, ou résolu depuis moins de sept jours : `ticket_futurlog_existant`, la voie C peut répondre, aucun second ticket. Liste du portail non lue depuis une heure, ou ticket ouvert dont la commande n'est pas encore connue : `tickets_futurlog_non_relus`. Relu juste avant l'appel.
+  La liste fait foi si elle a été lue jusqu'au bout, ou si elle remonte à la liste précédente (30 jours pour la première) : une page en panne ou la borne de 60 pages ne la datent pas seules.
+  Remboursement demandé avec le colis bloqué, ou commande déjà renvoyée : `etat_sans_ligne`, l'IA peut répondre, une personne décide. Colis pas encore enlevé par le transporteur : à l'essai seulement.
+  « Colis bloqué » lu comme un événement du transporteur n'arrête plus la demande si l'immobilité est prouvée ; avis de passage, retour à l'expéditeur, santé et plainte gardent leur chemin.
+  Limite : la date du dernier événement n'est lue que pour UPS (Shopify) et Colis Privé. Ailleurs, l'équipe garde la main (`preuve_transporteur_absente`).
+- `SUITE-PORTAIL-1223` : les réponses de Futurlog n'arrivent presque jamais par e-mail (deux en base) ; elles sont lues au portail à chaque passage. Tri en code avant toute IA (`core/suite-portail.ts`) : démarche annoncée, on attend ;
+  question, annulation, colis perdu ou contestation, l'équipe ; indemnisation, avoir ou stock, jamais dit à la cliente ; une vraie nouvelle du colis fait écrire une suite (mêmes rédacteur, juge et contrôles que `SUITE-FUTURLOG-1222`).
+  Ticket ouvert par l'équipe : l'e-mail de la commande, relu dans Shopify, doit être celui de la conversation (`identite_non_confirmee` sinon). Une nouvelle niée (« pas retrouvé ») revient à l'équipe.
+  Une suite par nouvelle, dix par passage, jamais si la cliente, l'équipe ou le service a écrit depuis, jamais sur un dossier clos, aucun rattrapage avant la mise en service. « Livré » n'est pas une nouvelle pour qui dit ne rien
+  avoir reçu : l'équipe. Une suite qui ne dit pas la nouvelle est réécrite une fois, puis ne part pas (`ditUneNouvelle`). Une nouvelle supposée (« devrait être livré », « semble avoir été livré ») aussi.
+  Dernière mesure (23 décembre, messages réels sur 30 jours) : 121 démarches, 112 affaires internes, 82 pour l'équipe, 14 nouvelles, toutes relues et justes. Première mesure : 18 nouvelles sur 317 ; essai du rédacteur et du juge sur ces 18 : 16 suites acceptées, toutes disent la nouvelle, 2 refusées.
+
+## Suivi d'un colis renvoyé (Brow.X, 2026-12-23, `RENVOI-SUIVI-1223`)
+
+Demande (commande #19387) : « impossible de répondre avec les liens de suivi. Aucune actualisation faite sur son dossier quand je clique dessus alors que le colis a été colisé ». Cause : Futurlog enregistre un renvoi sous un autre
+n° (`#19387BIS`, 88 en base le 2026-12-23) et laisse la commande d'origine annulée ou figée. Le service et l'application ne lisaient que l'origine.
+
+- `core/renvoi.ts` : la commande se lit par son dernier renvoi non annulé, dans le passage, chez l'exécuteur (état relu avant l'envoi) et dans l'application. `etats_futurlog` et `observations_colis` gardent chaque n° tel quel.
+- La livraison et le suivi que Shopify garde pour le premier colis ne comptent plus ; « annulée » se lit alors dans Shopify seulement. Un ticket Futurlog porté par `#NBIS` compte pour `#N`.
+- Le renvoi est bloqué lui aussi : jamais une réclamation seule, une personne décide. L'annonce « votre colis est livré » vaut pour le dernier renvoi ; le premier colis livré pendant qu'un renvoi roule n'annonce rien.
+- Premier colis encore en route quand le renvoi part (4 commandes sur 88 le 2026-12-23, dont la #19541) : deux colis, donc aucun état dit seul, une personne répond (`entreesSuivies`). L'application montre le renvoi.
+- Réclamation F1 ouverte avant le renvoi : elle parle du premier colis. Ni « votre réclamation est en cours » (T66), ni relance avec le n° du renvoi : une personne relance ou clôt. Un renvoi livré ne la clôt pas.
+- Le suivi d'une commande citée qui n'est pas à la cliente n'est ni montré ni proposé à l'équipe (`futurlogDesCommandes`).
+- Réponse de l'équipe : n°, transporteur et lien du renvoi. Le lien est reconstruit sur la forme exacte donnée par Futurlog (`lienSuiviReconstruit`), sauf Colis Privé qui exige le code postal, jamais gardé.

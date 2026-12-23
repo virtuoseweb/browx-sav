@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { champsInconnus } from '../../../lib/modeles-futurlog.ts';
+import { modelesFuturlog } from '../../../lib/dossier-reponses.ts';
 import { creerModeleFuturlogEquipe, modifierModeleFuturlogEquipe, supprimerModeleFuturlogEquipe } from '../../../../store/modeles-futurlog-equipe.ts';
 import { roleDe } from '../../../../store/reglages.ts';
 
@@ -43,6 +44,18 @@ export async function enregistrerModeleFuturlog(avant: EtatModeleFuturlog, f: Fo
       : 'Écrivez un message (5 000 caractères au plus, 200 pour le titre du ticket).');
   }
   return finir(f, id === null ? 'creee' : 'modifiee');
+}
+
+// Copie en un clic d'une réponse de départ dans celles de l'équipe, ouverte aussitôt pour la modifier.
+export async function copierModeleFuturlog(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const { db } = base();
+  const m = (await modelesFuturlog(db)).find((x) => x.cle === champ(f, 'depart'));
+  const r = m === undefined ? null : await creerModeleFuturlogEquipe(db, { titre: m.titre, sujet: m.relance ? null : m.sujet, texte: m.texte, auteur });
+  if (r === null || !r.ok) finir(f, 'introuvable');
+  const demande = numero(f, 'demande');
+  revalidatePath('/', 'layout');
+  redirect(`/modeles/futurlog/${r.id}${demande === null ? '' : `?demande=${demande}`}`);
 }
 
 export async function supprimerModeleFuturlog(f: FormData): Promise<void> {

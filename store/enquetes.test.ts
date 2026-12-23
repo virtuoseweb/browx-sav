@@ -307,6 +307,16 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     for (const id of ['mail_futurlog_dernier_f1:resolue', 'mail_futurlog_dernier_f2:recue']) assert.ok(ids.includes(id), id);
   });
 
+  it('RENVOI-SUIVI-1223 : commande renvoyée, l\'enquête lit l\'état du renvoi', async () => {
+    const { dossier0 } = await decor();
+    const etat = (commande: string, codeEtat: number) => base.sql`insert into etats_futurlog (commande, expeditions, vu_le) values (${commande}, ${JSON.stringify([{ etat: 'x', codeEtat, colis: [] }])}::text::jsonb, now())
+      on conflict (commande) do update set expeditions = excluded.expeditions`;
+    await etat('#14967', 6);
+    await etat('#14967BIS', 60);
+    const lus = await depotEnqueteReel(base.db).donnees({ dossierId: dossier0, commande: '#14967' } as never);
+    assert.deepEqual(lus.futurlog?.map((e) => e.codeEtat), [60]);
+  });
+
   it('S7 : un Claude lent ne retarde aucun envoi ; délai par appel et budget de temps arrêtent proprement, le reste au passage suivant', async () => {
     const { dossier0 } = await decor();
     await base.sql`insert into parametres (cle, valeur) values ('enquete_active', 'oui')`;

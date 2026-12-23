@@ -116,8 +116,8 @@ function base(config: ConfigPortail): string {
   return b;
 }
 
-// Date reçue : ISO 8601 avec ou sans fuseau. Sans fuseau, lue en UTC (HYPOTHÈSE à confirmer au premier essai réel : le format exact de CreatedAt
-// n'a pas été relevé). Illisible : forme inattendue, jamais une date inventée.
+// Date reçue : ISO 8601 avec ou sans fuseau. Sans fuseau, lue en UTC (confirmé le 2026-12-23 : 20 de nos messages, une seconde d'écart au plus
+// entre leur envoi et leur date au portail). Illisible : forme inattendue, jamais une date inventée.
 const DATE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:?\d{2})?$/;
 export function datePortail(v: unknown, lieu = 'date'): Date {
   if (typeof v !== 'string' || !DATE_ISO.test(v)) throw forme(lieu, v);

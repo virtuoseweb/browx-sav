@@ -621,6 +621,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande : à lire',
   // RELANCE-NOUVEAU-FIL-1219 (R11 a) : relance dans une conversation neuve, l'équipe a écrit en dernier dans une autre conversation de la cliente.
   relance_dossier_suivi: 'Elle vous relance : vous lui avez déjà écrit dans une autre conversation',
+  // SPAM-REMONTE-1223 : message d'une cliente resté plus de trois jours dans les spams.
+  spam_ancien: 'Message retrouvé dans les spams après plusieurs jours : à lire',
 };
 
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
@@ -642,7 +644,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'e_mail_a_numero_absent', 'numero_absent', 'numero_expediteur_non_verifie', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'colis_en_acheminement_sans_lien', 'colis_au_point_relais_sans_lien', 'colis_indique_livre_sans_lien', 'colis_pris_en_charge_sans_mouvement', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'colis_en_acheminement_sans_lien', 'colis_au_point_relais_sans_lien', 'colis_indique_livre_sans_lien', 'colis_pris_en_charge_sans_mouvement', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente', 'tickets_futurlog_non_relus',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
@@ -1137,6 +1139,7 @@ export const DEMANDE = {
   mouvement: (jours: number) => (jours === 0 ? 'Dernier mouvement aujourd’hui' : `Dernier mouvement il y a ${jours} jour${jours > 1 ? 's' : ''}`),
   ticket: (etat: string, jour: string) => `${etat} le ${jour}`,
   futurlogVu: (quand: string) => `Futurlog vérifié ${quand}`,
+  renvoi: (reference: string) => `Commande renvoyée sous le n° ${reference}\u00a0: le suivi ci-dessous est celui du renvoi`,
   livreFuturlog: (jour: string) => `Colis livré selon Futurlog, vu le ${jour}`,
   sourceShopify: 'Shopify, lu à l’instant',
   sourceFuturlog: 'Futurlog',
@@ -1904,6 +1907,7 @@ export const LIVRAISON = {
   suivreColis: 'Suivre le colis',
   numeroSuivi: 'n° de suivi',
   reexpedition: 'réexpédition de la commande',
+  renvoi: 'Renvoi',
   livreeLe: 'livrée le',
   leDate: 'le',
   pour: 'Pour',

@@ -47,6 +47,11 @@ const ECRITES: Record<string, Explication> = {
     'Rien ne manque : son dossier est déjà suivi par une personne, qui a le contexte.',
     VOULU,
   ),
+  spam_ancien: e(
+    'Ce message d’une cliente était dans les spams depuis plusieurs jours. Le service l’en a sorti, mais n’y répond pas seul avec un tel retard : elle a pu vous réécrire ailleurs depuis.',
+    'Savoir si sa demande est encore en attente.',
+    'Relire la réponse préparée, puis l’envoyer si la demande attend toujours. Les messages de moins de trois jours sont traités seuls.',
+  ),
   fil_clos_rouvert: e(
     'Ce fil était clos et la cliente vient d’y réécrire.',
     'Une règle qui dise quoi faire quand une cliente réécrit dans un fil clos.',
@@ -644,6 +649,16 @@ const TABLE: Record<string, Explication> = {
     'Le colis semble immobile, mais le service n’a pas la preuve du transporteur : la date du dernier événement.',
     'La preuve de l’immobilité, lue chez le transporteur.',
     'Lire le suivi chez le transporteur pour ouvrir la réclamation seul. C’est déjà préparé, en observation.',
+  ),
+  ticket_futurlog_existant: e(
+    'Le colis ne bouge plus, mais un ticket Futurlog existe déjà pour cette commande : le service n’en ouvre jamais un second.',
+    'La suite du ticket déjà ouvert.',
+    'Regarder la réponse de Futurlog dans le ticket, puis relancer dans ce même ticket si besoin.',
+  ),
+  tickets_futurlog_non_relus: e(
+    'Le colis ne bouge plus, mais les tickets Futurlog n’ont pas pu être relus : le service n’ouvre pas de réclamation sans savoir s’il y en a déjà une.',
+    'La liste à jour des tickets Futurlog.',
+    'Cliquer sur « Actualiser » : le service relit les tickets, puis reprend la demande.',
   ),
   ecriture_futurlog_ambigue: e(
     'Une demande à Futurlog a été tentée et son résultat est incertain : on ne sait pas si le ticket est ouvert.',

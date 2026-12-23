@@ -7,7 +7,7 @@ import type { CodeModele } from '../../core/modeles.ts';
 import { FAMILLES_MODELES, MODELES_CATALOGUE } from '../../core/catalogue-modeles.ts';
 import type { FamilleModele } from '../../core/catalogue-modeles.ts';
 import { FLUX_DU_CODE } from '../../store/db.ts';
-import { sujetEtTexte } from './modeles-futurlog.ts';
+import { MODELE_PRODUIT_MANQUANT, enListeDeProduits, sujetEtTexte } from './modeles-futurlog.ts';
 import type { ModeleFuturlog } from './modeles-futurlog.ts';
 import { REPONDRE, RUBRIQUE_REPONSE } from './vocabulaire-repondre.ts';
 import type { EnqueteCodee } from '../../core/proposition.ts';
@@ -70,8 +70,8 @@ export async function modelesFuturlog(db: Db): Promise<ModeleFuturlog[]> {
     const relance = /^Relance/i.test(st.sujet) || /^Relance Futurlog/.test(NOM_MODELE[code] ?? '');
     const nom = TITRE_FUTURLOG[code] ?? (NOM_MODELE[code] ?? code).replace(/^(Ticket|Relance) Futurlog : /, '');
     const titre = nom.charAt(0).toLocaleUpperCase('fr-FR') + nom.slice(1);
-    return [{ cle: code, titre: relance && !/^relance/i.test(titre) ? `Relance : ${nom}` : titre, sujet: st.sujet, texte: st.texte, relance }];
-  }).sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
+    return [{ cle: code, titre: relance && !/^relance/i.test(titre) ? `Relance : ${nom}` : titre, ...enListeDeProduits(st), relance }];
+  }).concat(MODELE_PRODUIT_MANQUANT).sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
 }
 
 // Dernier message de la cliente du fil choisi (ni brouillon, ni de Brow.X, ni d'une autre adresse que celle du demandeur), lu dans Gmail à l'instant.

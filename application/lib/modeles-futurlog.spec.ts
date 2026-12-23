@@ -29,6 +29,9 @@ describe('réponses types Futurlog', () => {
     assert.ok(!resteACompleter(remplirFuturlog('Commande {numero_commande}', v)));
     assert.equal(remplirFuturlog('{numero_suivi}', { ...v, numero_suivi: null }), '[à compléter : n° de suivi]');
   });
+  it('F1 posé dans l’application porte le n° de commande et le n° de suivi', () => {
+    assert.match(sujetEtTexte(md('F1'))!.texte, /\nNuméro de commande : \{order_number\}\nN° de suivi : \{tracking_number\}$/);
+  });
   it('un champ que rien ne remplit est nommé ; ceux des modèles de départ et de l’éditeur sont tous connus', () => {
     assert.deepEqual(champsInconnus('{numero_commande} {numéro} {Nom client} {numéro}'), ['{numéro}', '{Nom client}']);
     for (const c of codes) { const r = sujetEtTexte(md(c))!; assert.deepEqual(champsInconnus(`${r.sujet}\n${r.texte}`), [], c); }

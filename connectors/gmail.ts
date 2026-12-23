@@ -108,6 +108,8 @@ const ENTETES_UTILES = new Set([
   'authentication-results',
   // Formulaire avec photos déposé par l'application (connectors/gmail-formulaire.ts) : signature vérifiée au décodage, jamais crue telle quelle.
   ENTETE_SIGNATURE,
+  // SPAM-REMONTE-1223 (jobs/spam.ts) : « répond à l'un de nos messages ».
+  'in-reply-to', 'references',
 ]);
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -252,9 +254,32 @@ export async function listLabels(token: string): Promise<Map<string, string>> {
   return new Map((corps.labels ?? []).filter((l) => l.type === 'user').map((l) => [l.id, l.name]));
 }
 
+// Un message classé dans le Spam n'est jamais montré à l'équipe ni gardé (SPAM-REMONTE-1223) : écarté de toute lecture ordinaire d'un fil. La seule
+// lecture qui le voit est getThreadAvecSpam (jobs/spam.ts, en mémoire seulement).
 export async function getThread(token: string, id: string): Promise<FilGmail> {
+  const fil = await getThreadAvecSpam(token, id);
+  return { ...fil, messages: fil.messages.filter((m) => !m.labelIds.includes('SPAM')) };
+}
+
+export async function getThreadAvecSpam(token: string, id: string): Promise<FilGmail> {
   const brut = await lire(`${API}/threads/${encodeURIComponent(id)}?format=full`, token);
   return decoderFil(brut as BrutFil);
+}
+
+// Messages (identifiants seulement) d'une recherche, Spam et Corbeille compris, au plus `pages` pages de `parPage` : users.messages.list, 5 unités
+// de quota par page. `tronque` : Gmail en annonçait d'autres.
+export async function listerMessages(token: string, requete: string, pages: number, parPage: number): Promise<{ messages: { id: string; filId: string }[]; tronque: boolean }> {
+  const messages: { id: string; filId: string }[] = [];
+  let page: string | undefined;
+  for (let i = 0; i < pages; i++) {
+    const params = new URLSearchParams({ q: requete, maxResults: String(parPage), includeSpamTrash: 'true' });
+    if (page) params.set('pageToken', page);
+    const corps = (await lire(`${API}/messages?${params}`, token)) as { messages?: Array<{ id: string; threadId: string }>; nextPageToken?: string };
+    for (const m of corps.messages ?? []) messages.push({ id: m.id, filId: m.threadId });
+    page = corps.nextPageToken;
+    if (!page) break;
+  }
+  return { messages, tronque: page !== undefined };
 }
 
 // Contenu d'une pièce (users.messages.attachments.get, GET seul : aucune écriture, aucune étiquette). Les identifiants viennent d'une lecture

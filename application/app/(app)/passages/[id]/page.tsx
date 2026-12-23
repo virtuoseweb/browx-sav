@@ -23,6 +23,10 @@ const LIBELLES: Record<string, string> = {
   doublon_non_authentifie: 'Doublons non authentifiés', commandes_futurlog: 'Commandes lues dans Futurlog', classification_reportee: 'Classifications reportées',
   exception_non_ecrite: 'Exceptions non écrites', rejeu: 'Rejeu', jours: 'Jours rejoués',
   manuels_seulement: 'Passage des messages de l\'équipe', fil_seulement: 'Passage d\'un seul fil', campagne_seulement: 'Passage d\'une campagne', cibles_ecrites: 'Cibles de campagne écrites',
+  // SPAM-REMONTE-1223 : e-mails de clientes tombés dans le spam.
+  spam_remontes: 'E-mails remontés du spam', spam_a_remonter: 'E-mails du spam à remonter (passage d\'essai, rien n\'est déplacé)',
+  spam_en_echec: 'Échecs de la remontée du spam', spam_reporte: 'Lecture du spam reportée au passage suivant',
+  spam_liste_tronquee: 'Spam trop plein pour être listé en entier',
   // Lot E1 : réponses tapées dans Gmail et auteur du dernier message de chaque fil lu.
   fils_listes_envoyes: 'Fils listés parmi les messages envoyés',
   relecture_reponse_equipe: 'Fils relus après une réponse de l\'équipe',

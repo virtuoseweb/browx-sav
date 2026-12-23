@@ -34,12 +34,12 @@ import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { correctionVue } from '../../../../lib/correction-vue.ts';
 import { cleDeCible, lireCartes, lireCorrections } from '../../../../../store/revue-simulations.ts';
 import { lireCartesAVerifierGardees } from '../../../../lib/simule-base.ts';
-import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
+import { etatsFuturlogDe, observationsSuivies } from '../../../../../store/etats-futurlog.ts';
 import { retoursDesCommandes } from '../../../../../store/logistique.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
-import { STATUTS_MANUEL_BLOQUANT, decisions, observationsColis } from '../../../../../store/schema.ts';
+import { STATUTS_MANUEL_BLOQUANT, decisions } from '../../../../../store/schema.ts';
 import { clientParEmpreintes, dossier, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
 import { eq, inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
@@ -243,9 +243,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
       return a.map((x) => ({ ...x, marque: marques.get(x.id) ?? null }));
     })(),
     etatsFuturlogDe(db, numeros),
-    numeros.length === 0 ? Promise.resolve([]) : db.select({
-      commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue, livreeVue: observationsColis.livreeVueLe,
-    }).from(observationsColis).where(inArray(observationsColis.commande, numeros)),
+    observationsSuivies(db, numeros),
     // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil ; contre-revue L14 : et les dossiers qui portent un envoi
     // `ambigu` lié (autres que celui-ci), nommés dans les Détails techniques avec un lien vers leur fiche, où se fait la levée.
     Promise.all(filsReponse.map(async (f) => ({ f, faits: await lireFaitsFreres(db, f, d.id, null) }))),

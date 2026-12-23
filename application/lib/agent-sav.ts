@@ -31,7 +31,8 @@ import {
 import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../store/agent.ts';
 import { enregistrerAppel } from '../../store/appels-ia.ts';
 import { identiteDuDossier } from '../../store/identite.ts';
-import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
+import { etatsFuturlogDe } from '../../store/etats-futurlog.ts';
+import { decisions, dossiers, dossiersFils, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { CLE_RELEVE_RETOURS, retoursFuturlog } from '../../store/schema-logistique.ts';
 import { derniereLecture } from '../../store/logistique.ts';
 import { etatRetour } from './logistique.ts';
@@ -300,7 +301,7 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
       code: 'etat_futurlog',
       description: 'Dernier état Futurlog gardé pour la commande (état et date de chaque colis) et réclamations Futurlog de la demande.',
       async lire() {
-        const etat = commande === null ? [] : await c.db.select().from(etatsFuturlog).where(eq(etatsFuturlog.commande, commande));
+        const etat = commande === null ? [] : (await etatsFuturlogDe(c.db, [commande])).lignes; // RENVOI-SUIVI-1223 : le renvoi, s'il y en a un
         const recl = await c.db.select({ code: tickets.codeAction, statut: tickets.statut, le: tickets.creeLe }).from(tickets).where(eq(tickets.dossierId, c.dossierId));
         // Transporteur au nom de l'équipe (vocabulaire-equipe.ts), jamais le code Futurlog (MRE_24R) : le modèle et l'équipe lisent le même nom.
         // Chaque expédition garde son état : une expédition sans colis dit son état Futurlog ; plusieurs expéditions = un reliquat, signalé.
