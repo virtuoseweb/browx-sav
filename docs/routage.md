@@ -1489,7 +1489,7 @@ Les fils décidés `fil_humain` (R11 a) entrent dans la ligne Ombre par la route
 | Mode (b) : deux messages sortants pour le même cas le même jour (réponse manuelle puis brouillon envoyé) | action erronée confirmée : flux ouvert (§4 bis.2, point 7) |
 | Passage planifié absent ou non terminé à l'heure de contrôle (R15 d) | alerte à Simon et à Brow.X ; le passage suivant lit les urgences en premier |
 | Silence `CLOS` **confirmé** erroné par l'audit quotidien ou par un humain (la demande n'était pas un remerciement). Un merci suivi, des jours plus tard, d'une vraie question n'en est pas un | action erronée confirmée : flux ouvert, la règle de clôture concernée est revue |
-| Valeurs de départ, à recaler en ombre : A ≠ B > 35 % des dossiers sur 3 jours (25 % des décisions jusqu'au 2026-12-23) ; preuves invalides > 3 % des dossiers (ces deux taux : au moins 3 dossiers distincts en cause, et 10 dossiers classés pour le désaccord global, `DISJONCTEUR-1223`) ; exceptions du classifieur > 2 × la base ; 2 passages consécutifs en erreur API ou JSON invalide | flux ouvert, notification à Simon et à Brow.X |
+| Valeurs de départ, à recaler en ombre : A ≠ B > 35 % des dossiers sur 3 jours (25 % des décisions jusqu'au 2026-12-23) ; preuves invalides > 3 % des dossiers (ces deux taux : au moins 3 dossiers distincts en cause, et 10 dossiers classés pour le désaccord global, plancher levé au-delà de 60 % de désaccord, `DISJONCTEUR-1223`) ; exceptions du classifieur > 2 × la base ; 2 passages consécutifs en erreur API ou JSON invalide | flux ouvert, notification à Simon et à Brow.X |
 | Réouverture | jeu d'or rejoué à 0 erreur d'action, 20 actions consécutives en ombre sans divergence, accord explicite de Simon |
 
 ### 8.5 Tests de garde-fous

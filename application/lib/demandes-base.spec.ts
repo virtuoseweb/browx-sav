@@ -139,6 +139,11 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     await decision(rav, { message: 'm-rav-1', motif: 'formulaire_non_conforme', le: h(5), a: 'facture', jour: 'exception' });
     const rav2 = await autreFil(rav, 'cliente', h(2.5));
     await decision(rav2, { message: 'm-rav-2', motif: 'formulaire_non_conforme', le: h(2), a: 'facture', jour: 'exception' });
+    // Le service a envoyé une réponse d'attente sur le fil décidé APRÈS la réponse de l'équipe dans l'autre conversation : celle-ci ne la vaut pas, « À vous ».
+    const rat = await dossier('reponseAutreFilAttente', { auteur: { qui: 'equipe', le: h(4) } });
+    await decision(rat, { message: 'm-rat-1', motif: 'formulaire_non_conforme', le: h(6), a: 'facture', jour: 'exception' });
+    const rat2 = await autreFil(rat, 'service', h(1.5));
+    await decision(rat2, { message: 'm-rat-2', motif: 'formulaire_non_conforme', le: h(2), a: 'facture', jour: 'exception' });
     // DEJA-REPONDU-1223 (dossier 429) : l'équipe répond depuis l'application, puis la reprise décide de nouveau le MÊME message : la réponse compte toujours.
     // Un message neuf de la cliente après la réponse la ramène « À vous » (repriseNouveauMessage).
     for (const [nom, message2] of [['repriseDejaRepondue', 'm-rdr'], ['repriseNouveauMessage', 'm-rnm-2']] as const) {
@@ -349,7 +354,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'attente', reglee: 'reglees', service: 'autre', envoiIncertain: 'aVous',
       reponseGmail: 'attente', reponseGmailAvant: 'attente', dernierService: 'aVous', incertainPuisGmail: 'aVous', priseGmail: 'attente',
-      autreFilClienteApres: 'aVous', autreFilClienteAvant: 'attente', autreFilServiceApres: 'attente', reponseAutreFil: 'attente', reponseAutreFilAvant: 'aVous', repriseDejaRepondue: 'attente', repriseNouveauMessage: 'aVous',
+      autreFilClienteApres: 'aVous', autreFilClienteAvant: 'attente', autreFilServiceApres: 'attente', reponseAutreFil: 'attente', reponseAutreFilAvant: 'aVous', reponseAutreFilAttente: 'aVous', repriseDejaRepondue: 'attente', repriseNouveauMessage: 'aVous',
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
       r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'traitees', r1Gmail: 'traitees',
       r1Close: 'reglees', r1Redecide: 'autre', autreCourt: 'aVous', autreDemarchage: 'aVous',
@@ -370,7 +375,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal((await faitsDeLaDemande(base.db, ids.dernierService!, MAINTENANT))?.reponseGmailLe, null);
     const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
-    assert.equal(aVous.length, 26); // dont les deux demandes « Autre » du détail de sous-catégorie et « ombreSansReponse » (l'ombre ne change pas la référence)
+    assert.equal(aVous.length, 27); // dont les deux demandes « Autre » du détail de sous-catégorie et « ombreSansReponse » (l'ombre ne change pas la référence)
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
     // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
     // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.

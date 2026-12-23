@@ -994,3 +994,6 @@ export function appliquerFilet(texte: string, libre: ModeFilet = true): Resultat
 export function anonymize(texte: string, nomsConnus: string[] = [], libre: ModeFilet = true): string {
   return appliquerFilet(anonymiserPrecis(texte, nomsConnus), libre).texte;
 }
+
+// Message d'avant qui portait une pièce jointe (jobs/entree.ts echangesDuFil), lu par la rédaction de l'IA (core/redaction.ts casseADocumenter) : son contenu n'est pas relu.
+export const MENTION_PIECE = '(pièce jointe envoyée)';

@@ -175,12 +175,13 @@ export const envoiIncertainEnBase = sql.raw(`(exists (select 1 from "envois" "ri
 // dont le dernier message est de la cliente (ou d'auteur inconnu) et postérieur à cette réponse, ou non daté, la rend de nouveau « À vous ».
 // Une réponse de l'équipe, d'où qu'elle parte (application ou Gmail), met la demande en attente de la cliente. Sans décision du routeur : faux.
 // DEJA-REPONDU-1223 : la réponse peut être dans une AUTRE conversation de la demande (la cliente a écrit dans deux conversations, l'équipe a répondu dans l'une) :
-// elle doit alors être datée, et postérieure au dernier message de la cliente partout (mêmes conditions sur les autres fils).
+// elle doit alors être datée, postérieure au dernier message du fil décidé (une réponse d'attente du service y suit celui de la cliente : une réponse de l'équipe
+// écrite avant ne la vaut pas), et postérieure au dernier message de la cliente partout (mêmes conditions sur les autres fils).
 // `reponseGmailLeEnBase` : la date de cette réponse, null sinon ; même condition.
 const derniereDecisionRouteurSql = `(select "dl"."id" from "decisions" "dl" where "dl"."dossier_id" = "dossiers"."id" and ${routeurSql('dl')}
   order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
 const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions" "dg" join "fils" "fd" on "fd"."id" = "dg"."fil_id"
-  join "fils" "fg" on "fg"."id" = "fd"."id" or ("fg"."dernier_message_le" is not null and "fg"."id" in (select "dfg"."fil_id" from "dossiers_fils" "dfg" where "dfg"."dossier_id" = "dossiers"."id"))
+  join "fils" "fg" on "fg"."id" = "fd"."id" or ("fg"."dernier_message_le" > "fd"."dernier_message_le" and "fg"."id" in (select "dfg"."fil_id" from "dossiers_fils" "dfg" where "dfg"."dossier_id" = "dossiers"."id"))
   where "dg"."id" = ${derniereDecisionRouteurSql} and "dg"."motif" not in (${MOTIFS_SANS_LECTURE.map(texte).join(', ')})
     and "dg"."message_gmail" not like ${texte(`${PREFIXE_MESSAGE_SANS_LECTURE}%`)}
     and "fg"."dernier_auteur" = 'equipe' and "fd"."dernier_auteur_releve_le" >= "dg"."decide_le"

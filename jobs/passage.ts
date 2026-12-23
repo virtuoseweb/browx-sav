@@ -50,7 +50,7 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, etatDesRetours, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
@@ -579,7 +579,7 @@ export interface ParametresPassage {
   // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
-  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; echanges?: string; numerosAvant?: string[] }) => Promise<RedactionRetenue | null>;
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; echanges?: string; numerosAvant?: string[]; filsRelus?: string[] }) => Promise<RedactionRetenue | null>;
   // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22) : suite à la cliente après une réponse de Futurlog au ticket de son dossier, sous les mêmes conditions que
   // `redactionEnvoi` (passage réel, `redaction_envoi` = `envoi`) : rédaction (voie C, échanges du fil + réponse du logisticien), contrôle, juge, puis
   // planification de la ligne `REDACTION:<id>` (jobs/actions.ts l'envoie comme toute rédaction). Gardes du fil vérifiées avant par le passage.
@@ -930,6 +930,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Échanges d'avant d'un fil repris par l'équipe (ESCALIER-REDACTION-1222), en mémoire seulement, remis à la rédaction.
   const numerosReprise = new Map<string, string[]>(); // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans ces fils
   const echangesReprise = new Map<string, string>();
+  const filsRelus = new Map<string, string[]>(); // AUTRES-CONVERSATIONS-1223 : conversations d'où viennent les échanges, quand ce n'est pas celle du message
   const ouvertesParNous = new Set<string>(); // HORS-SAV-1223 : conversations dont le premier message est de notre boîte
   const decidesEnReprise = new Set<string>();
   const aPreparer = [...retenus, ...relus, ...reprises];
@@ -1210,13 +1211,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
         try {
           const messages: FilGmail['messages'] = [];
+          const relus: string[] = [];
           for (const autre of await stockage.conversationsReprises(hache, f.filId, new Date(maintenant.getTime() - (f.citeBoutique === true ? JOURS_RELANCE_SUIVIE : FENETRE_JOURS) * JOUR_MS), f.citeBoutique === true, CONVERSATIONS_RELUES_MAX)) {
             messages.push(...(await sources.lireFil(autre)).messages);
+            relus.push(autre);
           }
           messages.sort((x, y) => x.date - y.date);
           const ech = echangesDuFil({ messages }, p.boite, nosEnvois(null), debut, stripQuoted);
           if (ech !== null && /^Équipe : /m.test(ech)) {
-            echangesReprise.set(f.filId, ech);
+            echangesReprise.set(f.filId, `${EN_TETE_AILLEURS}\n\n${ech}`);
+            filsRelus.set(f.filId, relus);
             equipeAilleurs = { equipeAilleurs: true };
             compter('autre_conversation_relue');
           }
@@ -1835,8 +1839,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (nonAuthentifie) compter('redaction_envoi_non_tentee_non_authentifie');
       else if (baseARepondu) compter('redaction_envoi_non_tentee_base');
       else if (sortie.routeAujourdhui !== 'exception') compter('redaction_envoi_non_tentee_route');
-      // HORS-SAV-1223 : nous avons écrit les premiers à une personne qui n'a aucune commande récente et n'en cite aucune (prestataire, fournisseur) : à l'équipe.
-      else if (echanges !== undefined && ouvertesParNous.has(x.f.filId) && x.lectures.historique.length === 0 && x.lectures.cites.length === 0 && (numerosReprise.get(x.f.filId) ?? []).length === 0) compter('redaction_envoi_non_tentee_hors_sav');
+      // HORS-SAV-1223 : nous avons écrit les premiers à une personne qui n'a aucune commande récente à son adresse (prestataire, fournisseur, transporteur) : à l'équipe,
+      // même si la conversation cite un n° (un transporteur contacté au sujet d'un colis en cite un).
+      else if (echanges !== undefined && ouvertesParNous.has(x.f.filId) && x.lectures.historique.length === 0) compter('redaction_envoi_non_tentee_hors_sav');
       else if (echanges !== undefined) {
         try {
           // MOINS-A-L-EQUIPE-1222 : le routeur s'arrête au gel avant les pièces : celles d'un fil repris sont lues ici, pour la voie C seule (exclusionDure
@@ -1865,7 +1870,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           }
           redactionRetenue = await p.redactionEnvoi({
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue),
-            message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase(), compter, echanges, numerosAvant,
+            message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [],
           });
           compter(redactionRetenue === null ? 'redaction_reprise_escalade' : 'redaction_reprise_retenue');
         } catch (e) {
@@ -2656,7 +2661,7 @@ export async function redactionEnvoiDuPassage(
       c.compter(`redaction_non_tentee_${reprise.nonTentee}`);
       return null;
     }
-    const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `${reprise === null ? '' : PREFIXE_REPRISE}passage-${o.passageId}` };
+    const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `${reprise === null ? '' : PREFIXE_REPRISE}passage-${o.passageId}${suffixeFilsRelus(c.filsRelus ?? [])}` };
     const modeles = blocModelesProches(index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
     const ancre: { commande?: string } = {};
     await traiterRedaction(depot, v.client, {

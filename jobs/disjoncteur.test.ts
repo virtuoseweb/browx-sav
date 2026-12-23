@@ -131,6 +131,14 @@ describe('A ≠ B > 35 % des dossiers sur 3 jours', () => {
     assert.deepEqual(casIsoles([...fois(4, horsFlux), ...fois(6, ligne)]), []);
   });
 
+  it('taux extrême (plus de 60 %) : 9 sur 9 et 3 sur 4 ouvrent sous le plancher de 10 dossiers ; 3 sur 5 (60 % pile) et 2 sur 2 (trop peu en cause) non', () => {
+    assert.equal(global(fois(9, horsFlux)), true);
+    assert.equal(global([...fois(3, horsFlux), ligne()]), true);
+    assert.equal(global([...fois(3, horsFlux), ...fois(2, ligne)]), false);
+    assert.equal(global(fois(2, horsFlux)), false);
+    assert.deepEqual(casIsoles(fois(9, horsFlux)), []);
+  });
+
   it('par flux : 3 dossiers en désaccord sur 4 ouvrent, 2 sur 3 non', () => {
     const flux1 = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.portee === 'flux_1');
     assert.equal(flux1([...fois(3, desaccord), ligne()]), true);

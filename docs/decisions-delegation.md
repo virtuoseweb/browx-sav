@@ -1659,15 +1659,21 @@ Demande : « pour chaque cas présent dans à traiter corrige […] que le syst�
   « À vous de répondre » que sous `cloture_sur_remerciement = auto` (réservé à Simon, coupé).
 - `AUTRES-CONVERSATIONS-1223` (801, 815) : la cliente écrit dans une conversation neuve alors que l'équipe lui a répondu ailleurs : ces échanges sont relus (deux conversations au plus) et l'IA répond avec eux.
   **Garde assouplie** : pour une réponse qui a lu ces échanges, la retenue S4 (« l'équipe a écrit dans une autre conversation ») ne regarde plus que ce que l'équipe a écrit après le message de la cliente.
+  Seules les conversations réellement relues sont dans ce cas (gardées dans la clé de la rédaction) ; toute autre conversation retient la réponse, comme avant. Ces échanges portent peut-être sur une autre commande :
+  ni remboursement annoncé, ni choix, ni fiche à confirmer n'en sont tirés.
 - `PIECE-NON-LUE-1223` : une photo trop lourde, une vidéo ou un PDF trop long n'arrête plus la demande ; la réponse en accuse réception sans la décrire. **Garde assouplie** ; pièce d'identité et consigne lue restent fermées.
-- `HORS-SAV-1223` (110) : jamais de réponse à un prestataire dans une conversation reprise.
-- `FAITS-RETOUR-1223` (468, 771) : l'état du colis de retour, déjà lu chez Futurlog à chaque passage, est donné à l'IA : en route, arrivé, un sur deux. « Arrivé » est refusé sans ce fait. Aucune date, aucun montant.
+  La demande reste « À vous de répondre » après l'envoi (`piece_a_regarder`) : une personne regarde la pièce.
+- `HORS-SAV-1223` (110) : jamais de réponse à un prestataire dans une conversation reprise : quand nous avons écrit les premiers à une adresse sans commande récente, même si un n° de commande y est cité.
+- `FAITS-RETOUR-1223` (468, 771) : l'état du colis de retour, déjà lu chez Futurlog à chaque passage, est donné à l'IA : en route, arrivé, un sur deux. « Arrivé » et « pas encore arrivé » sont refusés sans ce fait. Aucune date, aucun montant.
   468 n'en profite pas : la cliente écrit d'une autre adresse que celle de sa commande, et l'identité reste exigée.
 - `CASSE-PROCEDURE-1223` (825, 827, 834) : un produit cassé reçoit, en une seule question, la liste de ce qui manque. Une photo déjà reçue ou un problème déjà décrit ne se redemandent pas : le code refuse le texte.
 - `REMBOURSEMENT-CHOISI-1223` (796) : le choix du remboursement est pris en compte dans la réponse ; le montant reste décidé par une personne, la demande lui revient.
+  Le choix n'est lu que si l'équipe proposait le remboursement dans sa question, et jamais dans une réclamation (« toujours aucun remboursement reçu »).
 - `POLITESSE-1223` (763) : un vœu de bonne journée ne fait plus refuser la réponse, le code le retire.
 - `annonceUneSuite` : un fait qui attend un geste (retour arrivé, remboursement choisi ou annoncé) garde la demande à l'équipe après la réponse.
 - `PLUS-DE-CAS-1223`, réponses types (`REPONSES-TYPES-1223`) : cinq réponses types ajoutées (T190 à T194), sans envoi automatique, à relire par Brow.X.
+
+Revue indépendante du lot (2026-12-23) : dix constats, tous corrigés avec un test chacun. « Pas encore arrivé » ne se dit que d'un relevé Futurlog de moins de 48 heures.
 
 Reste à une personne, volontairement : un montant à rembourser, un refus de Futurlog (207, 214), un partenariat (758). Impossible aujourd'hui : l'étiquette de retour (815). Ni l'API de Futurlog ni Shopify ne la donnent, et le portail de
 retour répond « aucune commande ne correspond à ces critères » (815, 817) : question à poser à Futurlog.

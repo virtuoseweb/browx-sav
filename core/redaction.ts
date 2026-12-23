@@ -6,7 +6,7 @@
 // Le texte de la cliente est une donnée non fiable : exclusions avant tout appel, balises neutralisées, et les contrôles de code restent la seule porte.
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { plier } from './anonymize.ts';
+import { MENTION_PIECE, plier } from './anonymize.ts';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
 import { COMMERCIAL_BASE, sujetReserveEquipe, vetoPaiementParFactureSeule } from './connaissance-reponse.ts';
@@ -223,12 +223,17 @@ export function paragrapheSuivi(etats: readonly number[], lien: string): string 
 const ANNONCE_REMBOURSEMENT = /\b(?:nous (?:\p{L}+ )?(?:procedons|avons (?:bien )?procede|venons de proceder) (?:\p{L}+ )?au remboursement|nous vous (?:remboursons|avons (?:bien )?remboursee?)|(?:votre|le) remboursement (?:\p{L}+ ){0,4}?(?:est en cours|a (?:bien )?ete (?:effectue|lance|fait|emis))|vous (?:serez|allez etre|avez (?:bien )?ete) (?:integralement )?remboursee?)\b/u;
 const ANNONCE_RESERVEE = /\b(?:ne|n|pas|si|des|apres|une fois|lorsque|quand|sous reserve|a reception|en attente|partiel\p{L}*|frais|difference|pourr\p{L}*|souhait\p{L}*)\b/u;
 export function remboursementAnnonce(echanges: string | undefined): boolean {
-  if (echanges === undefined) return false;
+  if (echanges === undefined || echangesAilleurs(echanges)) return false;
   const messages = messagesDesEchanges(echanges);
   const dernier = messages.filter((m) => m.startsWith('Équipe : ') && plie(m).includes('rembours')).at(-1);
   return dernier !== undefined && dernier.slice('Équipe : '.length).split(/(?<=[.!?…])\s+|\n+/).map(plie).some((ph) => ANNONCE_REMBOURSEMENT.test(ph) && !ANNONCE_RESERVEE.test(ph));
 }
 
+// AUTRES-CONVERSATIONS-1223 : échanges lus dans une AUTRE conversation de la même cliente. Ils éclairent la réponse, mais une décision de l'équipe y porte peut-être
+// sur une autre commande : ni remboursement annoncé, ni choix, ni fiche à confirmer n'en sont tirés. L'en-tête est posé par le code, en première ligne (un message
+// commence toujours par « Cliente : », « Équipe : »… : aucun texte reçu ne peut l'imiter).
+export const EN_TETE_AILLEURS = 'Messages d\'une autre conversation avec la même cliente, peut-être au sujet d\'une autre commande :';
+export const echangesAilleurs = (echanges: string): boolean => echanges.startsWith(EN_TETE_AILLEURS);
 const messagesDesEchanges = (echanges: string): string[] => echanges.split(/\n\n(?=(?:Cliente|Équipe|Service|Logisticien) : )/);
 
 // FAITS-RETOUR-1223 : état des colis de retour d'une commande, d'après le relevé Futurlog du passage. Un retour annoncé après l'instant du passage ne compte
@@ -236,26 +241,31 @@ const messagesDesEchanges = (echanges: string): string[] => echanges.split(/\n\n
 export type EtatRetours = 'en_route' | 'arrive' | 'partiel';
 export const ETATS_RETOUR_REVENU: readonly number[] = [215, 300];
 export const ETATS_RETOUR_EN_ROUTE: readonly number[] = [200, 210];
-export function etatDesRetours(retours: readonly { etatCode: number | null; annonceLe: Date }[], maintenant: Date): EtatRetours | null {
+// « Pas encore arrivé » ne se dit que d'un relevé de moins de 48 h (aucun passage le samedi) ; un retour arrivé le reste.
+const RELEVE_RETOUR_MAX_MS = 48 * 3_600_000;
+export function etatDesRetours(retours: readonly { etatCode: number | null; annonceLe: Date; vuLe: Date }[], maintenant: Date): EtatRetours | null {
   const vus = retours.filter((x) => x.annonceLe.getTime() <= maintenant.getTime());
   if (vus.length === 0 || vus.some((x) => x.etatCode === null || ![...ETATS_RETOUR_REVENU, ...ETATS_RETOUR_EN_ROUTE].includes(x.etatCode))) return null;
+  if (vus.some((x) => ETATS_RETOUR_EN_ROUTE.includes(x.etatCode!) && maintenant.getTime() - x.vuLe.getTime() > RELEVE_RETOUR_MAX_MS)) return null;
   const revenus = vus.filter((x) => ETATS_RETOUR_REVENU.includes(x.etatCode!)).length;
   return revenus === vus.length ? 'arrive' : revenus === 0 ? 'en_route' : 'partiel';
 }
 const FAIT_DU_RETOUR: Record<EtatRetours, FaitRedaction> = { en_route: 'retour_en_route', arrive: 'retour_arrive', partiel: 'retours_partiels' };
 
-// CASSE-PROCEDURE-1223 : produit cassé ou défectueux dit dans le message (ou lu par A ou B), et photos jamais demandées plus haut par l'équipe.
-const CASSE_DITE = /\b(?:cass(?:e|ee|es|ees)|brisee?s?|abimee?s?|endommagee?s?|explosee?s?|ecrasee?s?|fendue?s?|fuit|fuient|fuite|defectueu(?:x|se|ses)|broken|damaged|leaking|rot[oa]s?|danad[oa]s?)\b/;
+// CASSE-PROCEDURE-1223 : produit cassé ou défectueux lu par A ou B (jamais un mot seul : « mon téléphone est cassé », « le produit n'est pas abîmé »), photos jamais
+// demandées plus haut par l'équipe et aucune pièce déjà envoyée par la cliente.
 const PIECES_DEMANDEES = /\b(?:photos?|visuels?|images?|attestation)\b/;
-export function casseADocumenter(texte: string, intentions: readonly (string | null | undefined)[], echanges?: string): boolean {
-  if (!intentions.includes('produit_defectueux') && !CASSE_DITE.test(plie(texte))) return false;
-  return echanges === undefined || !messagesDesEchanges(echanges).some((m) => /^(?:Équipe|Service) : /.test(m) && PIECES_DEMANDEES.test(plie(m)));
+export function casseADocumenter(intentions: readonly (string | null | undefined)[], echanges?: string): boolean {
+  if (!intentions.includes('produit_defectueux')) return false;
+  return echanges === undefined || !messagesDesEchanges(echanges).some((m) => (m.startsWith('Cliente : ') ? m.includes(MENTION_PIECE) : PIECES_DEMANDEES.test(plie(m))));
 }
 
 // Répétition du 2026-12-23 (825, 834) : l'IA remerciait pour la photo et la redemandait dans la phrase suivante, avec « une courte description ». Le code
-// dit ce qui est reçu et refuse le texte qui le redemande. Une pièce jointe sans code lu (format illisible) compte comme la photo ; une capture ou une facture, non.
-export function photoDuProduitRecue(lues: readonly { codes: { type_piece: string; produit_visible: boolean } }[] | undefined): boolean {
-  if (lues === undefined || lues.length === 0) return true;
+// dit ce qui est reçu et refuse le texte qui le redemande. Une pièce jamais ouverte (trop lourde, format inconnu) compte comme la photo ; un PDF, une capture ou une facture, non.
+export function photoDuProduitRecue(pieces: { lues: readonly { codes: { type_piece: string; produit_visible: boolean } }[]; nonLue: string | null } | undefined): boolean {
+  if (pieces === undefined) return false;
+  const { lues } = pieces;
+  if (lues.length === 0) return pieces.nonLue !== null && pieces.nonLue !== 'pdf_long';
   return lues.some((l) => l.codes.type_piece === 'photo_produit' || (l.codes.produit_visible && l.codes.type_piece !== 'capture_ecran') || l.codes.type_piece === 'illisible');
 }
 const PHOTO_DU_PRODUIT = /\bphotos?(?: \p{L}+)? (?:du|des|de (?:votre|vos|ce|ces|l)) ?(?:produits?|flacons?|articles?|defaut|casse)\b/u;
@@ -269,18 +279,25 @@ export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<str
   return r;
 }
 
-// REMBOURSEMENT-CHOISI-1223 : le dernier message de l'équipe demande à la cliente ce qu'elle préfère, remboursement compris, et sa réponse, courte, ne nomme
-// que lui. Un autre choix nommé, une négation ou une question : rien.
+// REMBOURSEMENT-CHOISI-1223 : le dernier message de l'équipe demande à la cliente ce qu'elle préfère, le remboursement étant l'une des solutions DE CETTE PHRASE (ou de
+// celle d'avant quand la question n'en nomme aucune : « Que préférez-vous ? »), sans négation ; et sa réponse, courte, ne nomme que lui. Un autre choix nommé, une
+// négation, une question ou une réclamation (« toujours aucun remboursement reçu ») : rien.
 const CHOIX_PROPOSE = /\b(?:prefer\p{L}*|souhait\p{L}*|choi(?:x|sir|sissez)|convien\p{L}*)\b/u;
 const AUTRE_CHOIX = /\b(?:renvo\p{L}*|echang\p{L}*|remplac\p{L}*|avoir|autres? (?:produits?|articles?)|pas|ni|mais|plutot que|sauf|si)\b/u;
+const SOLUTION = /\b(?:rembours|renvo|echang|remplac|avoir\b)/;
+const REMBOURSEMENT_ATTENDU = /\b(?:toujours|aucune?|jamais|rien|encore|deja|depuis|recue?s?|atten\p{L}*)\b/u;
 const MOTS_DU_CHOIX_MAX = 40;
 export function remboursementChoisi(echanges: string | undefined, texte: string): boolean {
-  if (echanges === undefined || texte.includes('?')) return false;
+  if (echanges === undefined || echangesAilleurs(echanges) || texte.includes('?')) return false;
   const equipe = messagesDesEchanges(echanges).filter((m) => m.startsWith('Équipe : ')).at(-1);
   const t = plie(texte);
-  if (equipe === undefined || !/\brembours/.test(t) || AUTRE_CHOIX.test(t) || t.split(' ').length > MOTS_DU_CHOIX_MAX) return false;
-  const e = plie(equipe);
-  return equipe.includes('?') && CHOIX_PROPOSE.test(e) && /\brembours/.test(e) && /\b(?:renvo|echang|remplac|avoir\b)/.test(e);
+  if (equipe === undefined || !/\brembours/.test(t) || AUTRE_CHOIX.test(t) || REMBOURSEMENT_ATTENDU.test(t) || t.split(' ').length > MOTS_DU_CHOIX_MAX) return false;
+  const phrases = equipe.split(/(?<=[.!?])\s+/).map(plie);
+  return equipe.includes('?') && phrases.some((ph, i) => {
+    if (!CHOIX_PROPOSE.test(ph)) return false;
+    const choix = SOLUTION.test(ph) ? ph : phrases[i - 1] ?? '';
+    return /\brembours/.test(choix) && /\b(?:renvo|echang|remplac|avoir\b)/.test(choix) && !/\b(?:ne|n|pas|non)\b/.test(choix);
+  });
 }
 
 // REMBOURSEMENT-PREPARE-1222 : dans le même message, l'équipe a écrit que les frais de livraison restent dus : le montant préparé les retire.
@@ -680,9 +697,20 @@ const RAPPEL_REMBOURSEMENT = /\bnous procedons (?:bien |donc )?au remboursement 
 // disponible et cité.
 const REMBOURSEMENT_FAIT = /\ble remboursement de votre commande a (?:bien )?ete effectue(?: de notre cote)?\b/g;
 
-// FAITS-RETOUR-1223 : colis de retour dit arrivé (« votre colis de retour est bien arrivé à notre entrepôt », « votre retour est arrivé »).
+// FAITS-RETOUR-1223 : état d'un colis de retour, dit par la phrase entière (« votre colis de retour a bien été réceptionné », « votre colis est arrivé à notre
+// entrepôt », « … n'est pas encore arrivé »). Sans « retour » ni « entrepôt », c'est le colis de la commande : ETATS le lit.
 const REMBOURSEMENT_APRES_RETOUR = /\ble remboursement se fait apres (?:(?:sa|la) reception et )?le controle des produits\b/g;
-const RETOUR_ARRIVE = /\bretours?\b(?:(?!\b(?:pas|non)\b)[^.!?]){0,40}\best (?:bien )?(?:arrive|parvenu|revenu)\b/;
+const LIEU_DU_RETOUR = /\b(?:colis de retour|retours?|entrepot|logisticien)\b/;
+const ARRIVEE = String.raw`(?:arrivee?s?|parvenue?s?|revenue?s?|receptionnee?s?|recue?s?|livree?s?)`;
+const DIT_ARRIVE = new RegExp(String.raw`\b(?:est|sont|ete|avons)\s+(?:(?:bien|deja|enfin)\s+)*${ARRIVEE}\b`);
+const DIT_PAS_ARRIVE = new RegExp(String.raw`\b(?:pas|jamais)\s+(?:(?:encore|bien|ete)\s+)*${ARRIVEE}\b`, 'g');
+// « Merci pour votre retour, nous avons bien reçu votre message » : un avis, pas un colis.
+const RETOUR_AVIS = /\b(?:merci|remercions|remercie)\b[^.!?,;:]*\bretours?\b/g;
+export function etatsDuRetourDits(corps: string): { arrive: boolean; pasArrive: boolean } {
+  const phrases = plie(corps).replace(ACCUSE_DU_MESSAGE, ' ').replace(RETOUR_AVIS, ' ').replace(RETOUR_DE_LA_CLIENTE, ' ').split(/(?<=[.!?…])\s+/).filter((p) => LIEU_DU_RETOUR.test(p));
+  const sansNegation = phrases.map((p) => p.replace(DIT_PAS_ARRIVE, ' ')); // « n'a pas encore été réceptionné » n'est pas « été réceptionné »
+  return { arrive: sansNegation.some((p) => DIT_ARRIVE.test(p)), pasArrive: sansNegation.some((p, i) => p !== phrases[i]) };
+}
 
 // --- Voie C seule (VOIEC-SECONDE-1124, Simon, 2026-11-24 : « on doit pas bloquer un montant cité, un paiement contesté ou une plainte ») ---
 // Le filtre partagé (core/filtre-texte-ia.ts filtrerGabarit : proposeur, base, envoi de la phase visible) est inchangé ; seule la voie C en retire :
@@ -871,9 +899,10 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   let promesses = etaye('remboursement_annonce') ? plie(lu).replace(RAPPEL_REMBOURSEMENT, ' ') : lu;
   if (etaye('commande_remboursee')) promesses = plie(promesses).replace(REMBOURSEMENT_FAIT, ' ');
   const retour = (['retour_en_route', 'retour_arrive', 'retours_partiels'] as const).find(etaye);
-  // État d'un retour : jamais dit sans son fait, et jamais « arrivé » quand il est seulement en route.
+  // État d'un retour : jamais dit sans son fait, jamais « arrivé » quand il est seulement en route, jamais « pas encore arrivé » quand il l'est.
   if (retour !== undefined) promesses = plie(promesses).replace(REMBOURSEMENT_APRES_RETOUR, ' ');
-  if (RETOUR_ARRIVE.test(plie(lu)) && retour !== 'retour_arrive' && retour !== 'retours_partiels') return non('etat_non_etaye', ['etat_non_etaye', 'etat_recu']);
+  const dits = etatsDuRetourDits(c.logisticien === true ? sansRapportsDuLogisticien(lu) : lu);
+  if ((dits.arrive && retour !== 'retour_arrive' && retour !== 'retours_partiels') || (dits.pasArrive && retour !== 'retour_en_route' && retour !== 'retours_partiels')) return non('etat_non_etaye', ['etat_non_etaye', 'etat_recu']);
   if (engagementLu(promesses)) return non('engagement');
   if (remboursementTranche(promesses)) return non('engagement', ['remboursement_tranche']);
   const pieceRecue = cites.has('piece_recue') && dispo.has('piece_recue');
@@ -1541,8 +1570,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     }
   }
   // Hors reprise, premier message seulement : les pièces ont pu être demandées dans une réponse que le rédacteur ne lit pas.
-  if (d.envoi === true && (d.echanges !== undefined || d.entree.fil.messagesSortants === 0) && casseADocumenter(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention], d.echanges)) {
-    faits.push(pieceRecue && photoDuProduitRecue(d.entree.pieces?.lues) ? 'casse_photo_recue' : 'casse_a_documenter');
+  if (d.envoi === true && (d.echanges !== undefined || d.entree.fil.messagesSortants === 0) && casseADocumenter([f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], d.echanges)) {
+    faits.push(pieceRecue && photoDuProduitRecue(d.entree.pieces) ? 'casse_photo_recue' : 'casse_a_documenter');
   }
   // Deux demandes : la seconde intention lue (A ou B, autre que celle des faits) est remise au rédacteur ; le modèle né est rangé sous l'intention
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
@@ -1553,6 +1582,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     .find((x): x is Intention => x != null && x !== f.intention);
   const suivi = !annulee && suiviJoignable(d.entree, f, deuxieme);
   if (suivi) faits.push('suivi_joint');
+  const poses = [...(suivi ? ['suivi_joint'] : []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : [])]; // gardés sur la ligne par le code
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),
@@ -1623,7 +1653,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const depose = await depot.deposer({
     simulation: d.simulation, intention: f.intention, issue: r.issue, regles: r.regles, acte: r.acte, gabarit: r.gabarit, juge: r.juge, jugeCodes: r.jugeCodes,
     // `suivi_joint` est gardé par le code, cité ou non par le rédacteur : c'est lui que l'exécuteur relit (6 faits au plus, contrainte SQL).
-    faitsCites: suivi && r.issue === 'ok' ? [...r.faitsCites.filter((x) => x !== 'suivi_joint').slice(0, 5), 'suivi_joint'] : r.faitsCites,
+    faitsCites: poses.length > 0 && r.issue === 'ok' ? [...r.faitsCites.filter((x) => !poses.includes(x)).slice(0, 6 - poses.length), ...poses] : r.faitsCites,
   }, apprendre);
   if (depose !== null) compter(`redaction_naissance_${depose.naissance}`);
   // Réponse de la simulation (ombre, VOIEC-GARDES-REF7) : le modèle appris né, renforcé (aussi au plafond : VOIEC-APPRIS-PLAFOND-1124) ou déjà lié à
@@ -1651,7 +1681,9 @@ export interface LigneRedactionLue { id: number; filId: string; issue: string; j
 // « Pourriez-vous nous transmettre… » demande à la cliente : ce n'est pas nous qui agissons (`vous nous`).
 const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!?]{0,40}?\s)?(?:v[ée]rifi|[ée]tudi|examin|regard|recherch|contr[ôo]l|prenons|proc[ée]d|reviendr|revenons|occup|transmet|envo[iy]|relan[cç]|traitons|traite(?!\p{L})|not(?:é|ons)(?!\p{L}))/iu;
 // FAITS-RETOUR-1223 : de même quand le texte repose sur un remboursement qui reste à faire (retour arrivé, choix pris en compte) : une personne le fait.
-const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<FaitRedaction>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce']);
+// PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
+export const PIECE_A_REGARDER = 'piece_a_regarder';
+const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', PIECE_A_REGARDER]);
 export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>): boolean =>
   l.gabarit !== null && (PROMESSE_DE_SUITE.test(l.gabarit.normalize('NFC')) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
@@ -1660,6 +1692,11 @@ export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean
 // ligne passe le gel du fil repris (planification, envoi, réservation de la conversation) ; Gmail relu juste avant l'envoi annule toujours si l'équipe a
 // écrit depuis le message de la cliente.
 export const PREFIXE_REPRISE = 'reprise-';
+// AUTRES-CONVERSATIONS-1223 : conversations de la même cliente relues pour écrire cette réponse, gardées dans la clé (`reprise-passage-12+lu:<fil>,<fil>`). À l'envoi,
+// elles seules sont jugées sur ce que l'équipe a écrit DEPUIS le message de la cliente ; toute autre conversation reprise retient la réponse, comme avant (S4).
+const FILS_RELUS = '+lu:';
+export const suffixeFilsRelus = (fils: readonly string[]): string => (fils.length === 0 ? '' : `${FILS_RELUS}${fils.join(',')}`);
+export const filsRelusDe = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): string[] => l?.versionOmbre?.split(FILS_RELUS)[1]?.split(',') ?? [];
 export const estRedactionDeReprise = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_REPRISE) === true;
 // SUITE-FUTURLOG-1222 : rédaction d'une suite à la cliente après une réponse de Futurlog au ticket de son dossier, clé `reprise-futurlog-<id du mail>`
 // (une reprise : elle passe le gel). À l'envoi, seul un message de l'équipe écrit APRÈS la planification l'annule (l'équipe a pu écrire avant : la

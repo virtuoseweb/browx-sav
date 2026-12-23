@@ -16,7 +16,8 @@
 // qu'un de ses messages l'est). Le 21 décembre, deux messages d'un même dossier sur 3 décisions avaient coupé le flux 1. Planchers : au moins 3 dossiers en
 // cause (MIN_DOSSIERS_EN_CAUSE) et, pour le désaccord global, au moins 10 dossiers classés (MIN_DOSSIERS_GLOBAL). Seuil du désaccord porté de 25 à 35 % : la
 // mesure du 23 novembre au 23 décembre donne 31 dossiers sur 209 (15 %) en régime normal, 33 % au pire sur 3 jours, et 30 des 31 étaient déjà partis à
-// l'équipe. Sous un plancher, un taux au-dessus du seuil s'écrit en « Alerte sans ouverture » (journal, résumé du passage) sans ouvrir.
+// l'équipe. Sous un plancher, un taux au-dessus du seuil s'écrit en « Alerte sans ouverture » (journal, résumé du passage) sans ouvrir. Sauf taux extrême : au-delà de
+// 60 % de désaccord (SEUIL_EXTREME_PCT) avec au moins 3 dossiers en cause, le plancher de 10 dossiers ne protège plus, le disjoncteur s'ouvre.
 // Réouverture : jamais automatique. CLI `node --env-file=.env jobs/disjoncteur.ts --ouvrir N|precision|tous` (arrêt manuel) ou
 // `--fermer N|precision|tous --accord-simon` ; l'accord explicite de Simon est exigé et noté dans l'alerte ; les autres conditions de
 // §8.4 (jeu d'or à 0 erreur d'action, 20 actions consécutives en ombre) restent à vérifier à la main. La fenêtre de mesure repart de la
@@ -36,6 +37,7 @@ export const SEUIL_DESACCORD_AB_PCT = 35; // strictement au-dessus
 export const SEUIL_PREUVES_INVALIDES_PCT = 3; // strictement au-dessus
 export const MIN_DOSSIERS_EN_CAUSE = 3; // dossiers distincts, désaccord et preuves invalides, portée globale et par flux
 export const MIN_DOSSIERS_GLOBAL = 10; // dossiers classés sous lesquels le désaccord global n'est pas un taux (week-end, jour férié)
+export const SEUIL_EXTREME_PCT = 60; // strictement au-dessus : ouvre même sous MIN_DOSSIERS_GLOBAL, jamais sous MIN_DOSSIERS_EN_CAUSE
 export const PASSAGES_ECHEC_CONSECUTIFS = 2;
 export const MOTIF_PREUVE_INVALIDE = 'preuve_invalide';
 const ECHEC_CLASSIFIEUR = /^echec_classifieur_[AB]_(?:api|json_invalide)$/;
@@ -111,14 +113,16 @@ const mesures = (lignes: LigneDecision[], portee: string): Mesure[] => [
   { critere: 'preuves_invalides', ...preuvesInvalides(lignes), pct: SEUIL_PREUVES_INVALIDES_PCT, minTotal: 1 },
 ];
 
+const ouvreSur = (m: Mesure): boolean => depasse(m.n, m.total, m.pct, MIN_DOSSIERS_EN_CAUSE, m.minTotal) || depasse(m.n, m.total, SEUIL_EXTREME_PCT, MIN_DOSSIERS_EN_CAUSE);
+
 function criteresDeClassification(lignes: LigneDecision[], portee: string): Declenchement[] {
-  return mesures(lignes, portee).filter((m) => depasse(m.n, m.total, m.pct, MIN_DOSSIERS_EN_CAUSE, m.minTotal))
+  return mesures(lignes, portee).filter(ouvreSur)
     .map((m) => ({ portee, critere: m.critere, detail: `${m.critere} ${m.n}/${m.total} dossiers > ${m.pct} % ${fenetreTexte}` }));
 }
 
 // Au-dessus du seuil mais sous un plancher (portée globale seule). Alerte visible, aucune ouverture.
 export function casIsoles(lignes: LigneDecision[]): string[] {
-  return mesures(lignes, 'global').filter((m) => depasse(m.n, m.total, m.pct) && !depasse(m.n, m.total, m.pct, MIN_DOSSIERS_EN_CAUSE, m.minTotal))
+  return mesures(lignes, 'global').filter((m) => depasse(m.n, m.total, m.pct) && !ouvreSur(m))
     .map((m) => `${m.critere} ${m.n}/${m.total} dossiers : trop peu de cas (minimum ${MIN_DOSSIERS_EN_CAUSE}${m.minTotal > 1 ? ` sur ${m.minTotal}` : ''}), disjoncteur non ouvert`);
 }
 

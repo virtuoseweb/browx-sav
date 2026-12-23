@@ -1392,3 +1392,16 @@ describe('texteDuLogisticien', () => {
     assert.equal(texteDuLogisticien(`${MARQUEUR_ZENDESK}\n${'a'.repeat(2000)}`, null).length, 1501);
   });
 });
+
+// CASSE-PROCEDURE-1223 : une pièce envoyée plus haut dans la conversation est dite au rédacteur, sans son contenu.
+describe('echangesDuFil', () => {
+  it('message de la cliente avec pièce jointe : mention ajoutée, même sans texte ou coupé ; sans pièce, rien', async () => {
+    const { echangesDuFil } = await import('./entree.ts');
+    const { MENTION_PIECE } = await import('../core/anonymize.ts');
+    const lire = (...m: MessageGmail[]): string | null => echangesDuFil(fil(...m), BOITE, { messageIds: new Set(), gmailIds: new Set() }, Date.parse('2026-11-10T00:00:00Z'), (t) => t);
+    assert.equal(lire(msg({ texte: 'Le flacon est cassé.', piecesJointes: true }), msg({ de: BOITE, texte: 'Merci.' })), `Cliente : Le flacon est cassé.\n${MENTION_PIECE}\n\nÉquipe : Merci.`);
+    assert.equal(lire(msg({ texte: '', piecesJointes: true })), `Cliente : ${MENTION_PIECE}`);
+    assert.ok(lire(msg({ texte: 'a'.repeat(3000), piecesJointes: true }))!.endsWith(`…\n${MENTION_PIECE}`));
+    assert.equal(lire(msg({ texte: 'Bonjour' })), 'Cliente : Bonjour');
+  });
+});

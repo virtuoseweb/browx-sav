@@ -9,7 +9,7 @@
 // Données synthétiques seulement.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
+import { EN_TETE_AILLEURS, filsRelusDe, SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
 import { envoisDuFil } from '../../store/db.ts';
 import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
@@ -284,9 +284,31 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       const r = i.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION))).at(-1);
       assert.match(r ?? '', /<echanges>[\s\S]*Équipe : Bonjour, la prochaine session a lieu à Lyon/, JSON.stringify(i.comptes));
       assert.equal(i.comptes.autre_conversation_relue, 1);
+      assert.ok(r!.includes(EN_TETE_AILLEURS), 'le rédacteur sait que ces messages viennent d\'une autre conversation');
+      assert.equal(filsRelusDe({ versionOmbre: String(i.redactions.at(-1)!.version_ombre) }).length, 1, 'la conversation relue est gardée dans la clé');
       const [d] = await h.sql`select motif, version_routeur like '%+reprise_' as r from decisions where fil_id = ${neuf} order by id limit 1`;
       assert.deepEqual([d!.motif, d!.r], ['relance_dossier_suivi', true]);
       assert.deepEqual(i.envois.map((e) => [e.statut, e.detail]), depuis ? [['annule', 'reponse_equipe_autre_conversation']] : [['envoye', null]], JSON.stringify(i.comptes));
+    }
+  });
+
+  it('12 quater bis. une autre conversation reprise que la rédaction n\'a pas relue retient l\'envoi, même si l\'équipe y a écrit avant le message de la cliente (S4)', async () => {
+    const neuf = 'e0c0de0000fffe';
+    for (const relue of [true, false]) {
+      const i = await jouer({
+        reglages: { redaction_envoi: 'ombre' }, prefixe: reprise, passages: 2,
+        entre: async (hh, m, fil, cliente) => {
+          await regler(hh, { redaction_envoi: 'envoi' });
+          m.ecrireMessage(fil, { ...message({ id: `${fil}e2`, de: BOITE, date: new Date(Date.now() - 60_000), texte: 'Bonjour, la prochaine session a lieu à Lyon. Myriam', objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+          poser(m, { fil: neuf, cliente, id: `${neuf}m1`, texte: FORMATION, objet: 'Formation', sortie: classement({ intention: 'autre_sav', passages: [FORMATION.slice(0, 40)] }) });
+          // La ligne perd la trace des conversations relues au moment où l'envoi est planifié : l'envoi doit alors juger toute la fenêtre.
+          if (!relue) await hh.sql.unsafe(`create or replace function sans_relus() returns trigger language plpgsql as $$ begin
+              update redactions set version_ombre = split_part(version_ombre, '+lu:', 1); return new; end $$;
+            create trigger sans_relus before insert on envois for each row execute function sans_relus()`);
+        },
+      });
+      if (!relue) await h.sql.unsafe('drop trigger sans_relus on envois; drop function sans_relus()');
+      assert.deepEqual(i.envois.map((e) => [e.statut, e.detail]), relue ? [['envoye', null]] : [['annule', 'reponse_equipe_autre_conversation']], JSON.stringify(i.comptes));
     }
   });
 
@@ -295,8 +317,8 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const compta = 'Bonjour, votre dossier de TVA est en cours, nous attendons le numéro avant de poursuivre la démarche.';
     const lue = await jouer({ reglages: { redaction_envoi: 'envoi' }, prefixe: reprise, textes: [compta], sortie: { intention: 'hors_perimetre' as const } });
     assert.deepEqual([lue.redactions.length, lue.m.envoyes.length, lue.aTraiter, lue.comptes.redaction_non_tentee_reprise_hors_sav], [0, 0, 1, 1], JSON.stringify(lue.comptes));
-    const ouverte = (avecCommande: boolean) => jouer({
-      reglages: { redaction_envoi: 'envoi' }, textes: [compta],
+    const ouverte = (avecCommande: boolean, texte = compta) => jouer({
+      reglages: { redaction_envoi: 'envoi' }, textes: [texte],
       prefixe: (m, fil, cliente) => {
         m.ecrireMessage(fil, { ...message({ id: `${fil}e0`, de: BOITE, date: new Date(Date.now() - 86_400_000), texte: 'Bonjour, où en est le dossier ? Myriam', objet: 'Question' }), labelIds: ['SENT'], a: [{ nom: 'Contact', adresse: cliente }] });
         if (avecCommande) m.commandes.set('#19545', commande('#19545', cliente));
@@ -304,6 +326,8 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     });
     const sans = await ouverte(false);
     assert.deepEqual([sans.redactions.length, sans.m.envoyes.length, sans.comptes.redaction_envoi_non_tentee_hors_sav], [0, 0, 1], JSON.stringify(sans.comptes));
+    const cite = await ouverte(false, 'Bonjour, le colis de la commande #19545 est bloqué chez nous, pouvez-vous nous confirmer son adresse ?');
+    assert.deepEqual([cite.redactions.length, cite.m.envoyes.length, cite.comptes.redaction_envoi_non_tentee_hors_sav], [0, 0, 1], `un transporteur cite un n° : ${JSON.stringify(cite.comptes)}`);
     const avec = await ouverte(true);
     assert.deepEqual([avec.redactions.length, avec.comptes.redaction_envoi_non_tentee_hors_sav], [1, undefined], 'une cliente connue à qui nous avons écrit les premiers reste servie');
   });

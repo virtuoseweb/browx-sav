@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -1726,10 +1726,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // des envois récents (FENETRE_JOURS, celle de R4), la réponse automatique est retenue et rendue à l'équipe, motif propre. Un brouillon seul de l'équipe retient aussi (motif du brouillon).
     // Frère introuvable (404) : ignoré ; autre lecture en échec : la ligne attend (relue au passage suivant).
     const depuisFenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS);
-    // AUTRES-CONVERSATIONS-1223 : une rédaction de reprise a lu ce que l'équipe a écrit AVANT le message de la cliente ; elle n'est retenue que par une réponse écrite depuis.
-    const litLesEchanges = estRedaction && l.redactionId != null && estRedactionDeReprise(await o.redaction?.relire(l.redactionId));
+    // AUTRES-CONVERSATIONS-1223 : une rédaction qui a relu une de ces conversations connaît ce que l'équipe y a écrit AVANT le message de la cliente ; celle-là ne la retient
+    // que par une réponse écrite depuis. Toute autre conversation reprise, jamais relue, retient comme avant.
+    const relus = new Set(estRedaction && l.redactionId != null ? filsRelusDe(await o.redaction?.relire(l.redactionId)) : []);
     const reprisSansNumero = await o.depot.filsReprisSansNumero?.(l.id, depuisFenetre) ?? [];
-    const dansReprise = await freresDansGmail(reprisSansNumero, litLesEchanges ? depuisClient : depuisFenetre, l.filId, 'envoi');
+    const dansNonRelus = await freresDansGmail(reprisSansNumero.filter((x) => !relus.has(x)), depuisFenetre, l.filId, 'envoi');
+    const dansReprise = dansNonRelus ?? await freresDansGmail(reprisSansNumero.filter((x) => relus.has(x)), depuisClient, l.filId, 'envoi');
     if (dansReprise === 'attendre') return;
     if (dansReprise === 'reponse_deja_partie_autre_fil') return annuler('reponse_equipe_autre_conversation');
     // S4-REPRISE-BROUILLON-SEUL-NON-PROUVE (décision par délégation, docs/decisions-delegation.md) : un fil repris par un brouillon seul de l'équipe est décidé `fil_humain`

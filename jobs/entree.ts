@@ -96,7 +96,7 @@ import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.t
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { ETAT_LIVRE } from '../core/suivi-reclamation.ts';
 import { faitDeSuivi } from '../core/suivi-transporteur.ts';
-import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
+import { MENTION_PIECE, citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
@@ -1669,10 +1669,12 @@ export const ECHANGES_MAX = 8;
 const ECHANGE_CARACTERES = 1200;
 export function echangesDuFil(fil: Pick<FilGmail, 'messages'>, boite: string, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>, avant: number, retirerCitations: (t: string) => string): string | null {
   const lignes = fil.messages.filter((m) => m.date < avant).slice(-ECHANGES_MAX).flatMap((m) => {
-    const t = retirerCitations(m.texte).replace(/\s+\n/g, '\n').trim();
+    const ecrit = retirerCitations(m.texte).replace(/\s+\n/g, '\n').trim();
+    const court = ecrit.length > ECHANGE_CARACTERES ? `${ecrit.slice(0, ECHANGE_CARACTERES)}…` : ecrit;
+    const t = m.piecesJointes ? `${court}\n${MENTION_PIECE}`.trim() : court;
     if (t === '') return [];
     const qui = deLEquipe(m, boite) ? (estNotreEnvoi(m, nos) ? 'Service' : 'Équipe') : deNotreCoteBrut(m, boite) ? null : 'Cliente';
-    return qui === null ? [] : [`${qui} : ${t.length > ECHANGE_CARACTERES ? `${t.slice(0, ECHANGE_CARACTERES)}…` : t}`];
+    return qui === null ? [] : [`${qui} : ${t}`];
   });
   return lignes.length === 0 ? null : lignes.join('\n\n');
 }

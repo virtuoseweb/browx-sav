@@ -134,6 +134,11 @@ describe('un merci après la réponse de l\'équipe ne lui rend pas la demande',
     }
     for (const t of ['Thanks, when will it arrive', 'Thanks but I need a refund', 'Thank you?', 'Hi, thanks for the update, please cancel my order', 'Gracias, pero no ha llegado']) assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), RENDU, t);
   });
+  it('merci étranger que ni A ni B ne lit sans demande, ou plainte tournée en merci : l\'équipe', () => {
+    assert.equal(jour(entree('Hola, muchas gracias', { A: classifieur(), B: classifieur() })), RENDU);
+    for (const t of ['Parcel lost, thanks', 'Never received, thank you', 'Thanks for nothing', 'Wrong item thanks']) assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), RENDU, t);
+    for (const t of ['Merci, je suis en attente du colis', 'Merci, il faut me répondre', 'Merci, il faudrait un geste']) assert.equal(jour(entree(t)), RENDU, t);
+  });
   it('une demande, un manque, un doute ou une pièce : toujours l\'équipe', () => {
     for (const t of [
       'Merci, et mon colis ?', 'Merci pour votre réponse mais je veux être remboursée', 'Merci, je n\'ai toujours rien reçu', 'Merci de me rembourser', 'Merci, j\'attends votre retour',
