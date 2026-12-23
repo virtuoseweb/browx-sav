@@ -363,12 +363,13 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   // exclusionDure rend `pieces_rattachees` avant de lire la santé : la santé est relue plus bas (familles, signaux, texte).
   let pieceLue: string | null = null;
   if (apresRecours) {
-    const dure = exclusionDure({ entree, sortie, texte, ombre: true });
+    const dure = exclusionDure({ entree, sortie, texte, ombre: true, masqueOriginalAdmis: true });
     pieceLue = dure === 'pieces_rattachees' ? pieceLueAccusable(entree, sortie) : null;
     if (pieceLue !== null) e.levees?.push(`piece_lue_${pieceLue}`);
     else if (dure !== null) return `dure_${dure}`;
   }
   if ((entree.contexte.fluxCoupes ?? []).includes(FLUX_REDACTION)) return 'flux_coupe';
+  if ((entree.lecture?.masquesDansOriginal ?? 0) > 0) e.levees?.push('masque_original'); // MASQUE-ORIGINAL-1223
   if (sortie.urgente) e.levees?.push('urgence');
   if (estAutomate(entree)) return 'automate';
   if (entree.expediteur.adresseBrowX) return 'notre_adresse';
@@ -406,7 +407,7 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (A.instructionDetectee || B.instructionDetectee) return 'consigne';
   // Exclusions dures sur le chemin du moteur aussi : une pièce lue neutre (pieceLueSansObjet) passe, toute autre pièce ferme (`piece_ou_levee`).
   if (!apresRecours) {
-    const dure = exclusionDure({ entree, sortie, texte, ombre: true });
+    const dure = exclusionDure({ entree, sortie, texte, ombre: true, masqueOriginalAdmis: true });
     if (dure === 'pieces_rattachees') return 'piece_ou_levee';
     if (dure === 'consigne_ia') return 'consigne';
     if (dure === 'sante') return 'sante';

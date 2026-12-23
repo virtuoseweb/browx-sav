@@ -190,6 +190,7 @@ gardent leur lecture sans reclassification).
    (texte de la cliente, en-tête) garde le veto ; une règle de style, un HTML trop long ou des caractères invisibles le gardent toujours. Le
    texte masqué n'est jamais transmis, exempté ou non. Le fil reste une exception `texte_masque` (garde de lecture élargie, R12 c). Compté par
    passage (`lecture_masques_dans_original`) ; raisonnement : `jobs/entree.ts`, `lireTexteMessage`.
+   **2026-12-23 (`MASQUE-ORIGINAL-1223`) :** cette garde ne ferme plus la rédaction de la voie C (`core/exclusions-dures.ts`) ; la route du jour et le dernier recours sont inchangés.
 2. **Pièce jointe** (`hasAttachments`, défini en R12 d : images en ligne comprises). Jamais `sans_demande`, jamais `CLOS`. Fil en attente de pièces (flux 3 après T4, flux 4 après
    T7) : les pièces sont rattachées au dossier **sans reclassification**, l'état passe à `a_valider`, une fiche de validation humaine
    est créée (flux 3 étapes 3 et 3 bis, flux 4 étape 6), quel que soit le texte (« Merci » compris), après la lecture déterministe de R12 e (résolution, familles, signaux, autres n°, annulation) qui ouvre la fiche sur « texte à lire ». Ailleurs : exception
