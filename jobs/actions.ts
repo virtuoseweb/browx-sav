@@ -87,6 +87,7 @@ import { gestes as tableGestes } from '../store/schema-gestes.ts';
 import { and, eq } from 'drizzle-orm';
 import type { PieceJointe, Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
+import { questionHorsT7 } from '../core/question-en-plus.ts';
 import { BROUILLONS_BROWX, MESSAGES_ATTENTE, brouillonFerme } from '../core/route/types.ts';
 import type { CodeAction, CodeMessage, TicketsCommande } from '../core/route/types.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
@@ -146,7 +147,7 @@ import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel, sansBrouillons } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
-import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
+import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois, texteDuMessage } from './entree.ts';
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -835,14 +836,23 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // (jobs/envoi-manuel.ts, controlerFilManuel : cet envoi ne refuse pas sa réponse).
   // ATTENTE-IA-1222 : de même pour une réponse de l'IA qui annonce une vérification ou un geste (core/redaction.ts annonceUneSuite, texte relu par son id) ;
   // illisible : tenue pour une attente (la demande reste visible, jamais une promesse sans personne).
-  const estAttente = async (l: { codeMessage: string; redactionId?: number | null }): Promise<boolean> => {
+  // QUESTION-EN-PLUS-1223 : de même pour T7 quand la cliente pose aussi une question à laquelle T7 ne répond pas (`ecrit` : ses messages, relus dans le fil).
+  const estAttente = async (l: { codeMessage: string; redactionId?: number | null }, ecrit: () => string): Promise<boolean> => {
     if ((MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage)) return true;
+    if (l.codeMessage === 'T7') return questionHorsT7(ecrit());
     if (!estCodeRedaction(l.codeMessage)) return false;
     const r = l.redactionId == null || o.redaction === undefined ? null : await o.redaction.relire(l.redactionId).catch(() => null);
     return r === null || annonceUneSuite(r);
   };
-  const exceptionAttente = (l: { messageId: string; filId: string; demandeurHache: string | null }): ExceptionEnvoi => ({
-    cle: `attente:${l.messageId}`, filId: l.filId, motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente (2026-11-16)', urgente: false,
+  // Ses messages depuis notre dernier e-mail, jusqu'à celui auquel nous répondons (`avant` : rang de notre réponse dans le fil, ou sa fin).
+  const ecritParLaCliente = (fil: FilGmail, avant: number): string => {
+    const lus: string[] = [];
+    for (let k = avant - 1; k >= 0 && !deNotreCoteBrut(fil.messages[k]!, o.boite); k--) lus.unshift(texteDuMessage(fil.messages[k]!, o.boite).texte);
+    return lus.join('\n\n');
+  };
+  const exceptionAttente = (l: { messageId: string; filId: string; demandeurHache: string | null; codeMessage: string }): ExceptionEnvoi => ({
+    cle: `attente:${l.messageId}`, filId: l.filId, motif: 'reponse_attente_suite_equipe', urgente: false,
+    regle: l.codeMessage === 'T7' ? '§3.1 livré non reçu, question en plus (QUESTION-EN-PLUS-1223)' : '§3.1 réponse d\'attente (2026-11-16)',
     demandeurHache: l.demandeurHache,
   });
 
@@ -1863,7 +1873,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (sur && arretGmail(e)) throw e;
       return;
     }
-    if (await estAttente(l)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
+    if (await estAttente(l, () => ecritParLaCliente(fil, i + 1))) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
     else await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
     reels++;
     compter('envoi_envoye');
@@ -3128,7 +3138,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
         const issue: IssueEnvoi = { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) };
-        if (await estAttente(l)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
+        const rang = fil.messages.findIndex((m) => m.id === trouve.id);
+        if (await estAttente(l, () => ecritParLaCliente(fil, rang < 0 ? fil.messages.length : rang))) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
         else await o.depot.issue(l.id, issue, ['prevu', 'ambigu']);
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {

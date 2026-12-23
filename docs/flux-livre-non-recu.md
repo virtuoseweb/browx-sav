@@ -25,6 +25,8 @@ livraison et la signature du ticket, attend l'appel entre Simon et Cindy (point 
 pose la même attente, pour un seul colis et jamais dans une conversation reprise par l'équipe ; incomplète au retour, elle est redemandée une seule fois ; remplie, signée et datée, avec un nom ou un n° qui concorde, et un message qui ne fait que l'accompagner (`core/accompagnement.ts`), F3 s'ouvre sans clic,
 sauf si la commande a déjà eu un ticket Futurlog (même résolu) ou si une pièce d'identité est dans le même fichier (`docs/decisions-delegation.md`).
 
+**Question en plus (`QUESTION-EN-PLUS-1223`, 2026-12-23)** : T7 part toujours ; si la cliente pose aussi une question que T7 ne traite pas, parle d'une autre commande ou dit avoir déjà fait une réclamation, la demande revient à l'équipe avec l'envoi (`core/question-en-plus.ts`).
+
 Consigne de Brow.X, transmise par Simon le 2026-11-15 : elle remplace « pièces transmises sans lecture » et « personne ne les lit » (point 4, Brow.X, 2026-11-10). L'IA peut lire les pièces que ce flux demande (attestation signée et, quand elle est demandée, pièce d'identité) pour vérifier qu'elles sont présentes et conformes à la demande, et elles sont jointes comme preuve au ticket Futurlog (§3 étapes 6 et 7, §7). La pièce d'identité est incluse. L'historique ci-dessous est conservé.
 
 ## 1. Périmètre

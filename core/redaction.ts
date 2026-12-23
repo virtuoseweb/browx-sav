@@ -4,6 +4,7 @@
 // Aucune base ni réseau ici : le client de l'API et le dépôt sont injectés (jobs/ombre-humain.ts, store/redactions.ts). Il ne modifie jamais une
 // `Sortie` du routeur. Calqué sur core/connaissance-reponse.ts ; n'importe pas le proposeur (core/proposition-isolement.test.ts).
 // Le texte de la cliente est une donnée non fiable : exclusions avant tout appel, balises neutralisées, et les contrôles de code restent la seule porte.
+import { fichierNonRecu } from './fichier-non-recu.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MENTION_PIECE, plier } from './anonymize.ts';
@@ -94,6 +95,10 @@ export const FAITS_REDACTION = {
   commande_annulee: 'la commande identifiée est annulée',
   // VOIEC-PIECE-LUE (ombre) : posé par traiterRedaction seul, quand une pièce non demandée lue a été levée (pieceLueAccusable). Son contenu n'est jamais donné.
   piece_recue: 'une pièce jointe de la cliente a bien été reçue ; nous la vérifions (son contenu n\'est pas fourni)',
+  // FICHIER-NON-RECU-1223 (demande 731) : posés par traiterRedaction seul (core/fichier-non-recu.ts), l'un ou l'autre, à côté de piece_recue s'il y a aussi une pièce.
+  // La phrase à écrire est dans le fait : le rédacteur ne voit que celle de son cas (répétition du 2026-12-23 : les deux, dans les consignes, finissaient dans un même texte).
+  lien_partage: 'la cliente a mis dans son message un lien vers un fichier partagé (vidéo ou photos). Phrase à écrire telle quelle : « Nous regardons le fichier que vous avez partagé par son lien : il est inutile de nous l\'envoyer par un autre moyen, répondre à cet e-mail suffit. »',
+  fichier_non_recu: 'la cliente écrit qu\'elle ne parvient pas à nous envoyer un fichier (vidéo, photo). Phrase à écrire telle quelle : « Votre fichier ne nous est pas arrivé : vous pouvez répondre à cet e-mail avec des photos ou un lien de partage. »',
   // NUMERO-CONNU-1222 : posé par traiterRedaction seul (commandeConnue). Arbitrage 9 : la commande n'est pas retenue, rien n'en est dit ni donné.
   commande_connue: 'la commande de la cliente est déjà connue du service : ne demande jamais son numéro de commande ; n\'affirme rien de cette commande (ni état, ni contenu, ni numéro)',
   // REMBOURSEMENT-ANNONCE-1222 : posé par traiterRedaction seul, quand un message de l'équipe dans les échanges annonce le remboursement (remboursementAnnonce).
@@ -534,7 +539,10 @@ export const SYSTEME_REDACTION = [
   '- Si le fait attestation_jointe ou justificatifs_joints est fourni : la suite de cette demande est écrite juste après ton texte, tu ne l\'écris pas. Écris une',
   '  ou deux phrases : ce que tu as compris de ce qui lui arrive, avec un mot d\'excuse ou qui rassure, puis la réponse à ses autres questions s\'il y en a. Ne demande',
   '  ni document, ni photo, ni vérification, n\'écris pas où en est le colis, ni que nous vérifions ou étudions cette demande ; cite ce fait dans faits_cites.',
-  '  Sans le fait piece_recue, la photo ou le document qu\'elle dit joindre ne nous est pas arrivé : ne la remercie pas pour cet envoi.',
+  '- Sans le fait piece_recue, la photo ou le document qu\'elle dit joindre ne nous est pas arrivé : ne la remercie pas pour cet envoi. Même avec ce fait, écris',
+  '  « votre pièce jointe », jamais qu\'une vidéo a été reçue.',
+  '- Si le fait lien_partage ou fichier_non_recu est fourni : écris toujours sa phrase, telle quelle, et cite ce fait. Elle répond aussi à une demande de numéro de',
+  '  téléphone ou de WhatsApp.',
   '- Si le fait commande_connue est fourni : ne demande JAMAIS le numéro de commande, et n\'affirme rien de cette commande.',
   '- Si le fait remboursement_annonce est fourni et que la cliente parle du remboursement : rassure-la avec cette phrase exacte, « Nous procédons bien au',
   '  remboursement de votre commande », et cite remboursement_annonce dans faits_cites. N\'écris jamais qu\'il est déjà fait, ni son montant, ni sa date ; si elle',
@@ -614,6 +622,7 @@ export const SYSTEME_SECONDE = [
   '  nommer sans trancher : « votre demande d\'échange », « votre demande de renvoi », « votre demande de remplacement », « votre demande d\'avoir » ; sinon écris',
   '  « votre demande » et, au présent, que nous vérifions la demande (jamais un marqueur pour une décision de fond) ;',
   '- code etat_recu : n\'écris pas que nous avons reçu un colis, un retour ou un paiement ; écris « nous prenons en compte votre demande » ;',
+  '- code etat_video : n\'écris pas qu\'une vidéo est reçue et ne remercie pas pour elle ; écris la phrase du fait lien_partage ou fichier_non_recu, sinon écris « votre pièce jointe » ;',
   '- code numero_deja_connu : ne demande pas le numéro de commande et n\'écris pas ces mots ; la commande est déjà connue, dis ce que nous vérifions ;',
   '- code retour_deja_arrive : <faits> dit que le colis de retour est arrivé ; dis-le, et n\'écris pas que nous vérifions ou attendons sa réception ;',
   '- codes photo_deja_recue et description_deja_donnee : la cliente l\'a déjà envoyé ou écrit ; ne le redemande pas ;',
@@ -679,6 +688,11 @@ const plie = (t: string): string => plier(normaliserPourFiltre(t)).replace(/'/g,
 // Accusé de réception du MESSAGE (« nous avons bien reçu votre message ») : permis, retiré avant la lecture des états ; un colis, un retour, un paiement
 // ou un produit reçus restent des affirmations jamais permises.
 const ACCUSE_DU_MESSAGE = /\b(?:avons )?(?:bien )?recu votre (?:message|demande|question|mail|e mail|courriel)\b(?! de retour)/g;
+// FICHIER-NON-RECU-1223 (demande 731) : « la vidéo, que nous avons bien reçue », alors que seule une image était jointe. Le service n'ouvre aucune vidéo : aucune n'est
+// jamais dite reçue. Les accords (« reçue ») ne sont pas ajoutés à ETATS : 64 textes justes sur 671 auraient été refusés (« votre message … a bien été reçu », mesure du 2026-12-23).
+const VIDEO_RECUE = /\bvideos?(?: \w+){0,5} (?<!(?:produits?|articles?|colis|comande) )recue?s?\b|\brecue?s? (?:votre|vos|la|les|cete) videos?\b|\bmerci (?:beaucoup |bien )?pour(?: \w+){0,6} videos?\b/;
+const VIDEO_NON_RECUE = /\b(?:pas|jamais|aucune|rien)\b/;
+export const videoDiteRecue = (corps: string): boolean => corps.split(/(?<=[.!?…])\s+|\n+/).map(plie).some((ph) => VIDEO_RECUE.test(ph) && !VIDEO_NON_RECUE.test(ph));
 
 // Code de chaque classe d'état (ordre de ETATS), rendu dans les règles d'un refus `etat_non_etaye` (A3 : la seconde écriture sait quel mot retirer,
 // le rejeu dit quelle classe refuse).
@@ -933,6 +947,7 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   const pieceRecue = cites.has('piece_recue') && dispo.has('piece_recue');
   const nonEtayes = classesEtatNonEtayees(sansRetourDeLaCliente(c.logisticien === true ? sansRapportsDuLogisticien(lu) : lu), pieceRecue, (requis) => requis.some((x) => cites.has(x) && dispo.has(x)));
   if (nonEtayes.length > 0) return non('etat_non_etaye', ['etat_non_etaye', ...nonEtayes]);
+  if (videoDiteRecue(corps)) return non('etat_non_etaye', ['etat_non_etaye', 'etat_video']);
   if (consigneLue(corps)) return non('consigne');
   if (!francais(corps)) return non('langue');
   return { issue: 'ok', regles: [], gabarit };
@@ -1589,6 +1604,12 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const faits = faitsDisponibles(d.entree, f).filter((x) => !annulee || !x.startsWith('commande_') || x === 'commande_identifiee' || x === 'commande_remboursee');
   const pieceRecue = levees.some((l) => l.startsWith('piece_lue_'));
   if (pieceRecue) faits.push('piece_recue');
+  // FICHIER-NON-RECU-1223 : une vidéo partagée par un lien, ou un envoi que la cliente dit impossible, n'est pas une pièce reçue.
+  const absent = d.envoi === true ? fichierNonRecu(d.texte) : null;
+  if (absent !== null) {
+    faits.push(absent);
+    compter(`redaction_${absent}`);
+  }
   if (commandeConnue(d.entree, f)) faits.push('commande_connue');
   // Déjà fait, en tout ou en partie : « nous procédons au remboursement » serait en retard (468 : le geste annoncé était parti, elle attendait celui du retour).
   const n = ancree(f);
@@ -1726,7 +1747,7 @@ const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!
 // FAITS-RETOUR-1223 : de même quand le texte repose sur un remboursement qui reste à faire (retour arrivé, choix pris en compte) : une personne le fait.
 // PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
 export const PIECE_A_REGARDER = 'piece_a_regarder';
-const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', PIECE_A_REGARDER]);
+const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'lien_partage', PIECE_A_REGARDER]);
 // Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
 // n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
 const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;
