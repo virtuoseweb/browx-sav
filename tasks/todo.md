@@ -1,5 +1,20 @@
 # Suivi · Brow.X SAV
 
+## Premiers envois réels (Brow.X, 2026-12-22)
+
+- [x] `ACTUALISATION-NAVIGATION-1222` : naviguer pendant une actualisation (PR 66).
+- [x] `NUMERO-CONNU-1222`, `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`, `VOIX-SAV-1222`, `RESUME-REPONSE-IA-1222`, `ATTENTE-IA-1222`, couleurs Futurlog (`docs/decisions-delegation.md`).
+- [x] `MOINS-A-L-EQUIPE-1222` : messages à plusieurs demandes, pièce jointe d'avance, réécriture, second essai. Restent : `suite_envoi` (Simon), langue de la réponse.
+- [x] `LIVRAISON-APRES-REPONSE-1222` : colis livré après notre réponse, la cliente est prévenue. Reste : conversations répondues par l'équipe (décision de Simon).
+- [x] `REMBOURSEMENT-PREPARE-1222` : fiche à confirmer quand l'équipe a annoncé le remboursement. Reste : ouvrir le remboursement au clic (Simon).
+- [x] `COMMANDE-CONVERSATION-1223` : l'IA se sert du n° écrit plus haut dans la conversation (état du colis, lien) et sait dire qu'un remboursement est fait.
+- [x] `LITIGES-FUTURLOG-1222` : écran « Litiges Futurlog » (`/litiges`, migration 0105, bouton sur la page d'une demande) ; rien ne part vers Futurlog. « À vérifier » lit aussi les remboursements faits dans Shopify ; « Pas un litige » écarte une commande.
+
+
+## Naviguer pendant une actualisation (ACTUALISATION-NAVIGATION-1222, Simon, 2026-12-22)
+
+- [x] Un clic dans le menu depuis l'écran d'avancement y ramenait quelques secondes plus tard : la balise meta refresh armait un minuteur sur le document, qu'une navigation interne n'annule pas. L'écran se relit par `components/rafraichir.tsx`, démonté au départ ; garde `application/lib/actualisation-navigation.spec.ts`. Prouvé en local dans un navigateur (avant : rechargé 4 s après l'arrivée sur Stocks ; après : 20 s sur Stocks puis Clientes sans retour ; l'écran suit toujours l'étape et la fin). Filet vertical qui traversait les étapes retiré.
+- [x] L'apprentissage de l'IA, qui suit chaque passage, et les passages courts (un fil, une campagne, réponses manuelles) étaient annoncés comme une actualisation : `application/lib/progression.ts` les écarte. Base : `application/lib/progression-base.spec.ts` (4 cas ; ne tourne qu'avec `SAV_TEST_DATABASE_URL`, donc pas en CI).
 
 ## Réunion du 2026-12-17 et demandes du 2026-12-19 au soir
 

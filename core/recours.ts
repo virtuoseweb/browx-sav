@@ -226,6 +226,19 @@ export interface Relecture {
 // Message mêlé, et relecture : chaque lecture (A, puis B) routée seule ; une lecture qui rend une exception à faits donne ses faits.
 // Pièce lue neutre sur l'exception d'origine (Diagnostic.pieceNeutre, contrat du lot des pièces) : recopiée dans chaque fait relu, sinon admissibles ne
 // filtrerait plus les codes par la pièce (une photo qui contredit le modèle).
+// MOINS-A-L-EQUIPE-1222 : faits sobres d'un message dont chaque lecture, relue seule, ne rend aucun constat (elle mène à un modèle). Commande retenue, identité
+// et n° viennent du diagnostic du vrai routeur ; ni famille ni signal n'est inventé (exclusionRedaction relit le texte). La lecture qui ancre la commande
+// d'abord, sinon A, sinon B. Null : aucune lecture.
+export function faitsSobres(entree: Entree, motif: string): FaitsReprise | null {
+  const lues = [entree.A, entree.B].filter((c): c is NonNullable<Entree['A']> => c !== null).map((c) => ({ c, d: routerLecture(entree, c, motif).diagnostic }));
+  const l = lues.find((x) => x.d.identiteConfirmee === true && x.d.numeroRetenu !== null) ?? lues[0];
+  return l === undefined ? null : {
+    exceptionOrigine: motif, intention: l.c.intention, numeroRetenu: l.d.numeroRetenu, numeroFaible: l.d.numeroFaible, numerosStricts: l.d.numerosStricts.length,
+    numerosNonAncres: 0, familles: [], signaux: [], sousType: null, citationPresente: false, objetDeReponse: false, commandeAvantMessage: true, remboursement: false,
+    identiteConfirmee: l.d.identiteConfirmee, vetosTexte: [], paysTiersListe: false,
+  };
+}
+
 export function relireLectures(entree: Entree, motif: string, pieceNeutre = false): Relecture {
   const r: Relecture = { faits: [], sansFaits: [] };
   const vues = new Set<string>();

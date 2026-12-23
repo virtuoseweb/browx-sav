@@ -207,12 +207,14 @@ export type RefusReservation = RefusEnvoi | 'sujet_pris';
 
 // ESCALIER-REDACTION-1222 : ligne `REDACTION` (ou `REDACTION:<id>`) d'une rédaction de reprise (core/redaction.ts codeRedactionDe, PREFIXE_REPRISE ; module
 // non importé ici). Rend la clé de sa simulation (`reprise-…`), sinon null.
-async function redactionDeReprise(tx: Ecrivain, envoiId: number): Promise<string | null> {
+async function versionDeRedaction(tx: Ecrivain, envoiId: number, prefixe: string): Promise<string | null> {
   // SQL brut : store/schema-redaction.ts importe core/redaction.ts (client d'IA), que ce module ne doit jamais charger (core/connaissance-isolement.test.ts).
   const [l] = await tx.select({ version: sql<string>`(select "r"."version_ombre" from "redactions" "r" where "r"."id" = ${envois.redactionId})` }).from(envois)
-    .where(and(eq(envois.id, envoiId), sql`exists (select 1 from "redactions" "r" where "r"."id" = ${envois.redactionId} and "r"."version_ombre" like 'reprise-%')`)).limit(1);
+    .where(and(eq(envois.id, envoiId), sql`exists (select 1 from "redactions" "r" where "r"."id" = ${envois.redactionId} and "r"."version_ombre" like ${`${prefixe}%`})`)).limit(1);
   return l?.version ?? null;
 }
+const redactionDeReprise = (tx: Ecrivain, envoiId: number): Promise<string | null> => versionDeRedaction(tx, envoiId, 'reprise-');
+const PREFIXE_LIVRAISON = 'livraison-'; // core/redaction.ts, non importé ici
 const estCodeRedaction = (code: string): boolean => code === 'REDACTION' || code.startsWith('REDACTION:');
 // Code écrit dans `etapes_conversation` (CHECK etapes_conversation_modele) : `REDACTION` pour toute rédaction, reprise comprise.
 const codeEtape = (code: string): string => (estCodeRedaction(code) ? 'REDACTION' : code);
@@ -243,7 +245,10 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   const prisSur = async (sujet: string) => (await tx.select({ id: etapesConversation.id }).from(etapesConversation)
     .where(and(eq(etapesConversation.dossierId, e.dossierId!), eq(etapesConversation.sujet, sujet), ne(etapesConversation.evenement, evenement),
       isNotNull(etapesConversation.codeModele), inArray(etapesConversation.issue, ['prevu', 'envoye']))).limit(1))[0];
-  let sujet = reprise?.startsWith(PREFIXE_SUITE_FUTURLOG) === true ? cleEvenement('mail_futurlog', reprise.slice(PREFIXE_SUITE_FUTURLOG.length)) : sujetEnvoi(e.messageGmail, evenement);
+  // LIVRAISON-APRES-REPONSE-1222 : l'annonce de livraison (clé `livraison-<id de l'envoi suivi>`) suit une réponse déjà partie au même message : l'événement
+  // nouveau est la livraison, une seule annonce par réponse suivie. Elle ne passe pas le gel (ce n'est pas une reprise).
+  const livraison = reprise === null && estCodeRedaction(e.code as string) ? await versionDeRedaction(tx, envoiId, PREFIXE_LIVRAISON) : null;
+  let sujet = livraison !== null ? cleEvenement('message', livraison) : reprise?.startsWith(PREFIXE_SUITE_FUTURLOG) === true ? cleEvenement('mail_futurlog', reprise.slice(PREFIXE_SUITE_FUTURLOG.length)) : sujetEnvoi(e.messageGmail, evenement);
   let pris = await prisSur(sujet);
   if (pris !== undefined && suite !== undefined) {
     const [precedent] = await tx.select({ code: etapesConversation.codeModele }).from(etapesConversation)

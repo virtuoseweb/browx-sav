@@ -40,6 +40,7 @@ export const NAVIGATION = {
   journal: 'Journal du jour',
   colisRevenus: 'Colis revenus', // STOCKS-RETOURS-1202 : retours lus à l'entrepôt
   commandesNonExpediees: 'Non expédiées', // COMMANDES-NON-EXPEDIEES-1219
+  litiges: 'Litiges Futurlog', // LITIGES-FUTURLOG-1222
   stocks: 'Stocks', // STOCKS-RETOURS-1202 : stock de chaque produit à l'entrepôt
   parcours: 'Parcours', // éditeur de flux en blocs (2026-12-15) : chaque sujet et ses réponses, construits depuis le code
 } as const;
@@ -465,6 +466,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   classification_absente: LECTURE_EN_ECHEC, preuve_invalide: PAS_COMPRIS,
   // Précision (T9), les cinq motifs de la demande de précision à la cliente.
   precision_divergente: QUESTION, seconde_t9_interdite: QUESTION, t9_pas_premier_envoi: QUESTION, t9_reprise_impossible: QUESTION, t9_precision: QUESTION,
+  // MERCI-APRES-REPONSE-1223 (core/route.ts MOTIF_MERCI).
+  remerciement_apres_reponse: 'La cliente vous remercie : il n’y a rien à répondre.',
   // Brouillon de suivi refusé au passage de 19 h 30 (code `brouillon_t1_a_16h` conservé), hors 11 h.
   brouillon_t1_a_16h: REPORTEE, brouillon_t1_hors_11h: REPORTEE,
   // État logistique inconnu, États incohérents.
@@ -1152,6 +1155,7 @@ export const DEMANDE = {
   fait: 'Ce que le service a fait, en résumé',
   lu: 'Le service a lu le message et l’a classé.',
   laisseePourVous: 'Le service n’a pas répondu seul : la demande vous attend.',
+  redigeeParIA: 'Aucune réponse type ne convenait : l’IA a écrit la réponse.',
   laisseePourVousRaison: (raison: string) => `Le service n’a pas répondu seul, la demande vous attend. Pourquoi : ${raison}.`,
   marqueeReglee: 'Votre équipe a cliqué « C’est réglé ».',
   rienFait: 'Rien pour l’instant.',
@@ -1798,6 +1802,8 @@ export const ENQUETE_EQUIPE = {
     reprise_equipe: 'À faire : reprendre la demande vous-même, je n’ai pas pu trancher.',
     aucune: 'Rien à faire pour l’instant.',
   },
+  // RESUME-REPONSE-IA-1222 : l'IA a répondu à la dernière décision ; « reprendre la demande vous-même » ou « répondre à la cliente » serait faux.
+  repondueParIA: 'L’IA a répondu à la cliente. Vérifiez s’il reste un geste à faire : remboursement, échange ou réclamation.',
   // Confiance sous le seuil (lib/enquete-equipe.ts, SEUIL_A_CONFIRMER) : jamais un nombre.
   aConfirmer: 'à confirmer',
   modele: (nom: string) => `Réponse type conseillée : ${nom}`,

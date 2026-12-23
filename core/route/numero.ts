@@ -229,6 +229,12 @@ const POLITESSE = [
   'mon numero', 'numero', 'commande', 'no', 'cest', 'est',
 ].map(plier); // comparées au texte replié : « bonne journée » devient « bone journe »
 
+// COMMANDE-CONVERSATION-1223 : tout n° écrit, ancré ou non (« mes commandes 28746 et 28747 » : l'extracteur strict ne lit que le premier ; « 28746 » seul, en
+// réponse à notre question). Sert à savoir s'il n'y en a qu'un, jamais à agir : la commande est ensuite relue et son adresse comparée.
+export function numerosEcrits(texte: string): string[] {
+  return [...new Set([...numerosStricts(texte), ...numerosLarges(texte)])].map(formaterNumero);
+}
+
 export function retirerPolitesse(texte: string, prenomSignature: string | null): string {
   let t = ` ${plier(texte)} `;
   const liste = [...POLITESSE, ...(prenomSignature ? [plier(prenomSignature)] : [])].sort((a, b) => b.length - a.length);

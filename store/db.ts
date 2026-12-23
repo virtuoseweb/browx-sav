@@ -515,6 +515,20 @@ export function requeteEquipeDerniereAilleurs(db: Pick<Db, 'select'>, hache: str
   )).limit(1);
 }
 
+// AUTRES-CONVERSATIONS-1223 (dossiers 801 et 815) : autres conversations de la même cliente (demandeur haché) que l'équipe a reprises, les plus récentes d'abord : celles
+// que la garde S4 relit avant un envoi (store/relance-fil.ts requeteFilsReprisSansNumero, sans n° cité), qui retenait la réponse, et, si le message cite la boutique
+// (`cite`), celles où l'équipe a écrit en dernier. Le passage relit leurs messages dans Gmail pour les remettre au rédacteur ; aucun lien n'est créé, aucun n° de commande
+// n'en est tiré (arbitrage 9).
+export async function conversationsReprises(db: Pick<Db, 'select'>, hache: string, filId: string, depuis: Date, cite: boolean, limite: number): Promise<string[]> {
+  const l = await db.select({ id: fils.id, le: sqlBrut<Date | null>`max(${fils.dernierMessageLe})` }).from(fils).innerJoin(decisions, eq(decisions.filId, fils.id)).where(and(
+    eq(decisions.demandeurHache, hache),
+    ne(fils.id, filId),
+    gt(fils.dernierMessageLe, depuis),
+    sqlBrut`((${cite} and ${fils.dernierAuteur} = 'equipe') or (${decisions.motif} = 'fil_humain' and cardinality(${decisions.numerosExtraits}) = 0))`,
+  )).groupBy(fils.id).orderBy(sqlBrut`2 desc nulls last`).limit(limite);
+  return l.map((x) => x.id);
+}
+
 export async function equipeDerniereAilleurs(db: Pick<Db, 'select'>, hache: string, filId: string, depuis: Date): Promise<boolean> {
   return (await requeteEquipeDerniereAilleurs(db, hache, filId, depuis)).length > 0;
 }
@@ -600,11 +614,13 @@ export interface EnvoiLu {
   intention?: string | null; // intention A de la décision de l'envoi (R4, doublon avant envoi) ; un nombre de codes, jamais un texte
   messageId?: string; // Message-ID choisi par nous (lu pour reconnaître nos envois dans le fil)
   gmailMessageId?: string | null; // id Gmail rendu à l'envoi (Gmail peut ne pas garder notre Message-ID, routage §10 question 16)
+  attente?: boolean; // ATTENTE-IA-1222 : l'exécuteur a écrit l'exception `attente:<Message-ID>` avec cet envoi (T15, ou réponse de l'IA qui fait attendre)
 }
 
 export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
   return db.select({
     codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, messageId: envois.messageId, gmailMessageId: envois.gmailMessageId,
+    attente: sqlBrut<boolean>`exists (select 1 from "decisions" "dat" where "dat"."message_gmail" = 'attente:' || "envois"."message_id")`,
   }).from(envois)
     .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_LUS])))
     .orderBy(desc(instantEnvoi));
@@ -642,7 +658,7 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
     nos: {
       messageIds: lignes.flatMap((l) => (l.messageId ? [l.messageId] : [])),
       gmailIds: lignes.flatMap((l) => (l.gmailMessageId ? [l.gmailMessageId] : [])),
-      attente: lignes.filter((l) => (MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage))
+      attente: lignes.filter((l) => l.attente === true || (MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage))
         .flatMap((l) => [...(l.messageId ? [l.messageId] : []), ...(l.gmailMessageId ? [l.gmailMessageId] : [])]),
     },
   };
@@ -884,7 +900,7 @@ export function requeteEnvoisAReconcilier(db: Pick<Db, 'select'>, depuis: Date) 
   // codeMessage et demandeurHache (lot 5, 2026-11-16) : une réponse d'attente retrouvée envoyée écrit son exception (jobs/actions.ts, reconcilier).
   return db.select({
     id: envois.id, filId: envois.filId, statut: envois.statut, messageId: envois.messageId, creeLe: envois.creeLe, actions: decisions.actions,
-    codeMessage: envois.codeMessage, demandeurHache: envois.demandeurHache,
+    codeMessage: envois.codeMessage, demandeurHache: envois.demandeurHache, redactionId: envois.redactionId,
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(inArray(envois.statut, ['prevu', 'ambigu']), gt(envois.creeLe, depuis)));
 }
@@ -1091,7 +1107,7 @@ export const decisionLaPlusRecente = sqlBrut`not exists (select 1 from ${decisio
 export function requeteDecisionsDepuis(db: Pick<Db, 'select'>, depuis: Date, jusqua?: Date) {
   return db.select({
     route: decisions.route, codeMessage: decisions.codeMessage, motif: decisions.motif, intentionA: decisions.intentionA, intentionB: decisions.intentionB,
-    tokensEntree: decisions.tokensEntree,
+    tokensEntree: decisions.tokensEntree, dossierId: decisions.dossierId,
   }).from(decisions).where(and(gte(decisions.decideLe, depuis), jusqua === undefined ? undefined : lt(decisions.decideLe, jusqua), not(like(decisions.versionRouteur, REJEU)),
     decisionLaPlusRecente));
 }

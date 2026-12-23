@@ -7,7 +7,8 @@ import type { TraitementLu } from './demandes-base.ts';
 import { actionsDuService, quand, traitementDemande } from './demandes.ts';
 import { phraseAurait, traitementEnMots } from './traitement-service.ts';
 import { estSurPourEquipe } from './mots-equipe.ts';
-import { MODELE_EQUIPE, TRAITEMENT } from './vocabulaire-equipe.ts';
+import { DEMANDE, MODELE_EQUIPE, TRAITEMENT } from './vocabulaire-equipe.ts';
+import { estCodeRedaction } from '../../core/redaction.ts';
 
 const MAINTENANT = new Date('2026-11-15T14:00:00Z');
 const le = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 14, h, m));
@@ -118,5 +119,45 @@ describe('journal « Ce que le service a fait » : vrai et au conditionnel', () 
     const d = { ...decision(2, 'modele_brow_x', 'suivi_reconnu', 9), codeMessage: 'T3' as const };
     const a = actionsDuService([d, decision(9, 'exception', 'fil_humain', 10)], [], { maintenant: MAINTENANT, ombre: { decision: 9, routeAujourdhui: 'exception', codeMessage: null, motif: 'suivi_reconnu' }, reponseGmailLe: le(7, 16), derniereDecision: 9 });
     for (const x of a) assert.ok(estSurPourEquipe(x.texte), x.texte);
+  });
+});
+
+// RESUME-REPONSE-IA-1222 : aucune règle ne répondait, puis l'IA (voie C) a répondu à la même décision : jamais « la demande vous attend ».
+describe('journal : une exception à laquelle l\'IA a répondu (voie C)', () => {
+  const decision = (motif: string, id = 1): Extract<ElementChronologie, { genre: 'decision' }> =>
+    ({ genre: 'decision', le: le(9), id, filId: 'f', messageGmail: `m-${id}`, intentionA: 'suivi_colis', intentionB: null, route: 'exception', routeAujourdhui: 'exception', motif, regle: 'r', urgente: false, codeMessage: null, modele: null, langue: null });
+  const envoi = (codeMessage: string, statut = 'envoye', decisionId = 1) =>
+    ({ genre: 'envoi', le: le(10), id: 7, decisionId, filId: 'f', codeMessage, modele: 'redaction', statut, detail: null }) as unknown as ElementChronologie;
+  const ligne = (c: ElementChronologie[], ctx: Partial<NonNullable<Parameters<typeof actionsDuService>[2]>> = {}) =>
+    actionsDuService(c, [], { maintenant: MAINTENANT, ...ctx }).map((a) => a.texte);
+  const dit = (textes: string[]) => textes.includes(DEMANDE.redigeeParIA);
+
+  it('envoyé, prévu ou planifié, sous `REDACTION` comme sous `REDACTION:<id>` : « l\'IA a écrit la réponse »', () => {
+    for (const code of ['REDACTION', 'REDACTION:12']) for (const statut of ['envoye', 'prevu', 'planifie']) {
+      assert.ok(dit(ligne([decision('state_code_inconnu'), envoi(code, statut)])), `${code} ${statut}`);
+    }
+  });
+  it('motif `fil_humain` aussi (la conversation reprise par l\'équipe), avec ou sans lecture antérieure ni heure de réponse Gmail', () => {
+    const ctx = { reponseGmailLe: le(7, 16), derniereDecision: 1 };
+    const seul = ligne([decision('fil_humain'), envoi('REDACTION:12')], ctx);
+    assert.ok(dit(seul), seul.join('|'));
+    assert.ok(!seul.some((t) => /déjà répondu/.test(t)), seul.join('|'));
+    const relu = ligne([{ ...decision('formulaire_non_conforme', 3), le: le(8) }, decision('fil_humain'), envoi('REDACTION')], ctx);
+    assert.ok(dit(relu), relu.join('|'));
+  });
+  it('envoi annulé, en échec ou d\'issue incertaine : rien n\'est dit parti, la demande attend l\'équipe', () => {
+    for (const statut of ['annule', 'echec', 'ambigu']) {
+      assert.ok(!dit(ligne([decision('state_code_inconnu'), envoi('REDACTION', statut)])), statut);
+      assert.ok(!dit(ligne([decision('fil_humain'), envoi('REDACTION', statut)])), `fil_humain ${statut}`);
+    }
+  });
+  it('un autre code, ou une rédaction d\'une autre décision : rien', () => {
+    assert.ok(!dit(ligne([decision('state_code_inconnu'), envoi('T3')])));
+    assert.ok(!dit(ligne([decision('state_code_inconnu'), envoi('REDACTION', 'envoye', 2)])));
+  });
+  it('la copie locale du code d\'envoi (lib/demandes.ts) reste celle de core/redaction.ts', () => {
+    for (const code of ['REDACTION', 'REDACTION:12', 'REDACTION:', 'REDACTIONX', 'REDACTION_1', 'XREDACTION', 'redaction', 'T3']) {
+      assert.equal(dit(ligne([decision('state_code_inconnu'), envoi(code)])), estCodeRedaction(code), code);
+    }
   });
 });

@@ -382,7 +382,7 @@ const NOTIFICATION = new RegExp(
     ')',
 );
 // Préfixes de réponse et de transfert des messageries courantes en fr, en, es, it, de et au-delà (AW:, WG:, RV:, R:, I:…).
-const PREFIXES_REPONSE = /^\s*(?:(?:re|tr|fwd?|fw|aw|antw|wg|rv|r|i|rif|inol|enc|res|sv|vs)\s*:\s*)+/i;
+export const PREFIXES_REPONSE = /^\s*(?:(?:re|tr|fwd?|fw|aw|antw|wg|rv|r|i|rif|inol|enc|res|sv|vs)\s*:\s*)+/i;
 
 // Règle d'un second fil rattaché à l'envoi `planifie` d'un autre fil (R4, Simon, 2026-11-11) : le passage y reconnaît le dossier à rejoindre.
 export const REGLE_DOUBLON_PLANIFIE = 'R4, R11 e (Simon, 2026-11-11)';
@@ -608,6 +608,36 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
   if (m.piecesJointes > 0 || m.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO)) return false;
   const corps = stripQuoted(m.texte);
   return !/\?/.test(corps) && plier(texteSousCitation(m.texte)) === '' && FORMULES_CLOTURE.includes(plier(corps));
+}
+
+// MERCI-APRES-REPONSE-1223 (dossiers 503, 763, 801 ; 10 messages en 30 jours) : dans une conversation où l'équipe a déjà répondu, un message qui ne demande rien ne
+// rend pas la demande à l'équipe. Chaque message est une formule seule (remerciementSeul), ou A et B lisent tous deux `sans_demande` et le code ne voit ni « ? », ni pièce,
+// ni mot de demande, de manque ou de problème, en MERCI_MOTS_MAX mots au plus. Un doute : l'équipe, comme avant.
+const MERCI_MOTS_MAX = 60;
+// Lu sur le texte replié (plier), où une lettre doublée est réduite (« attends » : « atends », « attente » : « atente »).
+const RESTE_A_FAIRE = /\b(?:mais|toujours|pas|jamais|rien|encore|atend\w*|atente|faut|faudrait|besoin|pouvez|pouriez|peux|pourais|voudrais|veux|aimerais|manque\w*|probleme\w*|soucis?|sinon|je souhait\w*|merci d(?:e|) (?!votre|vos|m avoir|nous avoir))\b/;
+// Merci seul en anglais ou en espagnol (503 : « Hi X, Thanks for the quick update regards Y », que A lisait comme une question de suivi) : la phrase
+// entière, un nom au plus après la salutation et après la formule de fin. Un mot libre reste un mot non compris (« parcel lost, thanks ») : A ou B doit
+// lire `sans_demande`, sinon l'équipe.
+const MERCI_ETRANGER = /^(?:(?:hi|helo|hey|dear|hola|bonjour)(?: \p{L}+){0,2} )?(?:(?:ok|okay|perfect|great|perfecto) )?(?:many thanks|thanks|thank you|muchas gracias|gracias)(?: (?:so|very) much| a lot)?(?: for (?:the|your) (?:(?:quick|fast|prompt|kind) )?(?:update|reply|response|answer|help|mesage))?(?: por (?:la|su|tu) (?:respuesta|ayuda))?(?:(?: (?:kind|best|warm))? regards| un saludo| saludos)?(?: \p{L}+){0,2}$/u;
+const DEMANDE_ETRANGERE = /\b(?:please|but|stil|not|no|when|where|how|what|ned|want|refund|order|cancel|never|nothing|received|missing|lost|broken|damaged|wrong|por favor|pero|cuando|donde|quiero|necesito|pedido|reembolso)\b/;
+const merciEtranger = (corps: string): boolean => {
+  const t = plier(corps);
+  return MERCI_ETRANGER.test(t) && !DEMANDE_ETRANGERE.test(t);
+};
+export const MOTIF_MERCI = 'remerciement_apres_reponse';
+export function merciApresReponse(e: Pick<Entree, 'messages' | 'imagesEnLigneKo' | 'piecesJointes' | 'texteMasque' | 'A' | 'B'>): boolean {
+  if (e.messages.length === 0 || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO) || e.texteMasque.trim() !== '') return false;
+  const unAvis = e.A?.intention === 'sans_demande' || e.B?.intention === 'sans_demande';
+  if (e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes })
+    || (unAvis && !m.texte.includes('?') && plier(texteSousCitation(m.texte)) === '' && merciEtranger(stripQuoted(m.texte))))) return true;
+  if (e.A?.intention !== 'sans_demande' || e.B?.intention !== 'sans_demande') return false;
+  if ([e.A, e.B].some((c) => c.signaux.length > 0 || c.intentionSeconde != null || c.instructionDetectee === true)) return false;
+  const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n');
+  if (compterMots(corps) > MERCI_MOTS_MAX || e.messages.some((m) => plier(texteSousCitation(m.texte)) !== '')) return false;
+  const L = lire(corps);
+  return !L.remboursement && L.signaux.size === 0 && !Object.entries(L.familles).some(([nom, present]) => present && nom !== 'livre')
+    && !RESTE_A_FAIRE.test(plier(corps.replace(/['’]/g, ' ')));
 }
 
 // Interrupteur marche/arrêt par flux (Simon, 2026-11-22) : appliqué à toute sortie du routeur, en un seul point (core/flux.ts couperFlux).
@@ -1251,10 +1281,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // =============== Étape 2 : état du fil ===============
   diag.etape = 'etat_fil';
   if (e.expediteur.adresseBrowX) return exception('adresse_brow_x_reprise_humaine', 'R11 b');
+  const relanceSuivie = e.contexte.relanceDossierSuivi === true && e.fil.etat === 'NOUVEAU';
+  if ((e.fil.etat === 'HUMAIN' || relanceSuivie) && !e.fil.validationHumaine && merciApresReponse(e)) {
+    return fin({ route: 'aucune_action', routeAujourdhui: e.contexte.merciFermeActif === true ? 'aucune_action' : 'exception', motif: MOTIF_MERCI, regle: 'R11 a, R2.3' });
+  }
   if (e.fil.etat === 'HUMAIN') return exception('fil_humain', 'R11 a');
   // RELANCE-NOUVEAU-FIL-1219 : relance écrite dans un fil neuf sous la citation d'un message de la boutique, par une cliente à qui l'équipe a écrit en
   // dernier dans un autre fil (mesure du 2026-12-19 : 15 fils sur 1 110, dont 7 recevaient un modèle en simulation). Le dossier est suivi par une personne.
-  if (e.contexte.relanceDossierSuivi === true && e.fil.etat === 'NOUVEAU') return exception('relance_dossier_suivi', 'R11 a');
+  if (relanceSuivie) return exception('relance_dossier_suivi', 'R11 a');
   if (e.fil.etat === 'CLOS') return exception('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain');
   if (e.fil.envoiAmbigu !== null) {
     return e.fil.envoiAmbigu.messageSortantDansFil

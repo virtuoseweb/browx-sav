@@ -112,19 +112,30 @@ export function pieceLueSansObjet(e: Readonly<Entree>, s: Readonly<Sortie>): boo
 // non neutre, défaut visible ou incertain). La VOIE C seule, en ombre, peut alors écrire un accusé (pièce bien reçue, ce que l'équipe vérifie, marqueurs) ;
 // exclusionDure et le recours sont inchangés, la route du jour reste l'exception. Condition POSITIVE relue sur les pièces (jamais sur la seule
 // sous-raison) : motif de la pièce non demandée et sous-raison `veto_<x>` de ces trois vetos ; aucune pièce demandée par l'état du fil ; lecture
-// complète (aucune non lue : taille, format, PDF long, refus du modèle) ; aucune consigne lue ; aucune pièce d'identité ; aucune image en ligne lourde
+// complète (sauf PIECE-NON-LUE-1223, plus bas) ; aucune consigne lue ; aucune pièce d'identité ; aucune image en ligne lourde
 // restée non lue ; le veto relu par le code (vetoPieceSansCode) est l'un des trois. Rend le veto, ou null (la pièce ferme comme avant).
 export const VETOS_PIECE_LUE_VOIE_C = ['contradiction', 'type', 'defaut'] as const;
-export type VetoPieceLue = (typeof VETOS_PIECE_LUE_VOIE_C)[number];
+export type VetoPieceLue = (typeof VETOS_PIECE_LUE_VOIE_C)[number] | 'neutre' | 'non_lue';
+// MOINS-A-L-EQUIPE-1222 : pièce LUE dont le seul tort est le modèle visé par le texte (`veto_code` : modèle hors de CODES_OUVRABLES_PIECE ; `veto_redondante` :
+// pièce que le modèle demande). La voie C n'envoie aucun modèle : elle accuse réception et répond. Relue sans code : neutre, ou l'un des trois vetos.
+const VETOS_DU_CODE: readonly string[] = ['veto_code', 'veto_redondante'];
+// PIECE-NON-LUE-1223 (dossier 825 : photo d'un colis abîmé de plus de 5 Mo ; 21 pièces en 30 jours, surtout des vidéos et des photos HEIC) : une pièce que
+// l'IA ne sait pas ouvrir fermait toute la demande. La voie C accuse réception sans rien dire du contenu (le fait `piece_recue` ne dit pas « lue ») ;
+// l'équipe la regarde. Restent fermées : lecture en panne ou reportée (arret, budget, plafond, lecture_gmail, echec_modele : rejouée) et refus du modèle.
+const NON_LUES_ACCUSABLES: readonly string[] = ['taille', 'format', 'nombre', 'pdf_long'];
 export function pieceLueAccusable(e: Readonly<Entree>, s: Readonly<Sortie>): VetoPieceLue | null {
   if (s.route !== 'exception' || s.motif !== 'piece_jointe_inattendue') return null;
   const sous = s.diagnostic.sousRaisonPieces ?? '';
-  if (!VETOS_PIECE_LUE_VOIE_C.some((v) => sous === `veto_${v}`)) return null;
+  const duCode = VETOS_DU_CODE.includes(sous);
+  const nonLue = NON_LUES_ACCUSABLES.some((x) => sous === `veto_non_lue_${x}` && e.pieces?.nonLue === x);
+  if (!duCode && !nonLue && !VETOS_PIECE_LUE_VOIE_C.some((v) => sous === `veto_${v}`)) return null;
   const l = e.pieces;
-  if (l === undefined || l.nonLue !== null || l.lues.length === 0 || contexteDesPieces(e) !== null) return null;
+  if (l === undefined || (!nonLue && (l.nonLue !== null || l.lues.length === 0)) || contexteDesPieces(e) !== null) return null;
   if (l.lues.some((p) => p.codes.instruction_detectee || p.codes.type_piece === 'piece_identite')) return null;
   if (l.enLigneIncluses !== true && e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO)) return null;
+  if (nonLue) return 'non_lue';
   const relu = vetoPieceSansCode(l);
+  if (duCode && relu === null) return 'neutre';
   return (VETOS_PIECE_LUE_VOIE_C as readonly string[]).includes(relu ?? '') ? relu as VetoPieceLue : null;
 }
 

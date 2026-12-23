@@ -23,8 +23,8 @@ registerHooks({
 });
 
 const charger = (chemin: string) => import(new URL(chemin, import.meta.url).href);
-const { MessageFuturlog, lireEchangesFuturlog } = await charger('../app/(app)/dossiers/[id]/echanges-futurlog.tsx') as {
-  MessageFuturlog: ComponentType<Record<string, unknown>>; lireEchangesFuturlog: (id: number, commandes: string[]) => Promise<{ tickets: unknown; manuels: unknown[] }>;
+const { MessageFuturlog, Ticket, lireEchangesFuturlog } = await charger('../app/(app)/dossiers/[id]/echanges-futurlog.tsx') as {
+  MessageFuturlog: ComponentType<Record<string, unknown>>; Ticket: ComponentType<Record<string, unknown>>; lireEchangesFuturlog: (id: number, commandes: string[]) => Promise<{ tickets: unknown; manuels: unknown[] }>;
 };
 const rendre = (p: Record<string, unknown>): string => renderToStaticMarkup(createElement(MessageFuturlog, {
   maintenant: new Date('2026-12-02T10:00:00Z'),
@@ -45,6 +45,22 @@ describe('MessageFuturlog', () => {
     const f = rendre({ texte: '<img src=x onerror=alert(1)>' });
     assert.doesNotMatch(f, /<img|<form/);
     assert.match(f, /&lt;img/);
+  });
+});
+
+describe('image d\'un ticket restée en texte : dite en mots, sans lien ni appel extérieur', () => {
+  const texte = 'Preuve jointe : ![](https://futurlog.zendesk.com/attachments/token/abc/?name=photo.jpg)';
+  const verifier = (html: string) => {
+    assert.match(html, /\[image jointe dans le ticket\]/);
+    assert.doesNotMatch(html, /zendesk\.com|<img|<a[\s>]/);
+  };
+  it('dans la conversation', () => verifier(rendre({ texte })));
+  it('dans les messages relevés du ticket, sous « Échanges avec Futurlog »', () => {
+    verifier(renderToStaticMarkup(createElement(Ticket, {
+      t: { ticket: '900', statut: 'attente_nous', commande: null, creeLe: new Date('2026-12-01T09:00:00Z'), majLe: new Date('2026-12-01T10:00:00Z'), releveLe: new Date('2026-12-01T11:00:00Z'), messagesChezFuturlog: 1,
+        messages: [{ id: 'a', le: new Date('2026-12-01T10:00:00Z'), auteur: 'futurlog', texte, pieces: 0 }] },
+      manuels: [], dossierId: 7, ouvert: false, maintenant: new Date('2026-12-02T10:00:00Z'), modeles: [], valeurs: {},
+    })));
   });
 });
 

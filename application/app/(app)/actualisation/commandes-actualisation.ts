@@ -1,15 +1,14 @@
 'use server';
 // « Tout actualiser » (PASSAGE-FORCE-1215) : lance un passage dans le mode en vigueur (le même geste que « Lancer un passage » des Réglages, lot L15,
-// ouvert à l'équipe et journalisé), puis ouvre l'écran de progression. Un passage déjà en cours depuis moins d'une heure n'est pas relancé : l'écran
-// le suit.
-import { and, desc, eq, sql } from 'drizzle-orm';
+// ouvert à l'équipe et journalisé), puis revient à Aujourd'hui. Une actualisation déjà en cours ou déjà demandée n'est pas relancée : la ligne en haut
+// des pages la suit. L'apprentissage de l'IA qui suit un passage n'est pas une actualisation : il ne retient plus le clic.
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
+import { lireActualisation } from '../../../lib/progression.ts';
 import { journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
-import { passages } from '../../../../store/schema.ts';
 
 export async function toutActualiser(_f: FormData): Promise<void> {
   const session = await auth();
@@ -17,10 +16,9 @@ export async function toutActualiser(_f: FormData): Promise<void> {
   const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN);
   if (role === null) redirect('/connexion');
   const { db } = base();
-  const [enCours] = await db.select({ debut: passages.debut }).from(passages)
-    .where(and(eq(passages.statut, 'en_cours'), sql`${passages.debut} >= ${new Date(Date.now() - 3_600_000).toISOString()}::timestamptz`)).orderBy(desc(passages.debut)).limit(1);
+  const enCours = await lireActualisation(db, new Date());
   // Réunion du 21/12 : on reste sur Aujourd'hui, l'application ouverte ; la ligne « Actualisation en cours » (layout) suit le passage.
-  if (enCours !== undefined) redirect('/?actualisation=deja');
+  if (enCours !== null) redirect('/?actualisation=deja');
   const jeton = jetonDeclencheur(process.env);
   if (jeton === null) redirect('/actualisation?refus=jeton_absent');
   const clic = new Date();

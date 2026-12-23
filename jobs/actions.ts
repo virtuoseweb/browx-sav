@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, redactionEnvoyable } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -209,6 +209,7 @@ export interface LigneAReconcilier {
   messageId: string;
   actions: CodeAction[];
   codeMessage: string; // réponse d'attente retrouvée envoyée : son exception (exceptionAttente)
+  redactionId?: number | null; // ATTENTE-IA-1222 : réponse de l'IA, son texte dit si elle fait attendre
   demandeurHache: string | null;
 }
 
@@ -751,6 +752,7 @@ export interface Ecriture {
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : après les décisions du passage (e-mails et portail
   // relus), jamais en rejeu, ni pour un fil ou une campagne. `mailsLus` : lecture Gmail du passage complète ; `depuis` : début du passage.
   relancerFuturlog?(o: { mailsLus: boolean; depuis: Date }): Promise<void>;
+  lireMontants?(numero: string): Promise<LectureMontants | null>; // REMBOURSEMENT-PREPARE-1222 (lecture seule, store/remboursement-annonce.ts)
 }
 
 // Relecture du fil d'un geste confirmé (`apres` : messages postérieurs au message du geste, hors nos envois ; null : message introuvable, fermé comme un
@@ -818,7 +820,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // L'exception s'écrit dans la MÊME transaction que l'issue `envoye` : sinon le dossier sortirait de la file alors que personne n'a répondu. Clé
   // `attente:<Message-ID>` (store/tableau.ts, PREFIXES_EXECUTEUR), une par envoi ; jamais urgente. L'équipe répond depuis l'application
   // (jobs/envoi-manuel.ts, controlerFilManuel : cet envoi ne refuse pas sa réponse).
-  const estAttente = (code: string): boolean => (MESSAGES_ATTENTE as readonly string[]).includes(code);
+  // ATTENTE-IA-1222 : de même pour une réponse de l'IA qui annonce une vérification ou un geste (core/redaction.ts annonceUneSuite, texte relu par son id) ;
+  // illisible : tenue pour une attente (la demande reste visible, jamais une promesse sans personne).
+  const estAttente = async (l: { codeMessage: string; redactionId?: number | null }): Promise<boolean> => {
+    if ((MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage)) return true;
+    if (!estCodeRedaction(l.codeMessage)) return false;
+    const r = l.redactionId == null || o.redaction === undefined ? null : await o.redaction.relire(l.redactionId).catch(() => null);
+    return r === null || annonceUneSuite(r);
+  };
   const exceptionAttente = (l: { messageId: string; filId: string; demandeurHache: string | null }): ExceptionEnvoi => ({
     cle: `attente:${l.messageId}`, filId: l.filId, motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente (2026-11-16)', urgente: false,
     demandeurHache: l.demandeurHache,
@@ -1174,7 +1183,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // REDACTION-ENVOI-1220 : gabarit de la voie C retenu par le passage réel pour une exception (c.redaction). Chaque refus est compté
   // `redaction_envoi_<raison>` et ne planifie rien : la décision reste l'exception, à l'équipe (escalade). Planifiée, la ligne retire l'exception de
   // « à traiter » (la ligne d'envoi vaut suite, lue par la vue de l'équipe) ; annulée plus tard, elle y revient, avec l'exception de l'annulation.
-  async function planifierRedaction(c: ContexteDecision, redactionId: number): Promise<void> {
+  async function planifierRedaction(c: ContexteDecision, { id: redactionId, commande }: NonNullable<ContexteDecision['redaction']>): Promise<void> {
     const non = (raison: string): void => compter(`redaction_envoi_${raison}`);
     const rd = o.redaction;
     if (rd === undefined) return non('absent');
@@ -1189,7 +1198,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN' && !estRedactionDeReprise(l)) return non('fil_repris');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return non(`refuse_${refus}`);
-    const numero = numeroDuCas(c);
+    const numero = commande ?? numeroDuCas(c) ?? null; // COMMANDE-CONVERSATION-1223 : la commande des faits remis à l'IA d'abord (elle seule porte le texte et le suivi)
     if (corpsRedaction(l.gabarit!, null, numero, []) === null) return non('rendu');
     const ligne = {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
@@ -1208,7 +1217,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }
 
   async function planifierDecision(c: ContexteDecision): Promise<void> {
-    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction.id);
+    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction);
     const s = c.sortie;
     const code = s.codeMessage;
     // Moteur de conversation : seul un `moteur_choix` est planifié, et seulement si `moteur_envoi` (relu ici) vaut encore `envoi` ; toute autre étape `moteur_*`
@@ -1379,7 +1388,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   // REDACTION-ENVOI-1220 : rendu d'une ligne `REDACTION`, tout relu à l'instant (jamais un texte gardé sur la ligne `envois`) : la rédaction par son id (même
   // fil, issue `ok`, juge `accepte` sans code, gabarit sans marqueur), le filtre de la voie C rejoué, le prénom relu et la signature. Rend le motif, ou le rendu.
-  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string> {
+  // SUIVI-REPONSE-IA-1222 : rédaction d'une question de suivi (fait `suivi_joint`) : état et lien relus dans Futurlog à cet instant, ajoutés par le code. Futurlog
+  // illisible : `null`, la ligne attend le passage suivant (comme T11) ; lien ou état devenus impossibles à dire : l'équipe reprend.
+  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string | null> {
     const rd = o.redaction;
     if (rd === undefined || l.redactionId == null) return 'sans_redaction';
     const r = await rd.relire(l.redactionId);
@@ -1388,7 +1399,26 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Refus de la ligne relue : liste fermée de motifs (`issue_<x>` regroupés en `issue`), chacun avec son mot d'équipe (application/lib/motifs-executeur.ts).
     if (refus !== null) return refus.startsWith('issue_') ? 'issue' : refus;
     const texte = stripQuoted(message.texte);
-    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)]);
+    let suivi: string | null = null;
+    if (suiviAJoindre(r)) {
+      if (l.commande === null) return 'suivi';
+      let s: SuiviRelu | null;
+      try {
+        s = await o.outils.suivi(l.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthFuturlog) throw e;
+        compter('envoi_lecture_suivi_en_echec'); // reste planifie
+        journal(`fil ${hacherId(l.filId)} : relecture du suivi en échec (${cleErreurLecture(e)})`);
+        return null;
+      }
+      const lien = lienSuiviConforme(s?.colis);
+      // LIVRAISON-APRES-REPONSE-1222 : l'annonce de livraison ne part que si chaque colis est livré à cet instant.
+      const livre = s !== null && s.etats.length > 1 && s.etats.slice(1).every((e) => e === 90);
+      suivi = s === null || !lien.ok || (estAnnonceLivraison(r) && !livre) ? null : paragrapheSuivi(s.etats, lien.lien);
+      if (suivi === null) return 'suivi';
+      compter('redaction_suivi_joint');
+    }
+    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi);
     if (corps === null) return 'rendu';
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces: [] };
   }
@@ -1400,12 +1430,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
     const estRedaction = estCodeRedaction(code as string); // REDACTION-ENVOI-1220 (`REDACTION:<id>` : reprise) : gabarit de la voie C, relu par son id ci-dessous
+    // LIVRAISON-APRES-REPONSE-1222 : annonce de livraison : la cliente a déjà eu sa réponse, une annonce annulée ne demande rien à l'équipe (aucune exception).
+    const estAnnonce = estRedaction && l.redactionId != null && estAnnonceLivraison(await o.redaction?.relire(l.redactionId));
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
     // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
       // Une ligne `BASE` lève toujours une exception (K8) : la T15 ne suivra pas, la question reviendrait à personne.
-      if (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
+      if (estAnnonce || (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null)) await o.depot.annuler(l.id, detail);
       else {
         // Lot V5 (P4b) : la ligne d'un geste hérite des actions de la décision qui l'a préparé (F1 du T2) ; ce ticket n'est pas celui de CET e-mail,
         // l'exception reste celle du motif (jamais « ticket ouvert, e-mail à faire »).
@@ -1585,6 +1617,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         rendu = b;
       } else if (estRedaction) {
         const b = await rendreRedaction(l, prenom, message);
+        if (b === null) return;
         if (typeof b === 'string') return annuler(`redaction_${b}`);
         rendu = b;
       } else rendu = geste !== undefined && (geste.code === 'T13' || geste.code === 'T170' || geste.code === 'T180')
@@ -1693,8 +1726,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // des envois récents (FENETRE_JOURS, celle de R4), la réponse automatique est retenue et rendue à l'équipe, motif propre. Un brouillon seul de l'équipe retient aussi (motif du brouillon).
     // Frère introuvable (404) : ignoré ; autre lecture en échec : la ligne attend (relue au passage suivant).
     const depuisFenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS);
+    // AUTRES-CONVERSATIONS-1223 : une rédaction qui a relu une de ces conversations connaît ce que l'équipe y a écrit AVANT le message de la cliente ; celle-là ne la retient
+    // que par une réponse écrite depuis. Toute autre conversation reprise, jamais relue, retient comme avant.
+    const relus = new Set(estRedaction && l.redactionId != null ? filsRelusDe(await o.redaction?.relire(l.redactionId)) : []);
     const reprisSansNumero = await o.depot.filsReprisSansNumero?.(l.id, depuisFenetre) ?? [];
-    const dansReprise = await freresDansGmail(reprisSansNumero, depuisFenetre, l.filId, 'envoi');
+    const dansNonRelus = await freresDansGmail(reprisSansNumero.filter((x) => !relus.has(x)), depuisFenetre, l.filId, 'envoi');
+    const dansReprise = dansNonRelus ?? await freresDansGmail(reprisSansNumero.filter((x) => relus.has(x)), depuisClient, l.filId, 'envoi');
     if (dansReprise === 'attendre') return;
     if (dansReprise === 'reponse_deja_partie_autre_fil') return annuler('reponse_equipe_autre_conversation');
     // S4-REPRISE-BROUILLON-SEUL-NON-PROUVE (décision par délégation, docs/decisions-delegation.md) : un fil repris par un brouillon seul de l'équipe est décidé `fil_humain`
@@ -1729,7 +1766,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (sur && arretGmail(e)) throw e;
       return;
     }
-    if (estAttente(code)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
+    if (await estAttente(l)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
     else await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
     reels++;
     compter('envoi_envoye');
@@ -2993,7 +3030,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
         const issue: IssueEnvoi = { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) };
-        if (estAttente(l.codeMessage)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
+        if (await estAttente(l)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
         else await o.depot.issue(l.id, issue, ['prevu', 'ambigu']);
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {
@@ -3257,6 +3294,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   return {
     comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog, reclamationsCampagnes, traiterTicketsManuels,
+    ...(o.gestes === undefined ? {} : { lireMontants: (numero: string) => o.gestes!.outils.montants(numero) }),
     async apresDecision(c) {
       await planifier(c);
       await preparer(c);

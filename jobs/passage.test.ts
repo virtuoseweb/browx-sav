@@ -1809,6 +1809,7 @@ describe('mode ombre par construction', () => {
     'emails-auto.ts': ['CourrierAuto', 'expedierAuto'], // e-mails automatiques (EMAILS-AUTO-1222) : un par e-mail et commande, réservé avant, coupés par défaut
     'marketing.ts': ['CourrierMarketing', 'expedierMarketing'], // module Marketing (lot M1) : un e-mail par destinataire réservé, jamais en ombre
   };
+  const REPETITION = 'scripts/ameliorer/repetition.ts'; // seul importeur hors jobs/ : voir son test plus bas
   const lu = (f: string): string => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
   // Import de `module` sous toute forme : statique (apostrophes, guillemets ou accent grave, `import type` compris, import nu) ou dynamique.
   const importeDe = (module: string): RegExp => new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*|\\bimport\\s+|\\brequire\\s*\\(\\s*)['"\`][^'"\`\\n]*\\b${module}(?:\\.ts)?['"\`]`);
@@ -1836,7 +1837,8 @@ describe('mode ombre par construction', () => {
     const sources = sourcesDuDepot();
     assert.ok(sources.includes('jobs/actions.ts') && sources.includes('scripts/gmail-authorize.mjs') && sources.includes('eval/extract.ts') && sources.includes('drizzle.config.ts'), 'la garde parcourt jobs, scripts, eval et la racine');
     const importeurs = sources.filter((f) => f !== 'jobs/actions.ts' && importeDe('actions').test(luDepot(f)));
-    assert.deepEqual(importeurs.sort(), Object.keys(IMPORTS_ACTIONS).map((f) => `jobs/${f}`).sort());
+    assert.deepEqual(importeurs.filter((f) => f !== REPETITION).sort(), Object.keys(IMPORTS_ACTIONS).map((f) => `jobs/${f}`).sort());
+    assert.ok(importeurs.includes(REPETITION), REPETITION);
     for (const [f, noms] of Object.entries(IMPORTS_ACTIONS)) {
       assert.deepEqual(nomsImportes(f).sort(), noms, f);
       // Aucun autre import d'actions.ts dans ces fichiers (import * as, import dynamique, import nu) : autant d'imports que d'imports nommés.
@@ -1845,6 +1847,21 @@ describe('mode ombre par construction', () => {
       assert.equal(tous, nommes, `${f} : un import d'actions.ts hors liste blanche`);
     }
     assert.doesNotMatch(lu('entree.ts'), /\.\/actions\.ts|gmail-envoi|futurlog-support/);
+  });
+
+  // Répétition sans envoi (PLUS-DE-CAS-1223, skill ameliorer-sav) : elle compose les vrais connecteurs du passage, donc importe ./actions.ts, à trois
+  // conditions : `fetch` est remplacé AVANT cet import et refuse tout appel hors liste, chaque écriture est capturée ou lève, la base n'est jamais celle de départ.
+  it('la répétition sans envoi : appels filtrés avant l\'import d\'actions.ts, écritures capturées ou refusées, base de départ refusée', () => {
+    const s = luDepot(REPETITION);
+    const garde = s.indexOf('globalThis.fetch = (async');
+    const refus = s.indexOf('throw new Error(`repetition : appel bloqué');
+    const charge = s.indexOf("import('../../jobs/actions.ts')");
+    assert.ok(garde > 0 && refus > garde && charge > refus, 'appels filtrés avant le chargement des connecteurs');
+    assert.match(s, /\{ connecteursReels, ecritureSurConnecteurs, diffusionSur \} = await import\('\.\.\/\.\.\/jobs\/actions\.ts'\)/);
+    assert.equal([...s.matchAll(/jobs\/actions\.ts'/g)].length, 1, 'un seul import');
+    for (const x of ['annuler', 'rembourser', 'creerRenvoi', 'poserTva', 'supprimerBrouillon', 'repondreTicket', 'alerte']) assert.ok(s.includes(`refuser('${x}')`), x);
+    for (const x of ['envoyer: async (d: any) => { captures.push(d);', "throw new Error('repetition : ticket capturé')", 'diffusion: (db: any) => diffusionSur(db, refuser(', "HOTE === DEPART"]) assert.ok(s.includes(x), x);
+    assert.doesNotMatch(s, /gmail-envoi|futurlog-support|shopify-ecriture/);
   });
 
   it('la garde d\'import reconnaît toutes les formes : apostrophes, guillemets, accent grave, import dynamique, import nu, depuis un autre dossier', () => {

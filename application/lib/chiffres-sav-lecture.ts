@@ -17,7 +17,7 @@ import { ombreConnueDuDossierSql } from '../../store/ombre-humain.ts';
 import { inArray } from 'drizzle-orm';
 import { classerTraitement, numeroNormalise } from './chiffres-sav.ts';
 import {
-  CODES_ATTENTE_SQL, exclueEnBase, ombreTraiteEnBase, priseEnBase, repondueDansGmailEnBase, reponseGmailLeEnBase, sujetEnBase, ticketServiceEnBase,
+  exclueEnBase, horsAttenteSql, ombreTraiteEnBase, priseEnBase, repondueDansGmailEnBase, reponseGmailLeEnBase, sujetEnBase, ticketServiceEnBase,
 } from './demandes-base.ts';
 
 export type Traitement = 'traite_seul' | 'service_puis_equipe' | 'aurait_traite_seul' | 'ticket_seul' | 'equipe' | 'sans_reponse';
@@ -50,7 +50,7 @@ const partie = (table: 'envois' | 'envois_manuels', agregat: 'min' | 'max'): SQL
   sql.raw(`(select ${agregat}("cs_r"."envoye_le") from "${table}" "cs_r" where "cs_r"."dossier_id" = "dossiers"."id" and "cs_r"."statut" = 'envoye')`) as SQL<Date | null>;
 // Revue du lot 5 : une réponse d'attente du service (MESSAGES_ATTENTE, T15) n'est pas une réponse : elle ne fait ni « traitée seule » ni « service puis
 // équipe » (la demande reste à l'équipe). Les envois manuels n'ont pas de code.
-const horsAttente = (table: 'envois' | 'envois_manuels', alias: string): string => (table === 'envois' ? ` and "${alias}"."code_message" not in (${CODES_ATTENTE_SQL})` : '');
+const horsAttente = (table: 'envois' | 'envois_manuels', alias: string): string => (table === 'envois' ? ` and ${horsAttenteSql(alias)}` : '');
 const existePartie = (table: 'envois' | 'envois_manuels'): SQL<boolean> =>
   sql.raw(`exists (select 1 from "${table}" "cs_x" where "cs_x"."dossier_id" = "dossiers"."id" and "cs_x"."statut" = 'envoye'${horsAttente(table, 'cs_x')})`) as SQL<boolean>;
 

@@ -10,6 +10,7 @@ Application de pilotage (conception, phases) : `docs/application.md`. Agent IA S
 Mode d'emploi de l'équipe Brow.X (livrable L3) : `docs/mode-emploi.md`.
 Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
 Plan vers 90 % de demandes traitées seules (chiffres, arbitrages, lots 0 à 5) : `docs/plan-autonomie-90.md`.
+Boucle d'amélioration après chaque passage (demandes laissées à l'équipe, cause, correction, répétition sans envoi) : skill `.claude/skills/ameliorer-sav/SKILL.md`.
 Décisions prises par délégation (H9, H10 : registre des 71 modèles, valeurs à renseigner, règles d'argent) : `docs/decisions-delegation.md`.
 
 ## Périmètre actuel
@@ -127,6 +128,19 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Une reprise prend le code d'envoi `REDACTION:<id>` (une par rédaction) ; l'exception « réponse de Futurlog à lire » reste (`jobs/passage.ts suivreMailFuturlog`).
   Amendé le 2026-12-22 (même demande, `ELAGAGE-REDACTION-1222`) : pour un texte qui part seul, une phrase refusée par le code (date, mot commercial, promesse, état non prouvé)
   est retirée ; le reste repasse tous les contrôles et le juge, qui exige une réponse à toute la demande, sinon l'équipe (`core/redaction.ts elaguerPhrases`).
+  Amendé le 2026-12-22 (Brow.X : « cela doit être lui l'équipe », « il se sert pas des informations qu'il obtient lors de ses passages », `VOIX-SAV-1222`, `NUMERO-CONNU-1222`,
+  `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`) : la voie C écrit « nous », jamais « l'équipe vérifie » ; elle ne redemande jamais un n° de commande connu ; si la cliente demande où
+  est son colis, le CODE ajoute sous le texte l'état lu chez Futurlog et le lien de suivi conforme, relus à l'envoi (jamais écrits par l'IA, un état changé annule l'envoi) ; un remboursement
+  déjà annoncé par l'équipe peut être rappelé, sans montant ni date (`docs/decisions-delegation.md`). `ATTENTE-IA-1222` : une réponse de l'IA qui annonce une vérification ou un geste est une
+  réponse d'attente, la demande revient à l'équipe avec l'envoi (`core/redaction.ts annonceUneSuite`, `jobs/actions.ts estAttente`).
+  Amendé le 2026-12-22 (Brow.X : « le service délègue à l'équipe et fait rien car y'a plusieurs questions », `MOINS-A-L-EQUIPE-1222`) : un texte refusé pour sa forme est réécrit, au plus deux
+  fois ; le juge relève d'abord chaque demande et le passage qui la traite, puis refuse si une seule reste sans réponse ; une pièce jointe non demandée est lue avant la voie C ; une demande
+  encore sans réponse est rejouée UNE fois quand la rédaction change (`SUFFIXE_REPRISE`, une réponse par demande, la conversation la plus récente). Restent à l'équipe : consigne glissée dans
+  un message, santé, expéditeur non authentifié, partenariat et démarchage, pièce illisible. Réponse d'une cliente à une réponse du service : rédigée seulement sous `suite_envoi = envoi`.
+  Tout changement de `SYSTEME_JUGE` se mesure par `eval/juge-redaction-run.ts` (aucun texte fautif accepté, 95 % de justes).
+  Amendé le 2026-12-23 (Simon : « que le système prenne en charge tous les cas lui même sans laisser à l'équipe », `PLUS-DE-CAS-1223`) : l'IA dit où en est un colis de retour, demande en une fois ce qui manque
+  pour un produit cassé, prend en compte le remboursement choisi, répond dans une conversation neuve avec les échanges d'avant et accuse réception d'une pièce qu'elle ne sait pas ouvrir ; un merci après une réponse
+  de l'équipe ne demande plus rien ; aucun montant ni remboursement décidé par elle (`docs/decisions-delegation.md`).
 
 ## Secrets
 

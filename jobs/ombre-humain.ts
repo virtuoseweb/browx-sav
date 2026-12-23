@@ -68,6 +68,7 @@ import { lireDelais } from '../store/conversations.ts';
 import type { Delais } from '../core/conversation.ts';
 import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
+import { FAITS_REDACTION_BASE } from '../store/schema-simulations.ts';
 import { borne200, codesBornes, ecrireSimulation, etatsSimules, fermerRangOuvert, motifTexteBorne, rangsOuverts, rangsSimules } from '../store/simulations.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
@@ -298,11 +299,13 @@ const interdit = (nom: string) => async (): Promise<never> => {
 // Migration 0075 (REJEU-AUTOCORRECTION-1126) : faits de rédaction de la voie C (core/redaction.ts faitsDisponibles) de l'entrée de l'étape, déjà lue à la
 // date du message (jobs/rejeu-fil.ts sourcesALaDate), en codes. Faits d'état de commande retirés quand un fait de la commande ou de Futurlog a été masqué
 // ou gardé non daté à cette étape (masques non vides), ou quand les masques ne sont pas relevés : un état n'est jamais donné s'il a pu naître après le
-// message. Jamais `piece_recue` (posé par la voie C seule). Null : pas d'entrée ou pas de reprise (aucun fait lu).
+// message. Seuls les faits de FAITS_REDACTION_BASE se gardent (contrainte de la table) : `piece_recue` et ceux du 2026-12-22 (n° connu, suivi joint,
+// remboursement annoncé) n'ont de sens qu'au passage qui répond. Null : pas d'entrée ou pas de reprise (aucun fait lu).
+const FAITS_GARDES: ReadonlySet<string> = new Set(FAITS_REDACTION_BASE);
 const FAITS_ETAT: ReadonlySet<FaitRedaction> = new Set(['commande_en_preparation', 'commande_expediee', 'commande_livree', 'commande_annulee']);
 export function faitsRedactionDates(entree: Entree | null | undefined, reprise: FaitsReprise | undefined, masques: ReadonlySet<CodeMasque> | undefined): FaitRedaction[] | null {
   if (entree == null || reprise === undefined) return null;
-  const faits = faitsDisponibles(entree, reprise).filter((f) => f !== 'piece_recue');
+  const faits = faitsDisponibles(entree, reprise).filter((f) => FAITS_GARDES.has(f));
   return masques === undefined || masques.size > 0 ? faits.filter((f) => !FAITS_ETAT.has(f)) : faits;
 }
 

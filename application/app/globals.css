@@ -392,6 +392,7 @@ td.nombre, th.nombre { text-align: right; }
 .pile { display: grid; gap: var(--e-4); }
 .deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-6); align-items: start; }
 .rangee-serree { gap: var(--e-1) var(--e-2); }
+.rangee-haut { align-items: flex-start; }
 .td-court { white-space: nowrap; }
 .empilable td.td-court { white-space: nowrap; }
 /* Cellule courte (état d'un dossier, n° et date) : son groupe reste sur une ligne, un flex qui passe à la ligne annulerait le nowrap
@@ -947,6 +948,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 /* Écran de progression d'un passage forcé (PASSAGE-FORCE-1215) : une étape par ligne, glyphe et mot (jamais la couleur seule). */
 .liste-etapes { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 8px; }
 .liste-etapes .etape { display: flex; align-items: baseline; gap: 8px; }
+.liste-etapes .etape::before { display: none; } /* le filet du rail de conversation (.etape::before) traversait les libellés */
 .liste-etapes .etape-marque { inline-size: 1.25em; text-align: center; font-weight: 600; }
 .liste-etapes .etape-faite .etape-marque { color: var(--success-deep); }
 .liste-etapes .etape-a_venir .etape-libelle { color: var(--body); opacity: .7; }

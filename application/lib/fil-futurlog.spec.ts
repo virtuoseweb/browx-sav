@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { TicketDuDossier } from '../../store/messages-portail.ts';
 import type { TicketManuelLu } from '../../store/tickets-manuels.ts';
-import { intercaler, messagesFuturlogDuFil, nouveauxTickets } from './fil-futurlog.ts';
+import { MENTION_IMAGE_FUTURLOG, intercaler, messagesFuturlogDuFil, nouveauxTickets, sansImagesFuturlog } from './fil-futurlog.ts';
 
 const h = (n: number): Date => new Date(Date.UTC(2026, 11, 1, n));
 const ticket = (p: Partial<TicketDuDossier> = {}): TicketDuDossier => ({
@@ -63,5 +63,23 @@ describe('branchement dans la page', () => {
     assert.match(page, /<Suspense fallback=\{<ListeDuFil lignes=\{lignes\} futurlog=\{\[\]\}/);
     assert.equal((page.match(/lireEchangesFuturlog\(/g) ?? []).length, 1);
     assert.equal((echanges.match(/ticketsDuDossier\(/g) ?? []).length, 1);
+  });
+});
+
+describe('sansImagesFuturlog : une image d\'un ticket, restée en texte, est dite en mots', () => {
+  const U = 'https://futurlog.zendesk.com/attachments/token/abc123/?name=photo.jpg';
+  const M = MENTION_IMAGE_FUTURLOG;
+  it('image seule, texte autour, plusieurs images, texte de remplacement, parenthèses et espaces dans le nom', () => {
+    assert.equal(sansImagesFuturlog(`![](${U})`), M);
+    assert.equal(sansImagesFuturlog(`Voici la preuve :\n![](${U})\nMerci`), `Voici la preuve :\n${M}\nMerci`);
+    assert.equal(sansImagesFuturlog(`![](${U}) et ![capture d'écran](${U}2)`), `${M} et ${M}`);
+    assert.equal(sansImagesFuturlog('![](https://futurlog.zendesk.com/attachments/token/x/?name=image (1).png).'), `${M}.`);
+    assert.equal(sansImagesFuturlog('![](http://FUTURLOG.zendesk.com/attachments/x)'), M);
+  });
+  it('rien d\'autre ne change : texte, lien ordinaire, image d\'un autre hôte, forme incomplète', () => {
+    for (const t of [
+      '', 'Colis livré (voir le bon).', `[le document](${U})`, U, '![](https://example.test/attachments/a.png)',
+      '![](https://futurlog.zendesk.com.example.test/attachments/a.png)', '![](https://futurlog.zendesk.com/hc/fr)', `![](${U}`,
+    ]) assert.equal(sansImagesFuturlog(t), t, t);
   });
 });

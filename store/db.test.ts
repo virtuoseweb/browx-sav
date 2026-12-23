@@ -309,7 +309,10 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
     const t15 = resumerEnvoisDuFil([{ ...l('envoye', '<q@x>', 'g9'), codeMessage: 'T15' }, l('envoye', '<a@x>', 'g1')]);
     assert.deepEqual(t15.nos.attente, ['<q@x>', 'g9']);
     // La requête lit les deux identifiants (sans eux, rien ne reconnaîtrait nos envois dans le fil).
-    assert.match(requeteEnvoisDuFil(db, 'f').toSQL().sql, /^select "code_message", "statut", coalesce\("envoye_le", "cree_le"\), "message_id", "gmail_message_id" from "envois"/);
+    assert.match(requeteEnvoisDuFil(db, 'f').toSQL().sql, /^select "code_message", "statut", coalesce\("envoye_le", "cree_le"\), "message_id", "gmail_message_id", exists \(select 1 from "decisions" "dat" where "dat"."message_gmail" = 'attente:' \|\| "envois"."message_id"\) from "envois"/);
+    // ATTENTE-IA-1222 : réponse de l'IA marquée attente par l'exécuteur, rangée comme une T15 ; sans la marque, une réponse.
+    const ia = resumerEnvoisDuFil([{ ...l('envoye', '<i@x>', 'g7'), codeMessage: 'REDACTION', attente: true }, { ...l('envoye', '<j@x>', 'g8'), codeMessage: 'REDACTION', attente: false }]);
+    assert.deepEqual(ia.nos.attente, ['<i@x>', 'g7']);
   });
 
   it('REPRISE-APRES-DEMANDE-1203 : dernière T9 envoyée du fil, jointe à sa décision (variante et message d origine), codes et identifiants seuls', () => {
@@ -903,7 +906,7 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
 
   it('décisions de la fenêtre : jamais un rejeu, colonnes de routage et de classification seulement', () => {
     const q = requeteDecisionsDepuis(db, new Date('2026-11-09T00:00:00Z')).toSQL();
-    assert.match(q.sql, /^select "route", "code_message", "motif", "intention_a", "intention_b", "tokens_entree" from "decisions" where \("decisions"\."decide_le" >= \$1 and not "decisions"\."version_routeur" like \$2 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$3\)\)$/);
+    assert.match(q.sql, /^select "route", "code_message", "motif", "intention_a", "intention_b", "tokens_entree", "dossier_id" from "decisions" where \("decisions"\."decide_le" >= \$1 and not "decisions"\."version_routeur" like \$2 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$3\)\)$/);
     assert.deepEqual(q.params.slice(1), ['%\\-rejeu', '%\\-rejeu'], 'lot L7a : la plus récente décision non rejeu de chaque message (une re-décision remplace l\'origine)');
     const jour = requeteDecisionsDepuis(db, new Date('2026-11-09T00:00:00Z'), new Date('2026-11-10T00:00:00Z')).toSQL();
     assert.match(jour.sql, /"decisions"\."decide_le" < \$2 and not/);
