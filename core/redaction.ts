@@ -97,7 +97,7 @@ export const FAITS_REDACTION = {
   piece_recue: 'une pièce jointe de la cliente a bien été reçue ; nous la vérifions (son contenu n\'est pas fourni)',
   // FICHIER-NON-RECU-1223 (demande 731) : posés par traiterRedaction seul (core/fichier-non-recu.ts), l'un ou l'autre, à côté de piece_recue s'il y a aussi une pièce.
   // La phrase à écrire est dans le fait : le rédacteur ne voit que celle de son cas (répétition du 2026-12-23 : les deux, dans les consignes, finissaient dans un même texte).
-  lien_partage: 'la cliente a mis dans son message un lien vers un fichier partagé (vidéo ou photos). Phrase à écrire telle quelle : « Nous regardons le fichier que vous avez partagé par son lien : il est inutile de nous l\'envoyer par un autre moyen, répondre à cet e-mail suffit. »',
+  lien_partage: 'la cliente a mis dans son message un lien vers un fichier partagé (vidéo ou photos). Phrase à écrire telle quelle : « Nous regardons le fichier que vous avez partagé par son lien. Pour tout autre envoi, répondre à cet e-mail suffit. »',
   fichier_non_recu: 'la cliente écrit qu\'elle ne parvient pas à nous envoyer un fichier (vidéo, photo). Phrase à écrire telle quelle : « Votre fichier ne nous est pas arrivé : vous pouvez répondre à cet e-mail avec des photos ou un lien de partage. »',
   // NUMERO-CONNU-1222 : posé par traiterRedaction seul (commandeConnue). Arbitrage 9 : la commande n'est pas retenue, rien n'en est dit ni donné.
   commande_connue: 'la commande de la cliente est déjà connue du service : ne demande jamais son numéro de commande ; n\'affirme rien de cette commande (ni état, ni contenu, ni numéro)',
@@ -690,7 +690,11 @@ const plie = (t: string): string => plier(normaliserPourFiltre(t)).replace(/'/g,
 const ACCUSE_DU_MESSAGE = /\b(?:avons )?(?:bien )?recu votre (?:message|demande|question|mail|e mail|courriel)\b(?! de retour)/g;
 // FICHIER-NON-RECU-1223 (demande 731) : « la vidéo, que nous avons bien reçue », alors que seule une image était jointe. Le service n'ouvre aucune vidéo : aucune n'est
 // jamais dite reçue. Les accords (« reçue ») ne sont pas ajoutés à ETATS : 64 textes justes sur 671 auraient été refusés (« votre message … a bien été reçu », mesure du 2026-12-23).
-const VIDEO_RECUE = /\bvideos?(?: \w+){0,5} (?<!(?:produits?|articles?|colis|comande) )recue?s?\b|\brecue?s? (?:votre|vos|la|les|cete) videos?\b|\bmerci (?:beaucoup |bien )?pour(?: \w+){0,6} videos?\b/;
+const VIDEO_RECUE = new RegExp([
+  String.raw`\bvideos?(?: \w+){0,5} (?<!(?:produits?|articles?|colis|comande) )recue?s?\b`,
+  String.raw`\brecue?s? (?:votre|vos|la|les|cete) (?:(?:\w+ ){1,2}(?:et|ainsi que|avec|acompagne\w* de) (?:(?:votre|vos|la|les|cete) )?)?videos?\b`,
+  String.raw`\bmerci (?:beaucoup |bien )?pour(?: (?!envoyer|transmetre|joindre|partager|adreser|pouvez|pouriez)\w+){0,12} videos?\b`,
+].join('|'));
 const VIDEO_NON_RECUE = /\b(?:pas|jamais|aucune|rien)\b/;
 export const videoDiteRecue = (corps: string): boolean => corps.split(/(?<=[.!?…])\s+|\n+/).map(plie).some((ph) => VIDEO_RECUE.test(ph) && !VIDEO_NON_RECUE.test(ph));
 
@@ -1646,7 +1650,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   }
   const suivi = document === null && !annulee && suiviJoignable(d.entree, f, deuxieme);
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : [])]; // gardés sur la ligne par le code
+  const poses = [...(suivi ? ['suivi_joint'] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),

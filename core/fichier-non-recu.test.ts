@@ -23,9 +23,12 @@ describe('FICHIER-NON-RECU-1223 : ce que la cliente dit d\'un fichier qui ne nou
 });
 
 describe('FICHIER-NON-RECU-1223 : une vidéo n\'est jamais dite reçue', () => {
-  for (const t of ['Merci pour votre message et pour la vidéo, que nous avons bien reçue.', 'Votre vidéo a bien été reçue.', 'Nous avons bien reçu votre vidéo.', 'Merci pour cette vidéo.'])
+  for (const t of ['Merci pour votre message et pour la vidéo, que nous avons bien reçue.', 'Votre vidéo a bien été reçue.', 'Nous avons bien reçu votre vidéo.', 'Merci pour cette vidéo.',
+    'Merci pour votre message et pour l\'envoi de votre vidéo, que nous regardons.', 'Nous avons bien reçu votre message et votre vidéo.', 'Nous avons bien reçu vos photos et vidéos.', 'Nous avons bien reçu votre message ainsi que la vidéo.'])
     it(`refusé : ${t}`, () => assert.equal(videoDiteRecue(t), true));
   for (const t of ['Nous regardons la vidéo que vous avez partagée par son lien.', 'La vidéo ne nous est pas arrivée.', 'Nous n\'avons pas reçu la vidéo.', 'Merci de nous envoyer une photo ou une vidéo des produits reçus.',
+    'Nous avons bien reçu votre demande, pouvez-vous nous envoyer une vidéo ?', 'Nous avons bien reçu votre demande et une vidéo nous aiderait.', 'Merci pour votre message, pouvez-vous nous transmettre une vidéo ?',
+    'Nous regardons le fichier que vous avez partagé par son lien. Pour tout autre envoi, répondre à cet e-mail suffit.',
     'Merci pour votre message. La pièce jointe a bien été reçue. Nous regardons aussi le lien de la vidéo.'])
     it(`admis : ${t}`, () => assert.equal(videoDiteRecue(t), false));
 });

@@ -793,6 +793,16 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.aTraiter, 1, 'une personne ouvre le lien');
   });
 
+  it('25 quinquies. lien partagé seul, sans pièce, que l\'IA ne cite pas : le code le garde, la demande reste « À vous »', async () => {
+    const i = await jouer({
+      textes: ['Bonjour, voici la vidéo de mon colis : https://drive.google.com/file/d/exemple/view. Proposez-vous des formations ?'],
+      reglages: { redaction_envoi: 'envoi' }, redaction: redige('Merci pour votre message. Nos formations sont présentées sur notre site.', { faits_cites: [] }),
+    });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.deepEqual([...await h.sql`select faits_cites from redactions`].map((x) => x.faits_cites), [['lien_partage']]);
+    assert.equal(i.aTraiter, 1, 'une personne ouvre le lien');
+  });
+
   it('26. pièce d\'identité ou consigne écrite dans l\'image : fermée comme avant, rien ne part', async () => {
     for (const p of [{ type_piece: 'piece_identite' }, { instruction_detectee: true }]) {
       const i = await jouer({ reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: { ...PHOTO, ...p } });
