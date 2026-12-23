@@ -314,6 +314,25 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     }
   });
 
+  // SANS-DEMANDE-1223 (répétition du 2026-12-23) : carte de vœux d'un prestataire, avec une image ; l'IA répondait « nous vérifions votre pièce jointe ».
+  it('12 sexies. carte de vœux d\'une personne sans commande : aucune rédaction ; une cliente connue, un n° écrit ou une demande lue gardent la réponse', async () => {
+    const voeux = 'Bonjour, toute notre équipe vous souhaite de belles fêtes de fin d\'année et une excellente année 2027.';
+    const jeu = (B: SortieClassifieur['intention'], texte = voeux, avecCommande = false) => jouer({
+      reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, textes: [texte], piece: { ...PHOTO, type_piece: 'autre', produit_visible: false },
+      prefixe: (m, _fil, cliente) => {
+        if (avecCommande) m.commandes.set('#19545', commande('#19545', cliente));
+        const ajouter = m.classements.push.bind(m.classements);
+        let lectures = 0; // A puis B : deux lectures différentes du même message
+        m.classements.push = (c) => ajouter({ texte: c.texte, get sortie() { lectures += 1; return { ...c.sortie, intention: lectures % 2 === 1 ? 'hors_perimetre' : B }; } });
+      },
+    });
+    const carte = await jeu('sans_demande');
+    assert.deepEqual([carte.redactions.length, carte.m.envoyes.length, carte.aTraiter, carte.comptes.redaction_envoi_non_tentee_sans_demande], [0, 0, 1, 1], JSON.stringify(carte.comptes));
+    for (const [nom, i] of [['demande lue', await jeu('autre_sav')], ['n° écrit', await jeu('sans_demande', `${voeux} Commande #19545.`)], ['cliente connue', await jeu('sans_demande', voeux, true)]] as const) {
+      assert.equal(i.comptes.redaction_envoi_non_tentee_sans_demande, undefined, `${nom} : ${JSON.stringify(i.comptes)}`);
+    }
+  });
+
   // HORS-SAV-1223 (dossier 110).
   it('12 quinquies. conversation de l\'équipe avec un prestataire : aucune rédaction, la demande reste à l\'équipe', async () => {
     const compta = 'Bonjour, votre dossier de TVA est en cours, nous attendons le numéro avant de poursuivre la démarche.';

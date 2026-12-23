@@ -1678,6 +1678,7 @@ s'annulait, `redaction_suivi`) ; un retour arrivé ne se dit plus « en cours de
 (834) : sa réponse y ramène la demande ; une adresse à appliquer ou une vérification annoncée y restent.
 
 `OBJET-MESSAGE-1223`, `PIED-IPHONE-1223` (829, 830) : un e-mail écrit en entier dans l'objet, dont le corps ne porte que « Отправлено с iPhone », était laissé à l'équipe (`ecriture_non_latine`). Le pied est reconnu
+- `SANS-DEMANDE-1223` : premier message d'une personne sans commande à son adresse ni numéro écrit, où une lecture ne voit aucune demande et l'autre rien qui concerne la boutique (carte de vœux d'un prestataire) : l'IA ne répond pas. Répétition du 2026-12-23 : elle écrivait « nous vérifions votre pièce jointe ». Une demande lue par A ou B garde la réponse (`jobs/passage.ts`, parcours « 12 sexies »).
 (liste fermée, russe et ukrainien) et, si le corps est vide, l'objet est remis au rédacteur comme texte, avec tous ses contrôles. Jamais l'objet d'une réponse, d'une notification ou d'un formulaire.
 
 Revue indépendante du lot (2026-12-23) : dix constats, tous corrigés avec un test chacun. « Pas encore arrivé » ne se dit que d'un relevé Futurlog de moins de 48 heures.

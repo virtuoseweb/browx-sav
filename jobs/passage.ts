@@ -1840,6 +1840,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // HORS-SAV-1223 : nous avons écrit les premiers à une personne qui n'a aucune commande récente à son adresse (prestataire, fournisseur, transporteur) : à l'équipe,
       // même si la conversation cite un n° (un transporteur contacté au sujet d'un colis en cite un).
       else if (echanges !== undefined && ouvertesParNous.has(x.f.filId) && x.lectures.historique.length === 0) compter('redaction_envoi_non_tentee_hors_sav');
+      // SANS-DEMANDE-1223 : premier message d'une personne sans commande à son adresse ni n° écrit (carte de vœux d'un prestataire), où une lecture ne voit aucune demande et l'autre
+      // rien qui concerne la boutique : rien à répondre. Une demande lue par A ou B garde la voie C.
+      else if (echanges === undefined && x.lectures.historique.length === 0 && [A, B].some((c) => c?.intention === 'sans_demande')
+        && [A, B].every((c) => c?.intention === 'sans_demande' || c?.intention === 'hors_perimetre')
+        && numerosDeLaDemande(x.f.objet, texteUnite(x.f), []).numeros.length === 0) compter('redaction_envoi_non_tentee_sans_demande');
       else if (echanges !== undefined) {
         try {
           // MOINS-A-L-EQUIPE-1222 : le routeur s'arrête au gel avant les pièces : celles d'un fil repris sont lues ici, pour la voie C seule (exclusionDure
