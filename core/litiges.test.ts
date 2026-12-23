@@ -26,6 +26,10 @@ describe('propositions', () => {
     const r = derive([rec('#1001', 'F1'), rec('#1002', 'F2'), rec('#1003', 'F3'), rec('#1004', null), rec('#1005', 'F1')], ['#1001', '#1002', '#1003', '#1004', '#1006'].map((c) => cout(c)));
     assert.deepEqual(Object.fromEntries(r.map((p) => [p.commande, p.cause])), { '#1001': 'colis_perdu', '#1002': 'erreur_preparation', '#1003': 'livre_non_recu', '#1004': 'autre' });
   });
+  it('deux réclamations du même instant : le n° le plus grand l\'emporte, quel que soit l\'ordre rendu par la base', () => {
+    const [x, y] = [rec('#1001', 'F1', { ticket: '99' }), rec('#1001', 'F3', { ticket: '100' })];
+    for (const ordre of [[x, y], [y, x]]) assert.deepEqual(derive(ordre, [cout('#1001')]).map((p) => [p.cause, p.ticket]), [['livre_non_recu', '100']]);
+  });
   it('annulation, adresse et retour (F6, F7, F9) ne sont pas des réclamations', () => {
     assert.deepEqual(derive([rec('#1001', 'F6'), rec('#1002', 'F7'), rec('#1003', 'F9')], ['#1001', '#1002', '#1003'].map((c) => cout(c))), []);
   });

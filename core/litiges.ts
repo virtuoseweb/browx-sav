@@ -69,7 +69,8 @@ export function deriverPropositions(f: { reclamations: readonly ReclamationLue[]
   for (const [commande, rs] of reclamations) {
     const cs = couts.get(commande);
     if (cs === undefined || f.litigees.has(commande) || !FORMAT_COMMANDE_LITIGE.test(commande)) continue;
-    const recentes = [...rs].sort((a, b) => b.le.getTime() - a.le.getTime());
+    // Même instant : le n° Futurlog le plus grand est le plus récent (l'ordre rendu par la base n'est pas garanti).
+    const recentes = [...rs].sort((a, b) => b.le.getTime() - a.le.getTime() || Number(b.ticket ?? 0) - Number(a.ticket ?? 0));
     const codee = recentes.find((r) => r.code !== null);
     const rembourses = cs.filter((c) => c.genre === 'remboursement');
     const somme = rembourses.reduce<number | null>((t, c) => (t === null || c.centimes === null ? null : t + c.centimes), 0);
