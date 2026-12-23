@@ -41,7 +41,7 @@ import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { articleManquantLu, contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -340,8 +340,7 @@ const sousTypeLu = (st: string | null): string | null => {
 
 // Sous-types du flux 3 d'erreur de produit où le colis reçu n'a pas tout son contenu (docs/flux-erreur-produit.md §1) : le routeur ne les lit pas
 // (SOUS_TYPES_LUS), seul le signal `colis_recu_sans_contenu` les lit, et seulement quand A et B en écrivent chacun un (2026-12-01).
-const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
-const sousTypeBrut = (st: string | null | undefined): string | null => st?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? null;
+// Même règle pour les documents joints par le code (core/documents-ia.ts) : `articleManquantLu`, core/route/pieces.ts.
 
 // Libellés de la même liste dans les langues de la boutique (es, en, it, de), relevés sur la page contact le 2026-11-10.
 const TRADUCTIONS: Record<keyof typeof COMPATIBLES, readonly string[]> = {
@@ -2148,8 +2147,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // du signal (« dans le colis », « pas dedans ») en est le vocabulaire (précédent : T16 retire `defaut`). Le signal ne bloque plus quand A et B écrivent
   // chacun un sous-type d'article manquant (`produit_manquant`, `article_manquant`, `quantite` : les vrais modèles écrivent l'un ou l'autre, mesure r185 ; lu brut : `sousType` ne garde que les sous-types de veto ; divergent ou absent chez l'un : exception d'avant) ; compté en concordance. Tout autre signal,
   // `colis_vide` et `article_en_trop` (sous_type_*) et un sous-type absent restent des exceptions ; T3, T6 et T7 gardent le signal bloquant.
-  const sansContenuEstLaDemande = flux === 'T4' && signaux.has('colis_recu_sans_contenu') && e.A !== null && e.B !== null && e.A.intention === 'erreur_preparation' && e.B.intention === 'erreur_preparation' &&
-    SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.A.sousType) ?? '') && SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.B.sousType) ?? '');
+  const sansContenuEstLaDemande = flux === 'T4' && signaux.has('colis_recu_sans_contenu') && articleManquantLu(e);
   if (sansContenuEstLaDemande) {
     concordance.push('signal_colis_sans_contenu_est_la_demande');
     diag.concordance = [...concordance];
@@ -2789,8 +2787,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f) && !proprePar.includes(f));
     // Décision de Simon du 2026-11-22 : deux motifs pour mesurer les deux origines de veto_t9 (familles ou signaux ici, vocabulaire fermé plus bas).
     // Même condition que `sansContenuEstLaDemande` (A et B erreur_preparation, un sous-type d'article manquant chacun), recalculée ici : T9 peut être appelée avant sa définition.
-    const articleManquantAB = e.A !== null && e.B !== null && e.A.intention === 'erreur_preparation' && e.B.intention === 'erreur_preparation' &&
-      SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.A.sousType) ?? '') && SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.B.sousType) ?? '');
+    const articleManquantAB = articleManquantLu(e);
     const signauxT9 = [...signauxEffectifs()].filter((sg) => !(parNumero && ((intention === 'produit_defectueux' && sg === 'defaut') ||
       (articleManquantAB && sg === 'colis_recu_sans_contenu'))));
     if (bloquantes.length > 0 || famillesActives.filter((f) => !proprePar.includes(f)).length > 1 || livreNonRecu || signauxT9.length > 0)

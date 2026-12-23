@@ -1618,6 +1618,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const document = d.envoi === true && !annulee ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined, raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
   if (document !== null) {
     faits.push(document.code === 'T7' ? 'attestation_jointe' : 'justificatifs_joints');
+    // Le paragraphe du code demande le n° s'il manque : le rédacteur ne le demande pas une seconde fois.
+    if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
     compter(`redaction_document_${document.code}`);
   }
   const suivi = document === null && !annulee && suiviJoignable(d.entree, f, deuxieme);

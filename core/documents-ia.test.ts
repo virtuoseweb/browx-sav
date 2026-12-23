@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument } from './documents-ia.ts';
+import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument } from './documents-ia.ts';
 import type { CodesPiece } from './route/pieces.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
 
@@ -27,7 +27,7 @@ const entree = (o: Options = {}): Entree => ({
   ...(o.pieces === undefined ? {} : { pieces: { lues: o.pieces.map((c, i) => ({ rang: i + 1, format: 'jpeg', codes: c })), nonLue: o.nonLue ?? null } }),
   A: { intention: o.intention ?? 'livre_non_recu' }, B: { intention: o.intention ?? 'livre_non_recu' },
 }) as unknown as Entree;
-const faits = (o: Options = {}, p: { reprise?: boolean; raison?: (cause: string) => void } = {}) => documentAJoindre(entree(o), { intention: (o.intention ?? 'livre_non_recu') as never }, NUMERO, p);
+const faits = (o: Options = {}, p: { reprise?: boolean; raison?: (cause: string) => void } = {}) => documentAJoindre(entree(o), { intention: (o.intention ?? 'livre_non_recu') as never, numeroRetenu: NUMERO, numerosStricts: 1, numerosNonAncres: 0 }, NUMERO, p);
 
 describe('document joint à une réponse de l\'IA', () => {
   it('livré non reçu, colis livré, aucune réclamation : l\'attestation du transporteur (T7)', () => {
@@ -44,6 +44,24 @@ describe('document joint à une réponse de l\'IA', () => {
     assert.equal(piecesDuDocument('T4', null, 1).length, 2);
     assert.deepEqual(photosDejaRecues(avecPhoto.faits), ['photo_produit', 'photo_etiquette'], 'le contrôle au retour ne les exige pas');
     assert.deepEqual(photosDejaRecues([FAIT_JUSTIFICATIFS]), []);
+  });
+  it('article manquant sans n° : le n° et les justificatifs dans le même message (décision 47), sans retenir ni nommer une commande', () => {
+    const sans = (p: { commandes?: object[]; envoyes?: number; authentifie?: boolean; sousType?: string; strict?: number; pieces?: CodesPiece[] } = {}) => {
+      const e = entree({ intention: 'erreur_preparation', ...(p.pieces === undefined ? {} : { pieces: p.pieces }), ...(p.authentifie === undefined ? {} : { authentifie: p.authentifie }) }) as any;
+      const lu = { intention: 'erreur_preparation', sousType: p.sousType ?? 'produit_manquant' };
+      return documentAJoindre({ ...e, commandes: {}, fil: { ...e.fil, numeroDossier: null, messagesSortants: p.envoyes ?? 0 }, autresCommandes: p.commandes ?? [], A: lu, B: { ...lu, sousType: 'Article manquant' } },
+        { intention: 'erreur_preparation', numeroRetenu: null, numerosStricts: p.strict ?? 0, numerosNonAncres: 0 }, null);
+    };
+    const livree = { numero: NUMERO, etat: 90, livreeIlYaJours: 3, expedieeIlYaJours: 5 };
+    assert.deepEqual(sans(), { code: 'T183', faits: [FAIT_SANS_NUMERO] }, 'adresse inconnue');
+    assert.match(paragrapheDocument([FAIT_SANS_NUMERO])!, /• le numéro de votre commande ;\n• une photo complète[\s\S]*deux attestations/);
+    const connue = sans({ commandes: [livree], pieces: [codes({ type_piece: 'photo_produit', produit_visible: true })] })!;
+    assert.deepEqual(connue.faits, [FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA]);
+    assert.doesNotMatch(paragrapheDocument(connue.faits)!, /numéro de votre commande|photo complète|15432/, 'une seule commande connue : son n° n\'est ni redemandé ni écrit');
+    assert.deepEqual(sans({ commandes: [livree, { ...livree, numero: '#15000' }] })?.faits, [FAIT_SANS_NUMERO], 'deux commandes : laquelle ?');
+    assert.equal(piecesDuDocument('T183', null, 0).length, 2);
+    for (const p of [{ commandes: [{ ...livree, etat: 60 }] }, { commandes: [{ ...livree, livreeIlYaJours: 60 }] }, { envoyes: 1 }, { authentifie: false }, { sousType: 'mauvais_produit' }, { strict: 1 }, { pieces: [codes()] }])
+      assert.equal(sans(p), null, JSON.stringify(p).slice(0, 80));
   });
   it('au moindre doute, aucun document : colis en route, ticket ouvert ou non relu, commande remboursée, demande déjà faite, attestation déjà là, colis ancien', () => {
     for (const o of [

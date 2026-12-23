@@ -60,6 +60,7 @@ import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
+import type { CodeDocument } from '../core/documents-ia.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
 import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
@@ -207,7 +208,7 @@ export interface LigneDue {
   // Lot L5 : code de la décision source (store/db.ts requeteEnvoisDus) ; une relance (T24, T27, core/conversation.ts estCodeRelance) prend le flux de sa
   // question. Absent : celui de la ligne.
   codeDecision?: string | null;
-  documentQuestion?: 'T7' | 'T4' | null; // DOCUMENTS-IA-1223 : relance d'une réponse de l'IA avec document
+  documentQuestion?: CodeDocument | null; // DOCUMENTS-IA-1223 : relance d'une réponse de l'IA avec document
 }
 
 export interface LigneAReconcilier {
@@ -1015,7 +1016,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
     // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
     const existant = code === 'F1' || validation?.auteur === AUTEUR_SERVICE ? await o.depot.ticketsDeLaCommande?.(commande) ?? 'aucun' : 'aucun';
-    if (existant !== 'aucun') return ticketSansEmail(c, existant === 'inconnu' ? 'tickets_futurlog_non_relus' : 'ticket_futurlog_existant');
+    if (existant !== 'aucun') return ticketSansEmail(c, existant === 'inconnu' ? 'ticket_releve_non_lu' : 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
@@ -1477,7 +1478,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     let document: string | null = null;
     let pieces: PieceJointe[] = [];
     const code = codeDuDocument(r.faitsCites);
-    if (code !== null) {
+    if (code === 'T183') { // sans n° : aucune commande à relire, les deux attestations vierges de T4
+      pieces = piecesDuDocument(code, null, 0);
+      document = paragrapheDocument(r.faitsCites ?? []);
+      compter('redaction_document_joint_T183');
+    } else if (code !== null) {
       if (l.commande === null) return 'document';
       let s: SuiviRelu | null;
       let lue: CommandeRelue | null;

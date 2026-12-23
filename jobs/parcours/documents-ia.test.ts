@@ -5,7 +5,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
-import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, codeDuDocument } from '../../core/documents-ia.ts';
+import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, FAIT_SANS_NUMERO, codeDuDocument } from '../../core/documents-ia.ts';
 import { documentDeLEnvoi } from '../../store/document-redaction.ts';
 import { conversationDuFil } from '../../store/dossiers.ts';
 import { envois } from '../../store/schema.ts';
@@ -45,7 +45,8 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
   after(async () => { await h?.fermer(); });
 
   // Une conversation : la demande, puis chaque réponse de la cliente (texte, codes de la pièce jointe), un passage après chacune.
-  async function ouvrir() {
+  async function ouvrir(o: { premier?: string; corps?: string; faits?: string[]; sortie?: ReturnType<typeof classement> } = {}) {
+    const premier = o.premier ?? PREMIER;
     n += 1;
     await h.sql.unsafe(`truncate ${TABLES} restart identity cascade`);
     const t = new Date();
@@ -57,14 +58,14 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     const m: Monde = monde(h, {
       permis: ['claude', 'envoyer', 'creerTicket'], lecturePieces: true,
       claude: (r) => r.includes(marque(SYSTEME_JUGE)) ? JUGE_OK
-        : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => r.includes(marque(x))) ? { couverte: true, corps: REPONSE_IA, acte: 'information', faits_cites: ['commande_identifiee'], confiance: 'haute' }
+        : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => r.includes(marque(x))) ? { couverte: true, corps: o.corps ?? REPONSE_IA, acte: 'information', faits_cites: o.faits ?? ['commande_identifiee'], confiance: 'haute' }
           : r.includes('type_piece') ? piece : { modele: 'passer_equipe', citations: ['je n\'ai rien reçu'], confiance: 'haute' },
     });
     m.commandes.set(NUMERO, commande(NUMERO, cliente));
     const e = expedition(NUMERO, 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) });
     e.colis[0]!.transporteur = 'GLS_DFR';
     m.expeditions.push(e);
-    poser(m, { fil, cliente, id: `${fil}m1`, texte: PREMIER, objet: 'Colis', piecesJointes: true, sortie: classement({ intention: 'livre_non_recu', numero: '28817', passages: [PREMIER.slice(0, 40)] }) });
+    poser(m, { fil, cliente, id: `${fil}m1`, texte: premier, objet: 'Colis', piecesJointes: true, sortie: o.sortie ?? classement({ intention: 'livre_non_recu', numero: '28817', passages: [premier.slice(0, 40)] }) });
     const passage = async (heure: 11 | 19): Promise<Record<string, number>> => {
       await h.horloge.aller(creneauSuivant(new Date(), heure));
       const p = await passer(h, m);
@@ -179,7 +180,7 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     c.repondre('Voici l\'attestation complétée.', ATTESTATION);
     await c.passage(19);
     assert.equal(c.m.tickets.length, 0, JSON.stringify(await c.motifs()));
-    assert.equal((await c.motifs()).at(-1), 'tickets_futurlog_non_relus');
+    assert.equal((await c.motifs()).at(-1), 'ticket_releve_non_lu');
     assert.equal((await h.sql`select count(*)::int as n from validations_dossier`)[0]!.n, 0);
   });
 
@@ -201,7 +202,7 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
   it('le SQL et le code lisent le même document dans une rédaction (store/document-redaction.ts, core/documents-ia.ts codeDuDocument)', async () => {
     const c = await ouvrir();
     await c.passage(11);
-    for (const faits of [[], ['commande_identifiee'], [FAIT_ATTESTATION], [FAIT_JUSTIFICATIFS, 'sans_photo_produit'], [FAIT_COMPLEMENT, 'manque_signature']]) {
+    for (const faits of [[], ['commande_identifiee'], [FAIT_ATTESTATION], [FAIT_JUSTIFICATIFS, 'sans_photo_produit'], [FAIT_COMPLEMENT, 'manque_signature'], [FAIT_SANS_NUMERO, 'sans_demande_numero']]) {
       await h.sql`update redactions set faits_cites = ${faits}`;
       const [l] = await h.db.select({ document: documentDeLEnvoi }).from(envois);
       assert.equal(l!.document, codeDuDocument(faits), JSON.stringify(faits));
@@ -210,6 +211,26 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     await h.sql`update redactions set faits_cites = ${[FAIT_JUSTIFICATIFS, 'sans_photo_produit']}`;
     await h.sql`update conversations set modele_attendu = 'T4'`;
     assert.deepEqual((await conversationDuFil(h.db, c.fil, new Date()))?.attente, { modele: 'T4', commande: NUMERO, photosDejaRecues: ['photo_produit'] });
+  });
+
+  it('J. article manquant sans n° de commande : un seul message demande les justificatifs, attestations jointes ; aucune commande retenue (décision 47)', async () => {
+    const premier = 'Bonjour il manque un article dans ma commande !';
+    const c = await ouvrir({
+      premier, corps: 'Nous sommes désolés qu\'un article manque dans votre colis.', faits: [],
+      sortie: classement({ intention: 'erreur_preparation', sousType: 'produit_manquant', passages: [premier] }),
+    });
+    const p1 = await c.passage(11);
+    assert.deepEqual(await c.envoyes(), ['REDACTION:envoye'], JSON.stringify([p1, await c.motifs()]));
+    const [e1] = c.m.envoyes;
+    assert.match(e1!.texte, /un article manque[\s\S]*les deux attestations sur l’honneur jointes/);
+    assert.doesNotMatch(e1!.texte, /28817/, 'la commande trouvée par l\'adresse n\'est jamais écrite');
+    assert.equal(e1!.pieces?.length, 2);
+    assert.equal((await h.sql`select attente_de, modele_attendu from conversations`).map((x) => `${x.attente_de}:${x.modele_attendu}`).join(), 'cliente:T183');
+    assert.deepEqual([...await h.sql`select commande from envois`].map((x) => x.commande), [null]);
+    c.repondre('Bonjour, voici les documents, commande 28817.', { ...CAPTURE, type_piece: 'photo_produit', produit_visible: true, etiquette_lisible: 'oui' });
+    const p2 = await c.passage(19);
+    assert.equal(c.m.tickets.length, 0, 'produits manquants : la réclamation garde le clic de l\'équipe');
+    assert.equal(c.m.envoyes.length, 1, JSON.stringify([p2, await c.motifs()]));
   });
 
   it('E. l\'équipe a repris la conversation : rien ne part sans elle', async () => {

@@ -262,3 +262,8 @@ export function decisionPieceIgnoree(
 export const MARQUE_REGLE_PIECE_OMBRE = 'piece_jointe_ignoree_en_ombre';
 export const reglePieceOmbre = (o: Pick<PieceIgnoreeOmbre, 'motif' | 'regle'>): string => `${MARQUE_REGLE_PIECE_OMBRE} : ${o.motif} : ${o.regle}`.slice(0, 200);
 export const estPieceOmbre = (regle: string): boolean => regle.startsWith(`${MARQUE_REGLE_PIECE_OMBRE} : `);
+
+// Article manquant lu par A ET B (docs/flux-erreur-produit.md §1) : intention erreur de préparation et un sous-type d'article manquant chacun, lu brut.
+const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
+const manqueLu = (x: Entree['A']): boolean => x !== null && x.intention === 'erreur_preparation' && SOUS_TYPES_ARTICLE_MANQUANT.includes(x.sousType?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '');
+export const articleManquantLu = (e: Pick<Entree, 'A' | 'B'>): boolean => manqueLu(e.A) && manqueLu(e.B);

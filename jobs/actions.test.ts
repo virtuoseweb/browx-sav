@@ -1183,7 +1183,7 @@ describe('F1 puis T2 (faux routeur : T2 non bloqué)', () => {
       const w = monde();
       w.depot.ticketsDeLaCommande = async (c) => (c === '#15400' ? etat : 'aucun');
       await w.planifier(decisionF1(w, 'f1'));
-      assert.deepEqual([w.ticketsCrees.length, w.envois.length, w.ecriture.comptes.ticket_futurlog_existant], [0, 0, 1], etat);
+      assert.deepEqual([w.ticketsCrees.length, w.envois.length, w.ecriture.comptes[etat === 'inconnu' ? 'ticket_releve_non_lu' : 'ticket_futurlog_existant']], [0, 0, 1], etat);
     }
     const w = monde();
     w.depot.ticketsDeLaCommande = async () => 'aucun';

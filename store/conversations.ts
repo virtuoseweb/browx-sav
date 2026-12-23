@@ -11,6 +11,7 @@ import {
 import type { AttenteDe, Delais, EtatConversation, FaitsEcheance, FinAttente, LectureReponse, RefusEnvoi } from '../core/conversation.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 import type { Db } from './db.ts';
+import type { CodeDocument } from '../core/documents-ia.ts';
 import { documentDeLEnvoi } from './document-redaction.ts';
 import { codesValides } from './modeles.ts';
 import { dossiers, dossiersFils, envois, envoisManuels, fils, parametres, tickets } from './schema.ts';
@@ -220,7 +221,7 @@ const estCodeRedaction = (code: string): boolean => code === 'REDACTION' || code
 // Code écrit dans `etapes_conversation` (CHECK etapes_conversation_modele) : `REDACTION` pour toute rédaction, reprise comprise.
 const codeEtape = (code: string): string => (estCodeRedaction(code) ? 'REDACTION' : code);
 // DOCUMENTS-IA-1223 : une réponse de l'IA à laquelle le code a joint un document vaut la question de T7 ou de T4 : même attente, même relance unique.
-const codeDeLEtat = (e: { code: string; document: 'T7' | 'T4' | null }): string => (estCodeRedaction(e.code) ? e.document ?? e.code : e.code);
+const codeDeLEtat = (e: { code: string; document: CodeDocument | null }): string => (estCodeRedaction(e.code) ? e.document ?? e.code : e.code);
 // Attestation revenue incomplète (clé `complement-…`, une par conversation, store/complement-document.ts) : la réponse de la cliente a rendu la main à l'équipe ; cette
 // seule nouvelle demande repart d'une conversation sans attente (sinon `deux_questions`). Gelée : inchangée, donc refusée.
 const PREFIXE_COMPLEMENT = 'complement-'; // core/redaction.ts, non importé ici

@@ -110,7 +110,7 @@ const SEULS: Record<string, MotDeMotif> = {
   ticket_suivi_illisible: { admin: 'Réclamation non envoyée : suivi Futurlog illisible', equipe: 'Réclamation non envoyée, le suivi du colis est illisible : à vous de répondre à la cliente' },
   ticket_etat_change: { admin: 'Réclamation non envoyée : l\'état du colis a changé', equipe: 'Réclamation non envoyée, le colis a changé d’étape : à vous de répondre à la cliente' },
   ticket_futurlog_existant: { admin: 'Réclamation non envoyée : un ticket Futurlog existe déjà pour la commande', equipe: 'Demande déjà ouverte chez Futurlog pour cette commande : à vous de suivre' },
-  tickets_futurlog_non_relus: { admin: 'Réclamation non envoyée : tickets Futurlog non relus', equipe: 'Réclamation non envoyée, les tickets Futurlog n’ont pas pu être relus : à vous de l’ouvrir' },
+  ticket_releve_non_lu: { admin: 'Réclamation non envoyée : tickets Futurlog non relus', equipe: 'Réclamation non envoyée, les demandes ouvertes chez Futurlog n’ont pas pu être relues : à vous de l’ouvrir' },
   ticket_sans_validation: { admin: 'Réclamation non envoyée : validation retirée', equipe: 'Réclamation non envoyée, la validation a été retirée : à vous de répondre à la cliente' },
   ticket_deja_ligne: { admin: 'Réclamation non envoyée : une réclamation existe déjà', equipe: 'Réclamation non envoyée, il y en a déjà une : à vous de regarder' },
   ticket_commande_differente: { admin: 'Réclamation non envoyée : autre commande que celle validée', equipe: 'Réclamation non envoyée, la commande n’est pas celle validée : à vous de répondre à la cliente' },

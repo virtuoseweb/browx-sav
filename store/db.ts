@@ -12,6 +12,7 @@ import { FLUX, cleMarche, fluxDeDecision, marcheDeValeur } from '../core/flux.ts
 import { MESSAGES_ATTENTE, ROUTES, VARIANTE_MOTEUR } from '../core/route/types.ts';
 import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ticketSansReponseSql } from './conversations.ts';
+import type { CodeDocument } from '../core/documents-ia.ts';
 import { documentDeLEnvoi, documentDeLaQuestion } from './document-redaction.ts';
 import { marketingDestinataires } from './schema-marketing.ts';
 import { emailsAutoEnvois } from './schema-emails-auto.ts';
@@ -615,7 +616,7 @@ export interface EnvoiLu {
   intention?: string | null; // intention A de la décision de l'envoi (R4, doublon avant envoi) ; un nombre de codes, jamais un texte
   messageId?: string; // Message-ID choisi par nous (lu pour reconnaître nos envois dans le fil)
   gmailMessageId?: string | null; // id Gmail rendu à l'envoi (Gmail peut ne pas garder notre Message-ID, routage §10 question 16)
-  document?: 'T7' | 'T4' | null; // DOCUMENTS-IA-1223 : réponse de l'IA à laquelle le code a joint ce document ; elle vaut l'envoi de T7 ou de T4
+  document?: CodeDocument | null; // DOCUMENTS-IA-1223 : réponse de l'IA à laquelle le code a joint ce document ; elle vaut l'envoi de T7 ou de T4
   attente?: boolean; // ATTENTE-IA-1222 : l'exécuteur a écrit l'exception `attente:<Message-ID>` avec cet envoi (T15, ou réponse de l'IA qui fait attendre)
 }
 
