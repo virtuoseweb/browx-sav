@@ -311,7 +311,7 @@ const echec = (modele: string, motif: MotifErreur, detail: string, usage: UsageC
   usage,
 });
 
-const sommeUsage = (a: UsageClassifieur, b: UsageClassifieur): UsageClassifieur => ({
+export const sommeUsage = (a: UsageClassifieur, b: UsageClassifieur): UsageClassifieur => ({
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
   cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
