@@ -967,6 +967,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
   // Échanges d'avant d'un fil repris par l'équipe (ESCALIER-REDACTION-1222), en mémoire seulement, remis à la rédaction.
   const numerosReprise = new Map<string, string[]>(); // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans ces fils
+  const numerosDuFil = new Map<string, string[]>(); // RATTACHEMENT-CONVERSATION-1223 : n° écrits dans tout le fil repris par l'équipe, nos messages compris
   const echangesReprise = new Map<string, string>();
   const filsRelus = new Map<string, string[]>(); // AUTRES-CONVERSATIONS-1223 : conversations d'où viennent les échanges, quand ce n'est pas celle du message
   const ouvertesParNous = new Set<string>(); // HORS-SAV-1223 : conversations dont le premier message est de notre boîte
@@ -1138,6 +1139,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
       // Lot L15 : l'équipe a pris la main depuis l'application (état HUMAIN en base, rien dans Gmail) : le routeur le voit comme un fil humain.
       if (stocke?.etat === 'HUMAIN' && !f.humain) f = { ...f, humain: true };
+      if (rejeu === null && f.humain) numerosDuFil.set(f.filId, numerosDesEchanges(lu, Number.POSITIVE_INFINITY, stripQuoted));
       // DEJA-REPONDU-1223 : analyserFil retient le dernier message de la cliente même quand nous avons écrit après lui. Une reprise s'arrête alors ici, sans décision
       // (une re-décision remettait la demande « À vous de répondre ») ; un message neuf garde sa décision, sans rédaction (l'exécuteur l'annulerait : `nouveau_message`).
       const dejaRepondu = rejeu === null && ['equipe', 'service'].includes(auteurDuDernierMessage(lu, p.boite, nosFusionne ?? nosEnvois(duFil?.nos ?? null)).auteur);
@@ -1512,11 +1514,26 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // Lot S4 : un fil repris par l'équipe (MOTIFS_EQUIPE : fil_humain, adresse Brow.X du demandeur) est décidé avant le calcul du n° retenu : sans n° dans sa décision, il ouvrirait un dossier à part et ne serait
     // jamais le frère du fil de la même commande, dont la réponse partirait malgré celle de l'équipe. Son dossier se choisit sur le n° qu'il cite seul, sinon sur
     // le seul n° connu de la cliente (R4 : base, et fils de ce passage cités par la même cliente). Plusieurs n°, ou aucun : un dossier à part, comme avant.
+    // RATTACHEMENT-CONVERSATION-1223 (863) : elle ne réécrit pas son n° dans une conversation en cours ; le seul n° écrit dans le fil (elle, l'équipe ou l'objet) passe
+    // avant les n° connus. Sans lui, le ticket Futurlog de cette commande n'était rattaché à aucune demande et sa réponse n'atteignait jamais la cliente. Lu large (un
+    // code postal, le n° d'une autre personne) : gardé seulement si la commande relue dans Shopify porte l'adresse de l'expéditrice authentifiée ; sinon, comme avant.
     let numeroDeRattachement: string | null = null;
     if (f !== null && rejeu === null && (MOTIFS_EQUIPE.includes(sortie.motif) || (sortie.motif === MOTIF_MERCI && etatLu === 'HUMAIN')) && sortie.diagnostic.numeroRetenu === null && f.demandeur !== '') {
       const cites = numerosCites(f, null, null);
       const connus = [...new Set([...(entree?.numerosConnusBase ?? []), ...citations.filter((o) => o.f.filId !== id && o.f.demandeur === f.demandeur).flatMap((o) => o.numeros)])];
-      numeroDeRattachement = cites.length === 1 ? cites[0]! : cites.length === 0 && connus.length === 1 ? connus[0]! : null;
+      const duFil = numerosDeLaDemande(f.objet, texteUnite(f), numerosDuFil.get(id) ?? []);
+      let ecrit: string | null = null;
+      if (cites.length === 0 && duFil.source === 'conversation' && duFil.numeros.length === 1 && f.expediteur.authentifie && !f.expediteur.replyToDifferent) {
+        try {
+          const c = await sources.commandeParNom(duFil.numeros[0]!);
+          if (c !== null && c.email !== null && c.email === f.demandeur) ecrit = duFil.numeros[0]!;
+          compter(ecrit === null ? 'rattachement_fil_non_confirme' : 'rattachement_fil');
+        } catch (e) {
+          if (estArret(e)) throw e;
+          compter('rattachement_fil_en_echec');
+        }
+      }
+      numeroDeRattachement = cites.length === 1 ? cites[0]! : cites.length > 0 ? null : ecrit ?? (connus.length === 1 ? connus[0]! : null);
     }
     const decisionId = await stockage.enregistrer(
       {

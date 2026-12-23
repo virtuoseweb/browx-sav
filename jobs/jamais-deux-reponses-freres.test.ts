@@ -16,6 +16,7 @@ const { preparerEnvoiManuel, depotEnvoiManuelReel } = await import('../applicati
 const { controlerRelance, depotRelanceReel } = await import('../application/lib/relance-fil.ts');
 const { requeteReserverEnvoiManuel, requeteLierBrouillonManuel } = await import('../store/envois-manuels.ts');
 const { creerEcriture, depotReel, depotManuelReel } = await import('./actions.ts');
+const { rattachementDuTicket } = await import('../store/tickets-portail.ts');
 const H4 = await import('./parcours/harnais.test.ts');
 
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
@@ -669,6 +670,60 @@ describe('lot S4 : un fil repris par l\'équipe est le frère de l\'autre fil de
     const dossiers = await dossiersDe(FIL_C, FIL_D);
     assert.equal(new Set(dossiers.map((x) => x.split(':')[1])).size, 2, `deux dossiers : ${dossiers.join(' ')}`);
     assert.deepEqual(m.envoyes.map((e) => e.filId).filter((f) => f === FIL_C), [FIL_C], 'T2 envoyée sur C');
+  });
+});
+
+// RATTACHEMENT-CONVERSATION-1223 (demande 863) : la cliente écrit sans son n° dans une conversation reprise par l'équipe ; le seul n° est écrit plus haut, par elle ou
+// par l'équipe. La demande n'avait aucune commande, et le ticket Futurlog ouvert par l'équipe pour cette commande n'y était jamais rattaché (store/tickets-portail.ts).
+describe('rattachement d\'une conversation reprise au seul n° écrit dans le fil (vrai passage)', { skip: URL_BASE === undefined || !['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname) ? 'SAV_TEST_DATABASE_URL absente ou non locale' : false }, () => {
+  let h: Awaited<ReturnType<typeof H4.baseDuHarnais>>;
+  let p: ReturnType<typeof H4.phase>;
+  const PLUS_HAUT = '5a5a00000000aa01', EQUIPE = '5a5b00000000bb01', DEUX = '5a5c00000000cc01', AUTRE = '5a5d00000000dd01', POSTAL = '5a5e00000000ee01', TIERS = '5a5f00000000ff01';
+  const commandeDe = async (fil: string) => (await h.sql`select ds.commande from dossiers ds join dossiers_fils df on df.dossier_id = ds.id where df.fil_id = ${fil}`).map((r) => r.commande);
+  before(async () => {
+    h = await H4.baseDuHarnais(URL_BASE!);
+    await h.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, tickets_portail, dossiers, dossiers_fils, parametres, campagnes, campagnes_cibles, journal_reglages restart identity cascade`;
+    await h.horloge.aller(new Date('2026-12-01T06:00:00Z'));
+    assert.deepEqual((await H4.toutAutomatique(h)).manquantes, []);
+    const m = H4.monde(h, { permis: [] });
+    const conversation = async (fil: string, cliente: string, id: string, textes: readonly ['cliente' | 'equipe', string][]) => {
+      for (const [k, [qui, texte]] of textes.entries()) {
+        m.ecrireMessage(fil, qui === 'cliente' ? H4.message({ id: `${id}${k}`, de: cliente, date: new Date(), texte }) : {
+          ...H4.message({ id: `${id}${k}`, de: H4.BOITE, nom: 'SAV', date: new Date(), texte, entetes: { 'message-id': `<equipe-${id}${k}@exemple.test>` } }),
+          labelIds: ['SENT'], a: [{ nom: '', adresse: cliente }],
+        });
+        await h.horloge.avancer(600_000);
+      }
+    };
+    for (const [numero, cliente] of [['#29401', 'rc-un@exemple.test'], ['#29402', 'rc-deux@exemple.test'], ['#29403', 'rc-trois@exemple.test'], ['#29404', 'rc-trois@exemple.test'], ['#29407', 'rc-proprietaire@exemple.test']] as const) m.commandes.set(numero, H4.commande(numero, cliente));
+    const relance = 'Bonjour, avez-vous des nouvelles de mon colis ?';
+    await conversation(PLUS_HAUT, 'rc-un@exemple.test', 'rca', [['cliente', 'Bonjour, ma commande 29401 est indiquée livrée, je n\'ai rien reçu'], ['equipe', 'Bonjour, nous ouvrons une réclamation.'], ['cliente', relance]]);
+    await conversation(EQUIPE, 'rc-deux@exemple.test', 'rcb', [['cliente', relance], ['equipe', 'Bonjour, nous regardons votre commande n° 29402.']]);
+    await conversation(DEUX, 'rc-trois@exemple.test', 'rcc', [['cliente', 'Bonjour, mes commandes 29403 et 29404 ne sont pas arrivées'], ['equipe', 'Bonjour, nous regardons.'], ['cliente', relance]]);
+    await conversation(AUTRE, 'rc-quatre@exemple.test', 'rcd', [['cliente', 'Bonjour, ma commande 29405 est arrivée abîmée'], ['equipe', 'Bonjour, nous regardons.'], ['cliente', 'Et ma commande 29406, où est-elle ?']]);
+    await conversation(POSTAL, 'rc-cinq@exemple.test', 'rce', [['cliente', 'Bonjour, où est mon colis ?\n\nCamille Exemple\n12 rue des Essais\n29408 Ville'], ['equipe', 'Bonjour, nous regardons.'], ['cliente', relance]]);
+    await conversation(TIERS, 'transporteur@exemple.test', 'rcf', [['equipe', 'Bonjour, où en est la commande n° 29407 ?'], ['cliente', 'Bonjour, nous cherchons encore ce colis.']]);
+    p = H4.phase(h, m);
+    await p.passer(11);
+  });
+  after(async () => {
+    await h?.fermer();
+  });
+
+  it('le seul n° écrit plus haut, par la cliente ou par l\'équipe, est celui de la demande ; le ticket de l\'équipe la retrouve', async () => {
+    assert.deepEqual(p.manquements, []);
+    assert.deepEqual(await commandeDe(PLUS_HAUT), ['#29401']);
+    assert.deepEqual(await commandeDe(EQUIPE), ['#29402']);
+    const [d] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${PLUS_HAUT}`;
+    assert.deepEqual(await rattachementDuTicket(h.db, { ticket: '990001', commande: '#29401' }, new Date()), { dossierId: d!.dossier_id, ticketId: null });
+    assert.deepEqual((await h.sql`select numero_retenu from decisions where fil_id = ${PLUS_HAUT}`).map((r) => r.numero_retenu), [null], 'la décision ne retient toujours aucun n°');
+  });
+
+  it('contre-exemples : deux n° dans le fil, aucune commande devinée ; un n° dans le dernier message l\'emporte sur celui d\'avant', async () => {
+    assert.deepEqual(await commandeDe(DEUX), [null]);
+    assert.deepEqual(await commandeDe(AUTRE), ['#29406']);
+    assert.deepEqual(await commandeDe(POSTAL), [null], 'un code postal de signature n\'est pas une commande');
+    assert.deepEqual(await commandeDe(TIERS), [null], 'la commande porte l\'adresse d\'une autre personne');
   });
 });
 

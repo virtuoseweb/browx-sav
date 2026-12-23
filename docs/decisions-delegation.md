@@ -1782,3 +1782,15 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 - Répétition sans envoi (2026-12-23, code final) sur huit demandes réelles : le code retient un document pour cinq ; quatre réponses partent avec les documents, la cinquième est refusée par le juge et revient à l'équipe ; deux viennent d'une cliente qui cite déjà l'attestation ; une n'a pas de commande sûre.
 - Juge (`SYSTEME_JUGE` modifié : la suite ajoutée sous le texte n'est pas un manque) : `eval/juge-redaction-run.ts --essais 6`, 280 justes sur 288, aucun texte fautif accepté (2026-12-23) ; quatre cas ajoutés, 24 sur 24.
 - Non mesuré en réel : `CreateSupportRequest` avec `Attachments` n'a jamais été appelé. Le premier F3 ouvert par le service sera ce premier appel ; une issue incertaine n'est jamais rejouée et revient à l'équipe.
+
+## Demande rattachée au n° écrit dans la conversation (`RATTACHEMENT-CONVERSATION-1223`, 2026-12-23)
+
+- Constat (863) : la cliente relance sans réécrire son n° dans une conversation reprise par l'équipe. La demande n'avait aucune commande ; le ticket Futurlog ouvert par l'équipe pour cette commande n'y était
+  donc pas rattaché, et une nouvelle de Futurlog n'aurait déclenché aucune suite (`SUITE-PORTAIL-1223`). Mesure du 2026-12-23 : 38 tickets ouverts sans demande sur 60, dont cinq (151, 397, 640, 771, 863) avec une
+  conversation dont le seul n° est celui du ticket. Adresse de la commande relue : concordante pour 151 et 863 ; différente pour 397 et 640, qui restent donc sans rattachement.
+- Règle, pour une conversation reprise par l'équipe : le n° du dernier message, sinon le seul n° de tout le fil (objet, cliente, équipe), sinon, comme avant, le seul n° connu de la cliente. Plusieurs n° dans le fil : aucun n'est
+  tiré du fil. Le n° du fil ne compte que si la commande relue dans Shopify porte l'adresse de l'expéditrice authentifiée (un code postal, ou la commande d'une autre personne citée à un transporteur, ne compte pas).
+  La décision ne retient toujours aucun n° ; il ne sert qu'à choisir la demande (`jobs/passage.ts numeroDeRattachement`).
+- Effet voulu : ces demandes entrent dans `SUITE-PORTAIL-1223`. Une vraie nouvelle de Futurlog peut donc y faire partir un e-mail à la cliente, là où rien ne partait.
+- Inchangé : la suite écrite à la cliente exige toujours que l'adresse de la commande, relue dans Shopify, soit celle de la conversation.
+- Pas de rattrapage : `SUFFIXE_REPRISE` ne change pas. Une demande existante reçoit son n° au prochain message de la cliente, ou par « Actualiser » si elle attend une réponse. Hors de cette règle : 771 (conversation non reprise par l'équipe).
