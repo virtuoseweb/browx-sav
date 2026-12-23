@@ -105,6 +105,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_PLAFONDS_BASE, cle)) return LIBELLES_PLAFONDS_BASE[cle]!;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return LIBELLES_PREUVES[cle]!;
   if (cle === 'disjoncteur_gestes') return LIBELLE_DISJONCTEUR_GESTES;
+  if (cle === 'spam_remonte') return 'E-mails de clientes tombés dans le spam';
   if (cle === 'renvoi_apres_perte') return LIBELLE_RENVOI_APRES_PERTE;
   if (cle === 'manque_prouve_par_lignes') return LIBELLE_MANQUE_PAR_LIGNES;
   if (cle === 'renvoi_sur_manque_lignes') return LIBELLE_RENVOI_SUR_MANQUE;
@@ -218,6 +219,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'agent_questions_jour') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
   if (cle === 'agent_jetons_jour') return /^\d+$/.test(v) ? `${nombre(v)} unités de texte` : v;
   if (cle === 'enquete_active' || cle === 'proposition_active' || cle === 'sous_categorie_active' || cle === 'lecture_pieces_active' || cle === 'reponses_exemples_ia') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'spam_remonte') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'interrupteur_arret') return v === 'oui' ? 'arrêt actif' : v === 'non' ? 'service en marche' : v;
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;

@@ -244,6 +244,15 @@ const PREPARE: Entree[] = [
     equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne lira plus aucune pièce jointe : ces messages resteront à regarder. Seul Simon peut la rouvrir.',
     effets: ouiNon('L’IA lit de nouveau les pièces jointes demandées par les flux et appelle Claude avec la clé du projet.', 'L’IA ne lit plus aucune pièce jointe ; ces messages restent à regarder par l’équipe.'),
   },
+  // SPAM-REMONTE-1223 (demande de Brow.X) : les e-mails de clientes tombés dans le Spam reviennent dans la boîte de réception.
+  {
+    cle: 'spam_remonte', ancre: 'emails-en-spam', section: 'prepare', libelle: 'E-mails de clientes tombés dans le spam', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouvert', 'Coupé'),
+    phrases: ouiNon('À chaque tournée, le service sort du spam les e-mails de clientes des 14 derniers jours et les traite comme les autres. Il ne touche à rien d’autre dans le spam.',
+      'Le service ne regarde plus le spam : un e-mail de cliente qui y tombe n’est pas traité. Seul Simon peut le rouvrir.'),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne regardera plus le spam : un e-mail de cliente qui y tombe restera sans réponse. Seul Simon peut le rouvrir.',
+    effets: ouiNon('À la tournée suivante, les e-mails de clientes tombés dans le spam reviennent dans la boîte de réception.', 'Le spam n’est plus ni lu ni modifié.'),
+  },
   // REPONSES-EXEMPLE-IA-1219 (Brow.X, 2026-12-19) : les réponses que vous enregistrez servent d'exemples de ton à la réponse préparée, jamais à un envoi seul.
   {
     cle: 'reponses_exemples_ia', ancre: 'reponses-exemples', section: 'prepare', libelle: 'Vos réponses types comme exemples', genre: 'interrupteur', equipeVoit: true,
@@ -663,7 +672,7 @@ export const ECRANS_REGLAGES = ['aujourdhui', 'demandes', 'a_confirmer', 'stocks
 export type EcranReglage = typeof ECRANS_REGLAGES[number];
 export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]>> = {
   aujourdhui: ['envoi_actif', 'alertes_actives', 'plafond_envois_passage'],
-  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'reponses_exemples_ia', 'agent_actif', 'agent_questions_jour',
+  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'spam_remonte', 'reponses_exemples_ia', 'agent_actif', 'agent_questions_jour',
     'relance_cliente', 'relance_delai_jours_ouvres', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse'],
   a_confirmer: ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_retour', 'geste_tva', 'geste_remboursement', 'disjoncteur_gestes',
     'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'],

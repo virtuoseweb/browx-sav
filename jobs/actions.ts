@@ -96,6 +96,7 @@ import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonMan
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerAuto, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import { marquerFilLu } from '../connectors/gmail-lu.ts';
+import { sortirDuSpam } from '../connectors/gmail-spam.ts';
 import type { ConfigEnvoi, Courrier, CourrierAuto, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -3868,6 +3869,9 @@ export function depotReclamationsCampagneReel(db: Db, passageId: number, version
     issue: async (id, issue) => (await requeteIssueIntention(db, id, issue, passageId)).length > 0,
   };
 }
+
+// SPAM-REMONTE-1223 : seule écriture du passage hors de cet exécuteur, une étiquette (jobs/spam.ts, réglage `spam_remonte`, jamais en passage d'essai).
+export const sortirSpamReel = (token: string, messageId: string): Promise<void> => sortirDuSpam(token, messageId);
 
 // `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
 export async function ecritureReelle(

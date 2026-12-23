@@ -59,6 +59,7 @@ Modèle et coûts : à trancher par évaluation, avec le skill `claude-api` char
 
 Conséquences d'une exécution par passages :
 - **Curseur persistant** : `GetShipments` et Gmail repartent de la dernière exécution réussie enregistrée en base, jamais de « maintenant moins 12 h ». Un passage retardé ou manqué ne perd rien.
+- **Spam** (SPAM-REMONTE-1223, demande de Brow.X) : avant de lister la boîte de réception, le passage lit le Spam des 14 derniers jours (`jobs/spam.ts`), sort (`messages.modify`, SPAM retiré, INBOX ajouté, portée `gmail.modify` déjà accordée) les seuls messages reconnus comme venant d'une cliente et les décide au même passage, hors curseur. Mémoire sans migration (`curseurs`, `spam:remonte` : identifiants et codes). Réglage `spam_remonte` (absent = ouvert), rien n'est écrit en ombre. `getThread` écarte tout message en Spam pour **tous** ses appelants : un message laissé en Spam n'est ni montré ni gardé.
 - **Verrou en base** : un passage refuse de démarrer si un autre tourne (relance manuelle et passage planifié). La clé d'intention d'écriture reste obligatoire.
 - **Précision du dernier mouvement** : environ une demi-journée, puisque le changement d'état Futurlog est daté au passage qui le voit. Compatible avec le seuil de 2 jours ouvrés.
 - **Un seul passage pour tout** : e-mails, colis immobiles et récapitulatif dans la même exécution, sans autre tâche planifiée. Relance : une seule, vers la cliente, à échéance (H7, `jobs/echeances.ts`, en ombre et pas encore branché au passage) ; aucune vers Futurlog (H10 c).

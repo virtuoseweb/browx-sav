@@ -1769,6 +1769,8 @@ describe('mode ombre par construction', () => {
     'ErreurGmail', 'accessToken', 'getThread', 'listThreads', 'FilGmail', 'FilListe', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
     'lireExpeditions', 'lireErreursCommandes', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
+    // SPAM-REMONTE-1223 : lectures du Spam (GET seul).
+    'getThreadAvecSpam', 'listerMessages',
     // Lot IA-2 : lecture du suivi d'expédition pour l'enquête (query seule, transporteur et n°, jamais le lien).
     'suiviDeCommande', 'SuiviShopify',
     // Lot « identité de la cliente » : lectures du client Shopify (par les commandes de l'adresse, par le nom exact), query seule.
@@ -1802,7 +1804,7 @@ describe('mode ombre par construction', () => {
   // modules ci-dessous l'importent, avec ces noms exactement ; aucun n'importe un module d'écriture (gmail-envoi, futurlog-support) ni
   // n'appelle une API lui-même. Un nouvel importeur, ou un nom de plus, fait échouer ce test : on l'ajoute ici en connaissance de cause.
   const IMPORTS_ACTIONS: Record<string, string[]> = {
-    'passage.ts': ['Ecriture', 'decisionException', 'diffuserAlertes', 'diffusionReelle', 'ecritureReelle'], // decisionException : alerte du colis revenu (F9-TICKET-RETOUR-1202)
+    'passage.ts': ['Ecriture', 'decisionException', 'diffuserAlertes', 'diffusionReelle', 'ecritureReelle', 'sortirSpamReel'], // decisionException : alerte du colis revenu (F9-TICKET-RETOUR-1202) ; sortirSpamReel : SPAM-REMONTE-1223
     'disjoncteur.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'veille.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'recapitulatif.ts': ['accesDiffusion', 'dateParis', 'diffuserRecapitulatif', 'diffusionReelle'],
