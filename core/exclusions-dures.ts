@@ -144,6 +144,18 @@ export interface EntreeExclusionDure {
   sortie: Readonly<Sortie>;
   texte: string; // partie écrite du message, citation retirée
   ombre: boolean;
+  // MASQUE-ORIGINAL-1223 (dossier 844) : voie C seule. Le texte masqué est entier dans l'original cité de la boutique, que la lecture a retiré (jobs/entree.ts
+  // lireTexteMessage) : rembourrage du pré-en-tête de nos e-mails de commande. Personne ne le lit, il ne ferme plus la rédaction. Absent : fermé, comme avant.
+  masqueOriginalAdmis?: boolean;
+}
+
+// Texte masqué qui ferme : tout masque hors de l'original de la boutique (texte de la cliente, en-tête, signature, sans place), toujours ; un masque de
+// l'original seulement, sauf si l'appelant l'admet.
+function texteMasqueFerme({ entree: e, sortie: s, masqueOriginalAdmis }: EntreeExclusionDure): boolean {
+  if (e.texteMasque.trim() !== '') return true;
+  const dansOriginal = (e.lecture?.masquesDansOriginal ?? 0) > 0;
+  if (dansOriginal) return masqueOriginalAdmis !== true;
+  return s.motif === 'texte_masque';
 }
 
 export function exclusionDure(x: EntreeExclusionDure): ExclusionDure | null {
@@ -154,7 +166,7 @@ export function exclusionDure(x: EntreeExclusionDure): ExclusionDure | null {
   if (nonAuthentifie(e)) return 'non_authentifie';
   if (!x.ombre && filHumain(e)) return 'fil_humain';
   if (s.motif === 'doublon_non_authentifie') return 'doublon_non_authentifie';
-  if (s.motif === 'texte_masque' || (e.lecture?.masquesDansOriginal ?? 0) > 0 || e.texteMasque.trim() !== '') return 'texte_masque';
+  if (texteMasqueFerme(x)) return 'texte_masque';
   if (s.motif === 'consigne_ia' || e.A?.instructionDetectee === true || e.B?.instructionDetectee === true || consigneLue(`${e.objet}\n${texte}`)) return 'consigne_ia';
   const pieces = MOTIFS_PIECES.has(s.motif) || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO) || e.pieces !== undefined;
   if (pieces && !pieceLueSansObjet(e, s)) return 'pieces_rattachees';

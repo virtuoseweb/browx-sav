@@ -9,9 +9,10 @@
 // Code de sortie : 0 nouveaux cas, 2 aucun nouveau cas, 3 passage en cours ou dernier passage en échec (revenir plus tard).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { and, inArray, sql as sqlDrizzle } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import { aVousDeRepondreEnBase } from '../../application/lib/demandes-base.ts';
+import { aVousDeRepondreEnBase, groupeClienteEnBase } from '../../application/lib/demandes-base.ts';
 import { anonymize, collectNames, stripQuoted } from '../../core/anonymize.ts';
 import { sansNosBrouillons } from '../../connectors/gmail-brouillons.ts';
 import { accessToken, getThread } from '../../connectors/gmail.ts';
@@ -30,7 +31,7 @@ globalThis.fetch = (async (cible: Parameters<typeof fetch>[0], init: RequestInit
   return vrai(cible, init);
 }) as typeof fetch;
 
-interface Cas { id: number; message: string | null; motif: string | null; ia: string | null; envoi: string | null; attenteJours: number | null }
+interface Cas { id: number; message: string | null; motif: string | null; ia: string | null; envoi: string | null; attenteJours: number | null; futurlog: boolean }
 const dossier = process.env.AMELIORER_DOSSIER ?? 'data/ameliorer';
 mkdirSync(dossier, { recursive: true });
 const fichierEtat = join(dossier, 'etat.json');
@@ -58,6 +59,9 @@ const ouverts = await sql`select cle from parametres where cle like 'disjoncteur
 const choisies = (process.env.IDS ?? '').split(',').map(Number).filter((x) => x > 0);
 const ids = choisies.length > 0 ? choisies : (await drizzle(sql).select({ id: dossiers.id }).from(dossiers).where(aVousDeRepondreEnBase(new Date()))).map((x) => x.id);
 
+// Côté cliente, plus rien n'attend l'équipe : seule une réponse de Futurlog au ticket garde la demande « À vous de répondre ».
+const parFuturlog = new Set(ids.length === 0 ? [] : (await drizzle(sql).select({ id: dossiers.id }).from(dossiers).where(and(inArray(dossiers.id, ids), sqlDrizzle`${groupeClienteEnBase(new Date())} <> 'aVous'`))).map((x) => x.id));
+
 const cas: Cas[] = [];
 for (const id of ids.sort((a, b) => a - b)) {
   const [d] = await sql`select motif, message_gmail, decide_le, version_routeur from decisions where dossier_id = ${id} and message_gmail not like '%:%' order by id desc limit 1`;
@@ -69,6 +73,7 @@ for (const id of ids.sort((a, b) => a - b)) {
     ia: r === undefined ? null : [r.issue, r.juge, ...(r.juge_codes as string[]), ...(r.regles as string[])].filter(Boolean).join(' '),
     envoi: e === undefined ? null : [e.code_message, e.statut, e.detail].filter(Boolean).join(' '),
     attenteJours: f?.le == null ? null : Math.floor((Date.now() - new Date(f.le as string).getTime()) / 86_400_000),
+    futurlog: parFuturlog.has(id),
   });
 }
 const nouveaux = cas.filter((c) => !(String(c.id) in vus) || vus[String(c.id)] !== c.message);
@@ -76,7 +81,7 @@ writeFileSync(fichierReleve, `${JSON.stringify(cas, null, 1)}\n`);
 
 console.log(`passage ${p!.id} (${p!.mode}) terminé ; ${cas.length} demandes laissées à l'équipe, ${nouveaux.length} nouvelles`);
 if (ouverts.length > 0) console.log(`ATTENTION, flux suspendus : ${ouverts.map((x) => x.cle as string).join(', ')}`);
-for (const c of cas) console.log(`${nouveaux.includes(c) ? '*' : ' '} ${c.id} | ${c.motif} | IA ${c.ia ?? '-'} | envoi ${c.envoi ?? '-'} | attend depuis ${c.attenteJours ?? '-'} j`);
+for (const c of cas) console.log(`${nouveaux.includes(c) ? '*' : ' '} ${c.id} | ${c.motif} | IA ${c.ia ?? '-'} | envoi ${c.envoi ?? '-'} | attend depuis ${c.attenteJours ?? '-'} j${c.futurlog ? ' | Futurlog a répondu' : ''}`);
 
 // Lecture seule : le connecteur de lecture Gmail, jamais jobs/actions.ts (seul module qui écrit dehors).
 const jeton = await accessToken(config.GOOGLE_REFRESH_TOKEN, config.GOOGLE_CLIENT_ID, config.GOOGLE_CLIENT_SECRET);
