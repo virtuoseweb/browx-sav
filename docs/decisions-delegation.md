@@ -1684,6 +1684,9 @@ s'annulait, `redaction_suivi`) ; un retour arrivé ne se dit plus « en cours de
 concerne la boutique (carte de vœux d'un prestataire) : l'IA ne répond pas. Répétition du 2026-12-23 : elle écrivait « nous vérifions votre pièce jointe ». Une
 demande lue par A ou B garde la réponse (`jobs/passage.ts`, parcours « 12 sexies »).
 
+`TRAITEE-PAR-L-EQUIPE-1223` : une demande qu'une personne a marquée « Traité » après le dernier message de la cliente n'est plus relue par la reprise (« Rouvrir » la rend). Relevé du
+2026-12-23 : huit des 24 conversations que la mise en production aurait fait relire portaient cette marque, dont quatre avec une réponse prête (`store/dernier-auteur.ts`, parcours « 29 »).
+
 Revue indépendante du lot (2026-12-23) : dix constats, tous corrigés avec un test chacun. « Pas encore arrivé » ne se dit que d'un relevé Futurlog de moins de 48 heures.
 
 Reste à une personne, volontairement : un montant à rembourser, un refus de Futurlog (207, 214), un partenariat (758). Impossible aujourd'hui : l'étiquette de retour (815). Ni l'API de Futurlog ni Shopify ne la donnent, et le portail de

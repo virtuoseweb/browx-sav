@@ -96,6 +96,8 @@ export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite
       sql`not ${closEnSql(maintenant)}`,
       // Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière : jamais deux ou trois e-mails d'un coup.
       sql`not exists (select 1 from "dossiers_fils" "xa" join "fils" "xf" on "xf"."id" = "xa"."fil_id" where "xa"."dossier_id" = ${dossiers.id} and "xf"."id" <> ${fils.id} and "xf"."dernier_message_le" > ${fils.dernierMessageLe})`,
+      // TRAITEE-PAR-L-EQUIPE-1223 : une personne a marqué la demande « Traité » après ce message, sans écrire : sa décision tient, aucune réponse seule (rouvrir la rend).
+      sql`not exists (select 1 from "exceptions_traitees" "xt" join "decisions" "xm2" on "xm2"."id" = "xt"."decision_id" where "xm2"."fil_id" = ${fils.id} and "xt"."traitee_le" >= ${fils.dernierMessageLe})`,
       // DEJA-REPONDU-1223 : une réponse écrite depuis l'application (partie ou en route) après ce message : l'auteur relevé date du dernier passage, pas elle.
       sql`not exists (select 1 from "envois_manuels" "xm" where ("xm"."fil_id" = ${fils.id} or "xm"."dossier_id" = ${dossiers.id}) and "xm"."statut" not in ('annule', 'echec')
         and coalesce("xm"."envoye_le", "xm"."cree_le") > ${fils.dernierMessageLe})`,

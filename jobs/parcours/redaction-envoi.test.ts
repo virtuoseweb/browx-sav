@@ -13,6 +13,7 @@ import { EN_TETE_AILLEURS, filsRelusDe, SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
 import { envoisDuFil } from '../../store/db.ts';
 import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
+import { marquerTraitee } from '../../store/traitement.ts';
 import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } from '../../store/remboursement-annonce.ts';
 import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
@@ -814,12 +815,25 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       ['annulé', (hh, _m, fil) => hh.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, detail)
         select passage_id, id, ${fil}, message_gmail, 'T1', 'T1', '<x@exemple.test>', 'annule', 'annule_par_equipe' from decisions limit 1`],
       ['équipe', async (_hh, m, fil, cliente) => m.ecrireMessage(fil, { ...message({ id: `${fil}e9`, de: BOITE, date: new Date(), texte: 'Bonjour, voici notre réponse. Myriam', objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] })],
+      // TRAITEE-PAR-L-EQUIPE-1223 : une personne a cliqué « Traité » sans écrire.
+      ['traitée', async (hh) => { for (const d of await hh.sql`select id from decisions`) await marquerTraitee(hh.db, { auteur: 'equipe@exemple.test', decisionId: d.id as number }); }],
     ];
     for (const [nom, entre] of cas) {
       let bon = false;
       const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, juge: () => (bon ? JUGE_OK : JUGE_NON), passages: 2, entre: async (...a) => { bon = true; await entre(...a); } });
       assert.equal(i.m.envoyes.length, 0, `${nom} : ${JSON.stringify(i.comptes)}`);
     }
+  });
+
+  it('29 bis. déjà répondu par le service, puis la reprise change de version : relu, jamais une seconde réponse', async () => {
+    const i = await jouer({
+      reglages: { redaction_envoi: 'envoi' }, prefixe: reprise, passages: 2,
+      entre: async (hh, m, fil) => {
+        m.fils.get(fil)!.historyId = undefined; // notre réponse n'a pas été relue (`in:sent` manqué, comme le 765) : l'auteur gardé en base reste `cliente`
+        await hh.sql`update decisions set version_routeur = regexp_replace(version_routeur, '[+]reprise[0-9]*', '')`;
+      },
+    });
+    assert.deepEqual([i.m.envoyes.length, i.comptes.reprise_deja_repondue], [1, 1], JSON.stringify(i.comptes));
   });
 
   it('30. la cliente répond à l\'IA, `suite_envoi` ouvert : l\'IA poursuit avec la conversation ; fermé (parcours 15) : à l\'équipe', async () => {
