@@ -16,11 +16,12 @@ const codes = (p: Partial<CodesPiece> = {}): CodesPiece => ({
   type_piece: 'attestation', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
   attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'sans_objet', attestation_datee: 'oui', numero_concordant: 'oui', ...p,
 });
-interface Options { commande?: Partial<CommandeLue>; intention?: string; pieces?: CodesPiece[]; nonLue?: string | null; etat?: string; tickets?: string; modele?: string | null; historique?: string[]; authentifie?: boolean }
+interface Options { commande?: Partial<CommandeLue>; intention?: string; pieces?: CodesPiece[]; nonLue?: string | null; etat?: string; tickets?: string; modele?: string | null; historique?: string[]; authentifie?: boolean; texte?: string }
 const entree = (o: Options = {}): Entree => ({
   contexte: { ticketsFuturlog: { [NUMERO]: o.tickets ?? 'aucun' } },
   commandes: { [NUMERO]: commande(o.commande) },
   fil: { etat: o.etat ?? 'AUTO', numeroDossier: NUMERO, modeleDejaEnvoye: o.modele ?? null, dossierDejaTicket: false },
+  messages: [{ texte: o.texte ?? 'Bonjour, il y a un problème avec ma commande.' }],
   historiqueEnvois: (o.historique ?? []).map((modele) => ({ modele, ilYaJours: 1 })),
   expediteur: { authentifie: o.authentifie ?? true, replyToDifferent: false },
   piecesJointes: o.pieces === undefined ? 0 : 1,
@@ -67,6 +68,7 @@ describe('document joint à une réponse de l\'IA', () => {
     for (const o of [
       { commande: { etat: 60, etatsColis: [60] } }, { commande: { etatsColis: [90, 60] } }, { tickets: 'ouvert' }, { tickets: 'recent' }, { tickets: 'inconnu' }, { commande: { remboursement: true } },
       { modele: 'T7' }, { historique: ['T4'] }, { pieces: [codes()] }, { pieces: [], nonLue: 'format' }, { commande: { livreeIlYaJours: 45 } }, { commande: { carrierCode: 'INCONNU' } }, { intention: 'suivi_colis' },
+      { intention: 'erreur_preparation', texte: 'Voici l’attestation sur l’honneur, dûment complétée et signée.' },
     ] as Options[]) assert.equal(faits(o), null, JSON.stringify(o));
     const causes: string[] = [];
     const raison = (cause: string): void => { causes.push(cause); };

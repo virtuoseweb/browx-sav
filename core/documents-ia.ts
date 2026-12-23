@@ -3,6 +3,7 @@
 // T7 et T4 joignent (aucune T4 ni T7 partie depuis le lancement du 2026-12-20). Le CODE choisit le document d'après les faits lus (Futurlog, tickets, échanges) ;
 // l'IA ne le choisit pas et ne l'écrit pas. Le paragraphe est ajouté sous son texte à l'envoi, comme le suivi du colis, avec les fichiers. L'envoi pose ensuite la
 // même attente que T7 ou T4 (`codeDuDocument`) : la réponse de la cliente est lue comme la pièce demandée. Module pur, sans I/O ni client d'IA.
+import { stripQuoted } from './anonymize.ts';
 import { ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
 import type { PieceJointe } from './modeles.ts';
 import { articleManquantLu, formulaireAttendu, pieceContraire } from './route/pieces.ts';
@@ -31,6 +32,8 @@ export const REGLE_F3_PIECES_LUES = 'R2.2, flux 4 étape 7 (pièces lues conform
 // Au-delà, la réclamation n'est plus un cas courant (T4 : « dans un délai de 2 semaines après la réception ») : l'équipe décide.
 export const DOCUMENT_JOURS_MAX = 30;
 const MODELES_DE_DEMANDE: readonly string[] = ['T4', 'T7', 'T24', 'T49', 'T73', 'T183'];
+// La cliente parle déjà de l'attestation (dossier 759 : « l'attestation sur l'honneur dûment complétée et signée ») : la redemander l'ignorerait.
+const DOCUMENT_CITE = /attestation|sur l.honneur|justificatif/iu;
 const PRODUIT_EN_MAIN: readonly string[] = ['erreur_preparation', 'produit_defectueux'];
 const PAS_UNE_ERREUR: readonly string[] = ['livre_non_recu', 'produit_defectueux'];
 
@@ -48,6 +51,7 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
   };
   // Conversation reprise par l'équipe : la conversation est gelée, personne ne suivrait la pièce au retour ; l'équipe demande le document elle-même.
   if (o.reprise === true) return non('reprise');
+  if (e.messages.some((m) => DOCUMENT_CITE.test(stripQuoted(m.texte)))) return non('document_cite');
   const pieces = piecesDejaLa(e);
   if (numero === null && erreur && f.numeroRetenu === null && f.numerosStricts === 0 && f.numerosNonAncres === 0 && articleManquantLu(e)) return sansNumero(e, pieces, non);
   const c = numero === null ? undefined : e.commandes[numero];
