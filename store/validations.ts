@@ -123,7 +123,8 @@ export async function ecrireValidationDuService(db: Pick<Db, 'select' | 'insert'
   if (deja.length > 0) return false;
   const ticket = await db.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.commande, l.commande), eq(tickets.codeAction, l.codeAction), ne(tickets.statut, 'echec'))).limit(1);
   if (ticket.length > 0) return false;
-  return (await requeteReserverValidation(db, { ...l, dossierId: d.dossierId, auteur: AUTEUR_SERVICE })).length === 1;
+  // Jamais l'upsert de l'équipe : une validation qu'elle vient d'annuler ne se réactive pas.
+  return (await db.insert(validationsDossier).values({ ...l, dossierId: d.dossierId, auteur: AUTEUR_SERVICE, statut: 'validee' }).onConflictDoNothing().returning({ id: validationsDossier.id })).length === 1;
 }
 
 export function requeteReserverValidation(db: Pick<Db, 'insert'>, l: LigneValidation) {

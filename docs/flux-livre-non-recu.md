@@ -22,8 +22,8 @@ Réponses de Brow.X du 2026-11-10 (`propositions-brow-x.md` §D, numéros de nos
 livraison et la signature du ticket, attend l'appel entre Simon et Cindy (point 9, rien n'est tranché ici).
 
 **Documents par la voie C (`DOCUMENTS-IA-1223`, Simon, 2026-12-23 ; prime sur la validation humaine du ticket F3 quand le texte dit le contraire)** : quand T7 ne s'applique pas et que l'IA répond, le code joint la même attestation et
-pose la même attente, pour un seul colis et jamais dans une conversation reprise par l'équipe ; incomplète au retour, elle est redemandée une seule fois ; remplie, signée et datée, avec un nom ou un n° qui concorde, F3 s'ouvre sans clic,
-sauf si un ticket Futurlog porte déjà la commande (`docs/decisions-delegation.md`).
+pose la même attente, pour un seul colis et jamais dans une conversation reprise par l'équipe ; incomplète au retour, elle est redemandée une seule fois ; remplie, signée et datée, avec un nom ou un n° qui concorde, et un message qui ne fait que l'accompagner (`core/accompagnement.ts`), F3 s'ouvre sans clic,
+sauf si la commande a déjà eu un ticket Futurlog (même résolu) ou si une pièce d'identité est dans le même fichier (`docs/decisions-delegation.md`).
 
 Consigne de Brow.X, transmise par Simon le 2026-11-15 : elle remplace « pièces transmises sans lecture » et « personne ne les lit » (point 4, Brow.X, 2026-11-10). L'IA peut lire les pièces que ce flux demande (attestation signée et, quand elle est demandée, pièce d'identité) pour vérifier qu'elles sont présentes et conformes à la demande, et elles sont jointes comme preuve au ticket Futurlog (§3 étapes 6 et 7, §7). La pièce d'identité est incluse. L'historique ci-dessous est conservé.
 

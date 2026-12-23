@@ -4,6 +4,7 @@
 // (liste b) la sortie d'avant (pieces_rattachees, fiche de validation humaine), jamais un envoi, un ticket ni une clôture. Une pièce non demandée
 // (G4, 2026-11-16) n'est lue que si le texte mène à un code ouvrable, et ne fait que maintenir le veto ou laisser passer la route du texte
 // (vetoPieceNonDemandee). Le contrôle des faits (formulaire attendu selon le transporteur) est fait ici, par le code.
+import { accompagnementSeul } from '../accompagnement.ts';
 import type { CodeAction, CodeMessage, Entree, PieceIgnoreeOmbre, Route } from './types.ts';
 
 // Interrupteur (Réglages, « Lecture des pièces jointes par l'IA ») : absente ou `oui` : ouverte ; toute autre valeur (`non`, valeur inconnue) :
@@ -38,6 +39,8 @@ export interface CodesPiece {
   // DOCUMENTS-IA-1223 : date de l'attestation, et n° de commande ou de colis attendu écrit dessus. Absents (lecture d'avant) : rien n'est prouvé, une personne valide.
   attestation_datee?: EtatLu;
   numero_concordant?: EtatLu;
+  // Une pièce d'identité dans le même fichier que l'attestation : jamais transmise à Futurlog sans une personne.
+  identite_visible?: boolean;
 }
 
 // Une pièce de l'unité, décrite par la lecture du fil (connectors/gmail.ts, PieceJointe) : jamais son nom (donnée de la cliente, inutile ici).
@@ -72,6 +75,8 @@ export type RaisonNonLue = (typeof RAISONS_NON_LUE)[number];
 export interface LecturePieces {
   lues: PieceLue[];
   nonLue: RaisonNonLue | null;
+  // DOCUMENTS-IA-1223 : aucun fichier du message ne s'ouvre (format ou taille). Absent avec une raison `format` ou `taille` : un autre fichier, non lu, est peut-être le bon.
+  aucuneLisible?: true;
   // PIECES-RECOURS-OUVERTES (2026-11-24, ombre seule) : vrai quand la lecture demandée pour le recours (REGLE_LECTURE_RECOURS) a aussi lu les images
   // en ligne de l'unité au-dessus du seuil R12 d (capture collée, logo lourd). Absent : aucune image en ligne lue, une image en ligne lourde reste fermée.
   enLigneIncluses?: boolean;
@@ -235,14 +240,17 @@ export function attestationsSures(l: LecturePieces, carrierCode: string | null):
   if (issueDesPieces(l, 'livre_non_recu', carrierCode).issue !== 'pieces_conformes') return [];
   return l.lues.filter(({ codes: c }) => {
     const reperes = [c.nom_concordant, c.numero_concordant ?? 'sans_objet'];
-    return attestationComplete(c, carrierCode) && c.attestation_datee === 'oui' && reperes.includes('oui') && !reperes.includes('illisible');
+    return attestationComplete(c, carrierCode) && c.attestation_datee === 'oui' && reperes.includes('oui') && !reperes.includes('illisible') && c.identite_visible === false;
   });
 }
+// Le message ne fait qu'accompagner le document : chaque mot est compris (core/accompagnement.ts). En attente d'attestation, aucun classifieur ne lit le message.
+export const documentSeulementAccompagne = (e: Pick<Entree, 'messages' | 'expediteur' | 'fil' | 'commandes'>): boolean =>
+  accompagnementSeul(e.messages.map((m) => m.texte), [e.expediteur.nomAffichage, e.commandes[e.fil.numeroDossier ?? '']?.prenom ?? null]);
 // Un colis renvoyé (`#19387BIS`) ou plusieurs colis : la réclamation doit nommer le bon, une personne le choisit.
 export function f3SansClic(e: Entree): boolean {
   const cmd = e.commandes[e.fil.numeroDossier ?? ''];
   if (cmd === undefined) return true; // refusé plus loin (etat_non_relu)
-  return cmd.renvoi !== true && cmd.etatsColis.length <= 1 && e.pieces !== undefined && attestationsSures(e.pieces, cmd.carrierCode).length > 0;
+  return documentSeulementAccompagne(e) && cmd.renvoi !== true && cmd.etatsColis.length <= 1 && e.pieces !== undefined && attestationsSures(e.pieces, cmd.carrierCode).length > 0;
 }
 
 // PIECE-JOINTE-OMBRE-1203 : enregistrement d'ombre seule d'une décision du texte (core/route.ts pieceIgnoreeEnOmbre). Construit ici : la décision n'est jamais

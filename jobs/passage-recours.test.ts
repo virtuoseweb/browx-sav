@@ -45,7 +45,7 @@ interface Options {
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x11, 0x22, 0x33]);
 export const CODES_CAPTURE = {
   type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
-  code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
+  code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
 };
 export const CODES_PHOTO_PRODUIT = { ...CODES_CAPTURE, type_piece: 'photo_produit', produit_visible: true, defaut_visible: 'oui' };
 

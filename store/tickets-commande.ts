@@ -49,7 +49,7 @@ export async function ticketsDesCommandes(db: Pick<Db, 'select' | 'execute'>, co
     const siens = portail.filter((t) => t.commande === n);
     if (siens.some((t) => t.statut !== 'resolu') || ecrits.some((t) => t.commande === n)) r[n] = 'ouvert';
     else if (siens.some((t) => t.majLe.getTime() > depuis.getTime())) r[n] = 'recent';
-    else r[n] = perime || (muets?.n ?? 0) > 0 ? 'inconnu' : 'aucun';
+    else r[n] = perime || (muets?.n ?? 0) > 0 ? 'inconnu' : siens.length > 0 ? 'ancien' : 'aucun';
   }
   return r;
 }

@@ -94,6 +94,7 @@ export const SCHEMA_PIECE = z.object({
   nom_concordant: z.enum(ETATS_LUS),
   attestation_datee: z.enum(ETATS_LUS),
   numero_concordant: z.enum(ETATS_LUS),
+  identite_visible: z.boolean(),
 }).strict();
 
 // JSON Schema envoyé à l'API, écrit à la main : zodOutputFormat (SDK 1.6.0, transformJSONSchema) range `enum` dans la description, ce qui laisserait
@@ -114,10 +115,11 @@ export const SCHEMA_JSON_PIECE = {
     nom_concordant: enumere(ETATS_LUS),
     attestation_datee: enumere(ETATS_LUS),
     numero_concordant: enumere(ETATS_LUS),
+    identite_visible: { type: 'boolean' },
   },
   required: [
     'type_piece', 'produit_visible', 'instruction_detectee', 'defaut_visible', 'etiquette_lisible', 'code_barres_concorde', 'attestation_formulaire',
-    'attestation_remplie', 'attestation_signee', 'nom_concordant', 'attestation_datee', 'numero_concordant',
+    'attestation_remplie', 'attestation_signee', 'nom_concordant', 'attestation_datee', 'numero_concordant', 'identite_visible',
   ],
   additionalProperties: false,
 } as const;
@@ -157,6 +159,7 @@ export const SYSTEME_PIECE = [
   "- attestation_datee : la date de signature (« Le », « Date », « Fait à … le ») est-elle écrite ? Une date de livraison ou d'expédition ne compte pas. sans_objet si ce n'est pas une attestation.",
   "- nom_concordant : sur une pièce d'identité ou une attestation, le prénom attendu y figure-t-il ? oui s'il y est, non si un autre prénom y est écrit à la place, illisible si le nom écrit ne se lit pas ; sans_objet si aucun prénom attendu, aucun nom écrit, ou une autre pièce.",
   "- numero_concordant : sur une attestation, l'un des numéros attendus y est-il écrit (espaces et # ignorés) ? oui si l'un d'eux y est, non si seuls d'autres numéros y sont écrits, illisible si le numéro écrit ne se lit pas ; sans_objet si aucun numéro attendu, aucun numéro écrit, ou une autre pièce.",
+  "- identite_visible : une pièce d'identité (carte d'identité, passeport, permis, titre de séjour) est-elle visible quelque part dans la pièce, même sur une autre page ou à côté du formulaire ?",
   'Réponds uniquement par la fiche structurée demandée.',
 ].join('\n');
 
@@ -364,7 +367,8 @@ export async function lirePiecesDuFil(pieces: readonly DescriptionPiece[], c: Co
     lues.push({ rang: i + 1, format, codes: r.codes });
   }
   if (nonLue !== null) d.compter(`pieces_non_lues_${nonLue}`);
-  return { type: 'lu', lecture: { lues, nonLue } };
+  const aucuneLisible = (nonLue === 'format' || nonLue === 'taille') && (tri.aLire.length === 0 || pieces.length === 1);
+  return { type: 'lu', lecture: { lues, nonLue, ...(aucuneLisible ? { aucuneLisible: true as const } : {}) } };
 }
 
 // --- Jointure au ticket Futurlog (fonction pure ; non branchée : aucun exécuteur F2 ni F3) ---

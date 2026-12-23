@@ -32,7 +32,7 @@ const REPONSE_IA = 'Nous sommes désolés que votre commande {commande} ne vous 
 const JUGE_OK = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
 const CAPTURE = {
   type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
-  attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
+  attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
 };
 const ATTESTATION = { ...CAPTURE, type_piece: 'attestation', attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'oui', attestation_datee: 'oui', numero_concordant: 'oui' };
 const NON_SIGNEE = { ...ATTESTATION, attestation_signee: 'non' };
@@ -173,6 +173,37 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     assert.equal((await c.motifs()).at(-1), 'ticket_sans_validation');
   });
 
+  it('K. « c\'est bon, j\'ai mon colis », avec l\'attestation remplie : aucune réclamation, une personne lit', async () => {
+    const c = await ouvrir();
+    await c.passage(11);
+    c.repondre('Bonjour, c\'est bon j\'ai mon colis, je vous envoie quand même l\'attestation.', ATTESTATION);
+    const p2 = await c.passage(19);
+    assert.equal(c.m.tickets.length, 0, JSON.stringify([p2, await c.motifs()]));
+    assert.equal((await h.sql`select count(*)::int as n from validations_dossier`)[0]!.n, 0);
+    assert.equal(c.m.envoyes.length, 1, 'ni réclamation, ni nouvelle demande');
+  });
+
+  it('L. l\'équipe a déjà eu une réclamation, réglée depuis longtemps : jamais une seconde sans elle', async () => {
+    const c = await ouvrir();
+    await c.passage(11);
+    c.repondre('Voici l\'attestation complétée.', ATTESTATION);
+    await h.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('990003', 'resolu', 'solved', ${NUMERO}, now() - interval '40 days', now() - interval '30 days', 2, now())`;
+    await h.sql`insert into parametres (cle, valeur) values ('portail_futurlog_liste_le', ${creneauSuivant(new Date(), 19).toISOString()}) on conflict (cle) do update set valeur = excluded.valeur`;
+    await c.passage(19);
+    assert.equal(c.m.tickets.length, 0, JSON.stringify(await c.motifs()));
+    assert.equal((await c.motifs()).at(-1), 'ticket_futurlog_existant');
+  });
+
+  it('M. la pièce d\'identité est dans le même fichier que l\'attestation : rien ne part chez Futurlog sans une personne', async () => {
+    const c = await ouvrir();
+    await c.passage(11);
+    c.repondre('Voici l\'attestation complétée.', { ...ATTESTATION, identite_visible: true });
+    await c.passage(19);
+    assert.equal(c.m.tickets.length, 0);
+    const [d] = await h.sql`select dossier_id, fil_id from decisions where fil_id = ${c.fil} order by id desc limit 1`;
+    assert.equal(ficheDeDecision(await derniereDecisionDuFil(h.db, d!.dossier_id as number, d!.fil_id as string))?.code, 'F3', JSON.stringify(await c.motifs()));
+  });
+
   it('I. le relevé des tickets Futurlog est trop ancien au moment d\'ouvrir : aucun ticket, motif distinct', async () => {
     const c = await ouvrir();
     await c.passage(11);
@@ -216,7 +247,7 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
   it('J. article manquant sans n° de commande : un seul message demande les justificatifs, attestations jointes ; aucune commande retenue (décision 47)', async () => {
     const premier = 'Bonjour il manque un article dans ma commande !';
     const c = await ouvrir({
-      premier, corps: 'Nous sommes désolés qu\'un article manque dans votre colis.', faits: [],
+      premier, corps: 'Nous sommes désolés qu\'un article manque dans votre colis.', faits: [FAIT_JUSTIFICATIFS], // le rédacteur connaît la famille du document, pas le document
       sortie: classement({ intention: 'erreur_preparation', sousType: 'produit_manquant', passages: [premier] }),
     });
     const p1 = await c.passage(11);

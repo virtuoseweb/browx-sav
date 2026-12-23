@@ -82,7 +82,7 @@ const codes = (p: Partial<CodesPiece>): CodesPiece => ({
 });
 const lues = (...c: CodesPiece[]): LecturePieces => ({ lues: c.map((x, i) => ({ rang: i + 1, format: 'jpeg', codes: x })), nonLue: null });
 const photo = (p: Partial<CodesPiece> = {}) => codes({ etiquette_lisible: 'oui', ...p });
-const attestation = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'attestation', produit_visible: false, attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'oui', attestation_datee: 'oui', numero_concordant: 'oui', ...p });
+const attestation = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'attestation', produit_visible: false, attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'oui', attestation_datee: 'oui', numero_concordant: 'oui', identite_visible: false, ...p });
 const identite = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'piece_identite', produit_visible: false, nom_concordant: 'oui', ...p });
 
 const exception = (s: Sortie, motif: string): void => {
@@ -230,7 +230,7 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
     assert.deepEqual(sures(attestation({ nom_concordant: 'sans_objet' })), [1]);
     assert.deepEqual(sures(attestation({ numero_concordant: 'sans_objet' })), [1]);
     for (const p of [{ attestation_datee: 'illisible' }, { nom_concordant: 'illisible' }, { numero_concordant: 'illisible' }, { nom_concordant: 'sans_objet', numero_concordant: 'sans_objet' },
-      { attestation_datee: undefined }] as Partial<CodesPiece>[]) assert.deepEqual(sures(attestation(p)), [], JSON.stringify(p));
+      { attestation_datee: undefined }, { identite_visible: true }, { identite_visible: undefined }] as Partial<CodesPiece>[]) assert.deepEqual(sures(attestation(p)), [], JSON.stringify(p));
     assert.deepEqual(sures(attestation({ attestation_remplie: 'non', attestation_signee: 'non', attestation_datee: 'non', nom_concordant: 'sans_objet', numero_concordant: 'sans_objet' }), attestation(), identite()), [2], 'ni la vierge ni la pièce d\'identité');
     assert.deepEqual(sures(attestation(), attestation({ numero_concordant: 'non' })), [], 'deux attestations qui se contredisent');
   });
@@ -688,6 +688,14 @@ describe('point C : pièces lues conformes, suite complète sans fiche de valida
       assert.deepEqual([x.motif, x.actions], ['pieces_rattachees', ['rattachement_pieces', 'fiche_validation_humaine']]);
     }
     assert.deepEqual(s({}).actions, ['F3']);
+  });
+  it('DOCUMENTS-IA-1223 : le message dit autre chose que l\'envoi du document : jamais F3 sans une personne ; « je n\'ai toujours pas reçu mon colis » n\'empêche rien', () => {
+    const s = (texte: string) => router(attente('ATTESTATION_ATTENDUE', { texte, lecture: true, pieces: lues(attestation()), entree: suite() }));
+    for (const texte of ['Bonjour, c\'est bon j\'ai mon colis, je vous envoie quand même l\'attestation.', 'Le livreur est repassé ce matin et m\'a remis le colis. Attestation jointe.',
+      'Voici l\'attestation. Pouvez-vous m\'appeler avant ?', 'Voici l\'attestation, mais je préfère être remboursée.'])
+      assert.ok(!s(texte).actions.includes('F3'), texte);
+    for (const texte of ['Bonjour, je n\'ai toujours pas reçu mon colis, voici l\'attestation. Merci d\'avance.', 'Comme demandé, ci-joint l\'attestation de non réception complétée et signée. Cordialement'])
+      assert.deepEqual(s(texte).actions, ['F3'], texte);
   });
   it('mêmes gardes que le dossier validé : ticket déjà ouvert, commande déjà traitée, non livrée (F3)', () => {
     exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()), entree: suite({ entree: (e) => { e.fil.dossierDejaTicket = true; } }) })), 'dossier_deja_ticket');

@@ -41,7 +41,7 @@ import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { articleManquantLu, contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -1345,12 +1345,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
     diag.etape = 'piece_jointe';
     if (e.fil.etat === 'JUSTIFICATIFS_DEMANDES' || e.fil.etat === 'ATTESTATION_ATTENDUE') {
       const autresNumeros = numerosStricts(parties.join('\n\n')).filter((n) => formaterNumero(n) !== e.fil.numeroDossier);
+      // Attestation attendue, message compris mot à mot (core/accompagnement.ts) : « je n'ai toujours pas reçu mon colis, voici l'attestation » n'est rien d'autre à lire.
       const texteALire =
-        L.resolution ||
-        famillesActives.length > 0 ||
-        L.signaux.size > 0 ||
         autresNumeros.length > 0 ||
-        L.familles.annulMod;
+        ((L.resolution || famillesActives.length > 0 || L.signaux.size > 0 || L.familles.annulMod) &&
+          !(e.fil.etat === 'ATTESTATION_ATTENDUE' && documentSeulementAccompagne(e)));
       if (texteALire) {
         // Étape suite : un texte qui ne fait que décrire les pièces (réponse attendue, lue par le classifieur de suite) laisse la lecture des pièces
         // continuer ; jamais un autre n°, une résolution, ni la santé (R9).
@@ -1378,7 +1377,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
         diag.sousRaisonPieces = 'lues_conformes';
         // Point C (Simon, 2026-11-22) : pièces lues conformes, réglage ouvert, dossier du même flux que l'attente : la suite complète, sans fiche.
         const fluxAttente = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4';
-        // Un doute sur l'attestation (n° ou nom non lu, date illisible), un colis renvoyé ou plusieurs colis : la fiche de validation, comme avant.
+        // Un doute sur l'attestation (n° ou nom non lu, date illisible) ou sur le message (un mot de plus que l'envoi du document : « c'est bon, j'ai mon colis »),
+        // un colis renvoyé ou plusieurs colis : la fiche de validation, comme avant.
         if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente && (fluxAttente === 'flux_3' || f3SansClic(e))) {
           // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : attestation demandée, lue remplie,
           // datée et signée, avec un mot d'accompagnement : la réclamation F3 (aucun e-mail) n'attend pas `suite_envoi`. Seule cette sortie quitte l'ombre de la suite.
@@ -2894,7 +2894,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
         regle: '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)',
         actions: ['F1'],
         // Tickets non lus (rejeu), ou colis jamais pris en charge (T2 le dirait « bloqué en cours d'acheminement ») : en ombre seule, comme avant COLIS-IMMOBILE-1223.
-        ombreSeule: tickets !== 'aucun' || (numeroRetenu !== null && e.commandes[numeroRetenu]?.suiviTransporteur?.etape === 'preparation'),
+        ombreSeule: (tickets !== 'aucun' && tickets !== 'ancien') || (numeroRetenu !== null && e.commandes[numeroRetenu]?.suiviTransporteur?.etape === 'preparation'),
       });
     }
     return avecEnvoi({

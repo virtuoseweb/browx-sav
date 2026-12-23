@@ -66,6 +66,9 @@ describe('COLIS-IMMOBILE-1223 : le cas de la #19541', () => {
       assert.equal(cle(s), 'exception/exception/-/ticket_futurlog_existant/', tickets);
     }
   });
+  it('un ticket réglé depuis plus de sept jours n\'empêche pas la réclamation du colis immobile, en réel', () => {
+    assert.equal(cle(decider({ tickets: 'ancien' })), F1_T2);
+  });
   it('tickets non relus (portail en panne) : aucune réclamation', () => {
     assert.equal(cle(decider({ tickets: 'inconnu' })), 'exception/exception/-/tickets_futurlog_non_relus/');
   });

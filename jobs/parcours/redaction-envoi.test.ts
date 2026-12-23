@@ -708,7 +708,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   // --- MOINS-A-L-EQUIPE-1222 (Simon, 2026-12-22 : messages à plusieurs demandes, pièces jointes et conversations laissés à l'équipe) ---
   const PHOTO = {
     type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
-    attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
+    attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
   };
   const DEUX = {
     textes: ['Bonjour, proposez-vous des formations au rehaussement de cils ? Et livrez-vous en Belgique ?'],

@@ -19,7 +19,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { documentAJoindre } from './documents-ia.ts';
+import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
 import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
@@ -1695,7 +1695,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const depose = await depot.deposer({
     simulation: d.simulation, intention: f.intention, issue: r.issue, regles: r.regles, acte: r.acte, gabarit: r.gabarit, juge: r.juge, jugeCodes: r.jugeCodes,
     // `suivi_joint` est gardé par le code, cité ou non par le rédacteur : c'est lui que l'exécuteur relit (6 faits au plus, contrainte SQL).
-    faitsCites: poses.length > 0 && r.issue === 'ok' ? [...r.faitsCites.filter((x) => !poses.includes(x)).slice(0, 6 - poses.length), ...poses] : r.faitsCites,
+    faitsCites: poses.length > 0 && r.issue === 'ok' ? [...r.faitsCites.filter((x) => !poses.includes(x) && !FAITS_DOCUMENT.includes(x)).slice(0, 6 - poses.length), ...poses] : r.faitsCites,
   }, apprendre);
   if (depose !== null) compter(`redaction_naissance_${depose.naissance}`);
   // Réponse de la simulation (ombre, VOIEC-GARDES-REF7) : le modèle appris né, renforcé (aussi au plafond : VOIEC-APPRIS-PLAFOND-1124) ou déjà lié à

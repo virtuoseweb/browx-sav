@@ -1016,7 +1016,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
     // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
     const existant = code === 'F1' || validation?.auteur === AUTEUR_SERVICE ? await o.depot.ticketsDeLaCommande?.(commande) ?? 'aucun' : 'aucun';
-    if (existant !== 'aucun') return ticketSansEmail(c, existant === 'inconnu' ? 'ticket_releve_non_lu' : 'ticket_futurlog_existant');
+    // F3 du service : une réclamation déjà résolue, même ancienne, en appelle à une personne (relecture du 2026-12-23).
+    if (existant !== 'aucun' && !(code === 'F1' && existant === 'ancien')) return ticketSansEmail(c, existant === 'inconnu' ? 'ticket_releve_non_lu' : 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.

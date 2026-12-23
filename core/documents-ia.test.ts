@@ -14,18 +14,18 @@ const commande = (p: Partial<CommandeLue> = {}): CommandeLue => ({
 }) as CommandeLue;
 const codes = (p: Partial<CodesPiece> = {}): CodesPiece => ({
   type_piece: 'attestation', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
-  attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'sans_objet', attestation_datee: 'oui', numero_concordant: 'oui', ...p,
+  attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'sans_objet', attestation_datee: 'oui', numero_concordant: 'oui', identite_visible: false, ...p,
 });
-interface Options { commande?: Partial<CommandeLue>; intention?: string; pieces?: CodesPiece[]; nonLue?: string | null; etat?: string; tickets?: string; modele?: string | null; historique?: string[]; authentifie?: boolean; texte?: string }
+interface Options { commande?: Partial<CommandeLue>; intention?: string; pieces?: CodesPiece[]; nonLue?: string | null; etat?: string; tickets?: string; modele?: string | null; historique?: string[]; authentifie?: boolean; texte?: string; aucuneLisible?: true }
 const entree = (o: Options = {}): Entree => ({
   contexte: { ticketsFuturlog: { [NUMERO]: o.tickets ?? 'aucun' } },
   commandes: { [NUMERO]: commande(o.commande) },
   fil: { etat: o.etat ?? 'AUTO', numeroDossier: NUMERO, modeleDejaEnvoye: o.modele ?? null, dossierDejaTicket: false },
   messages: [{ texte: o.texte ?? 'Bonjour, il y a un problème avec ma commande.' }],
   historiqueEnvois: (o.historique ?? []).map((modele) => ({ modele, ilYaJours: 1 })),
-  expediteur: { authentifie: o.authentifie ?? true, replyToDifferent: false },
+  expediteur: { authentifie: o.authentifie ?? true, replyToDifferent: false, nomAffichage: null },
   piecesJointes: o.pieces === undefined ? 0 : 1,
-  ...(o.pieces === undefined ? {} : { pieces: { lues: o.pieces.map((c, i) => ({ rang: i + 1, format: 'jpeg', codes: c })), nonLue: o.nonLue ?? null } }),
+  ...(o.pieces === undefined ? {} : { pieces: { lues: o.pieces.map((c, i) => ({ rang: i + 1, format: 'jpeg', codes: c })), nonLue: o.nonLue ?? null, ...(o.aucuneLisible === true ? { aucuneLisible: true } : {}) } }),
   A: { intention: o.intention ?? 'livre_non_recu' }, B: { intention: o.intention ?? 'livre_non_recu' },
 }) as unknown as Entree;
 const faits = (o: Options = {}, p: { reprise?: boolean; raison?: (cause: string) => void } = {}) => documentAJoindre(entree(o), { intention: (o.intention ?? 'livre_non_recu') as never, numeroRetenu: NUMERO, numerosStricts: 1, numerosNonAncres: 0 }, NUMERO, p);
@@ -66,7 +66,7 @@ describe('document joint à une réponse de l\'IA', () => {
   });
   it('au moindre doute, aucun document : colis en route, ticket ouvert ou non relu, commande remboursée, demande déjà faite, attestation déjà là, colis ancien', () => {
     for (const o of [
-      { commande: { etat: 60, etatsColis: [60] } }, { commande: { etatsColis: [90, 60] } }, { tickets: 'ouvert' }, { tickets: 'recent' }, { tickets: 'inconnu' }, { commande: { remboursement: true } },
+      { commande: { etat: 60, etatsColis: [60] } }, { commande: { etatsColis: [90, 60] } }, { tickets: 'ouvert' }, { tickets: 'recent' }, { tickets: 'ancien' }, { tickets: 'inconnu' }, { commande: { remboursement: true } },
       { modele: 'T7' }, { historique: ['T4'] }, { pieces: [codes()] }, { pieces: [], nonLue: 'format' }, { commande: { livreeIlYaJours: 45 } }, { commande: { carrierCode: 'INCONNU' } }, { intention: 'suivi_colis' },
       { intention: 'erreur_preparation', texte: 'Voici l’attestation sur l’honneur, dûment complétée et signée.' },
     ] as Options[]) assert.equal(faits(o), null, JSON.stringify(o));
@@ -81,7 +81,7 @@ describe('document joint à une réponse de l\'IA', () => {
 });
 
 describe('attestation revenue incomplète : ce que la seule nouvelle demande nomme', () => {
-  const manque = (pieces: CodesPiece[], o: Options = {}, motif = 'pieces_non_conformes') => complementADemander(entree({ etat: 'ATTESTATION_ATTENDUE', pieces, ...o }), { route: 'exception', motif } as never);
+  const manque = (pieces: CodesPiece[], o: Options = {}, motif = 'pieces_non_conformes') => complementADemander(entree({ etat: 'ATTESTATION_ATTENDUE', texte: 'Bonjour, voici le document demandé.', pieces, ...o }), { route: 'exception', motif } as never);
   it('non signée, non remplie, les deux, illisible, absente, fichier impossible à ouvrir', () => {
     assert.deepEqual(manque([codes({ attestation_signee: 'non' })]), [FAIT_COMPLEMENT, 'manque_signature']);
     assert.deepEqual(manque([codes({ attestation_remplie: 'non' })]), [FAIT_COMPLEMENT, 'manque_champs']);
@@ -90,7 +90,7 @@ describe('attestation revenue incomplète : ce que la seule nouvelle demande nom
     assert.deepEqual(manque([codes({ attestation_signee: 'illisible' })]), [FAIT_COMPLEMENT, 'manque_lisibilite']);
     assert.deepEqual(manque([codes({ type_piece: 'illisible' })]), [FAIT_COMPLEMENT, 'manque_lisibilite']);
     assert.deepEqual(manque([codes({ type_piece: 'capture_ecran' })]), [FAIT_COMPLEMENT, 'manque_attestation']);
-    assert.deepEqual(manque([], { nonLue: 'format' }, 'pieces_non_lues'), [FAIT_COMPLEMENT, 'manque_format']);
+    assert.deepEqual(manque([], { nonLue: 'format', aucuneLisible: true }, 'pieces_non_lues'), [FAIT_COMPLEMENT, 'manque_format']);
   });
   it('une personne regarde : autre formulaire signé, nom contraire, consigne, panne de lecture, autre état, expéditeur non authentifié, commande remboursée', () => {
     assert.equal(manque([codes({ attestation_formulaire: 'non_reception_dpd' })]), null);
@@ -99,6 +99,8 @@ describe('attestation revenue incomplète : ce que la seule nouvelle demande nom
     assert.equal(manque([codes({ attestation_signee: 'non', nom_concordant: 'non' })]), null, 'au nom d\'une autre personne');
     assert.equal(manque([codes({ numero_concordant: 'non' })]), null, 'n° d\'un autre colis');
     assert.equal(manque([], { nonLue: 'echec_modele' }, 'pieces_non_lues'), null);
+    assert.equal(manque([], { nonLue: 'format' }, 'pieces_non_lues'), null, 'un autre fichier du message est peut-être la bonne attestation');
+    assert.equal(manque([codes({ attestation_signee: 'non' })], { texte: 'C\'est bon, j\'ai mon colis, je vous envoie quand même le document.' }), null, 'le message dit autre chose');
     assert.equal(manque([codes({ attestation_signee: 'non' })], { nonLue: 'format' }, 'pieces_non_lues'), null, 'la page signée est peut-être la pièce non lue');
     assert.equal(manque([codes({ attestation_signee: 'non' })], { etat: 'JUSTIFICATIFS_DEMANDES' }), null);
     assert.equal(manque([codes({ attestation_signee: 'non' })], { authentifie: false }), null);

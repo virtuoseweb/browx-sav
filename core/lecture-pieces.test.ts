@@ -25,7 +25,7 @@ const HEIC = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65,
 const CODES: CodesPiece = {
   type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
   code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-  nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
+  nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
 };
 const CTX: ContexteLecture = { intention: 'erreur_preparation', carrierCode: 'GLS_DFR', prenom: null };
 
@@ -72,7 +72,7 @@ describe('schéma fermé (§5)', () => {
     assert.equal(schema.type, 'object');
     assert.equal(schema.additionalProperties, false);
     const champs = Object.entries(schema.properties as Record<string, any>);
-    assert.equal(champs.length, 12);
+    assert.equal(champs.length, 13);
     for (const [nom, def] of champs) {
       assert.ok(def.type === 'boolean' || (def.type === 'string' && Array.isArray(def.enum) && def.enum.length > 0), `${nom} : ${JSON.stringify(def)}`);
     }

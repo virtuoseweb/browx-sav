@@ -6,7 +6,7 @@
 import { stripQuoted } from './anonymize.ts';
 import { ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
 import type { PieceJointe } from './modeles.ts';
-import { articleManquantLu, formulaireAttendu, pieceContraire } from './route/pieces.ts';
+import { articleManquantLu, documentSeulementAccompagne, formulaireAttendu, pieceContraire } from './route/pieces.ts';
 import type { CodesPiece, PhotoRecue } from './route/pieces.ts';
 import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
 
@@ -97,6 +97,7 @@ const photosLues = (p: PiecesLa): string[] => [...(p.produitEnMain ? [PHOTO_DEJA
 function sansNumero(e: Readonly<Entree>, pieces: ReturnType<typeof piecesDejaLa>, non: (cause: string) => null): DocumentAJoindre | null {
   if (!e.expediteur.authentifie || e.expediteur.replyToDifferent) return non('non_authentifie');
   if (e.fil.messagesSortants > 0 || e.fil.dossierDejaTicket || dejaDemande(e)) return non('deja_demande');
+  if (e.historiqueLu === false) return non('historique_non_lu');
   const connues = e.autresCommandes.filter((a) => a.etat !== 6);
   const age = (a: (typeof connues)[number]): number | null => a.livreeIlYaJours ?? a.expedieeIlYaJours;
   if (connues.length > 0 && !connues.some((a) => a.etat === 90 && (age(a) ?? Infinity) <= DOCUMENT_JOURS_MAX)) return non('pas_livree');
@@ -110,6 +111,7 @@ export function complementADemander(e: Readonly<Entree>, s: Pick<Sortie, 'route'
   if (s.route !== 'exception' || (s.motif !== 'pieces_non_conformes' && s.motif !== 'pieces_non_lues')) return null;
   if (e.fil.etat !== 'ATTESTATION_ATTENDUE' || e.pieces === undefined || e.fil.dossierDejaTicket) return null;
   if (!e.expediteur.authentifie || e.expediteur.replyToDifferent) return null;
+  if (!documentSeulementAccompagne(e)) return null; // « c'est bon, j'ai mon colis » : une personne lit
   const cmd = e.fil.numeroDossier === null ? undefined : e.commandes[e.fil.numeroDossier];
   const attendu = formulaireAttendu(cmd?.carrierCode ?? null);
   if (cmd === undefined || attendu === null || cmd.etat !== 90 || cmd.annulee || cmd.remboursement || cmd.retourExistant) return null;
@@ -120,7 +122,7 @@ export function complementADemander(e: Readonly<Entree>, s: Pick<Sortie, 'route'
   const a = attestations[0];
   if (attestations.length > 1) return null;
   if (a === undefined) {
-    if (e.pieces.nonLue !== null) return e.pieces.nonLue === 'format' || e.pieces.nonLue === 'taille' ? [FAIT_COMPLEMENT, 'manque_format'] : null;
+    if (e.pieces.nonLue !== null) return e.pieces.aucuneLisible === true ? [FAIT_COMPLEMENT, 'manque_format'] : null; // un autre fichier est peut-être l'attestation
     return [FAIT_COMPLEMENT, codes.some((c) => c.type_piece === 'illisible') ? 'manque_lisibilite' : 'manque_attestation'];
   }
   if (e.pieces.nonLue !== null) return null; // la page signée est peut-être la pièce non lue
@@ -150,6 +152,9 @@ const enumerer = (x: readonly string[]): string => (x.length < 2 ? x.join('') : 
 // Photos reçues avant la demande de justificatifs, d'après les codes gardés avec la rédaction : le contrôle au retour ne les exige pas une seconde fois.
 export const photosDejaRecues = (faits: readonly string[] | null | undefined): PhotoRecue[] =>
   [...(faits?.includes(PHOTO_DEJA_LA) === true ? ['photo_produit' as const] : []), ...(faits?.includes(ETIQUETTE_DEJA_LA) === true ? ['photo_etiquette' as const] : [])];
+
+// Faits que le code seul écrit sur la ligne : le rédacteur connaît la famille du document, pas le document (`justificatifs_joints` cité pour T183 donnait T4).
+export const FAITS_DOCUMENT: readonly string[] = [FAIT_ATTESTATION, FAIT_JUSTIFICATIFS, FAIT_SANS_NUMERO, FAIT_COMPLEMENT];
 
 // Mots de T7 (docs/flux-livre-non-recu.md) et de T4 (docs/flux-erreur-produit.md), raccourcis ; aucune date promise.
 export function paragrapheDocument(faits: readonly string[]): string | null {
