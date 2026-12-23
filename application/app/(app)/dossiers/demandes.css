@@ -469,10 +469,11 @@
 /* Colonne de droite : plus figée au défilement (elle masquait la suite) ; les colis revenus en tête, sur fond d'attention. */
 @media (min-width: 1200px) { .dm-cote { position: static; } }
 .dm-colis-revenus { padding: var(--e-3); border-radius: var(--r-md); background: var(--warning-soft); box-shadow: inset 4px 0 0 var(--warning); }
-/* « Le détail, étape par étape » : mis en évidence comme un avertissement (pourquoi le service n'a pas répondu seul). */
+/* « Le détail, étape par étape » : un avertissement seulement quand le service a laissé la demande (data-alerte-detail='laissee') ; sinon un cadre neutre. */
 .dm-alerte-detail:empty { display: none; }
-.dm-alerte-detail { padding: var(--e-4); border: 1px solid var(--warning); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning-soft) 60%, var(--canvas)); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
-.dm-alerte-detail #service::before { content: '⚠ '; color: var(--warning-deep); }
+.dm-alerte-detail { padding: var(--e-4); border: 1px solid var(--hairline); border-radius: var(--r-md); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.dm-alerte-detail[data-alerte-detail='laissee'] { border-color: var(--warning); background: color-mix(in srgb, var(--warning-soft) 60%, var(--canvas)); }
+.dm-alerte-detail[data-alerte-detail='laissee'] #service::before { content: '⚠ '; color: var(--warning-deep); }
 .dm-lien-detail { width: fit-content; font-weight: 500; }
 @media (max-width: 600px) { .dm-lien-detail { display: inline-flex; align-items: center; min-height: var(--cible-tactile); } }
 /* Réponse programmée : en cours d'envoi (orange), partie (vert) ; le texte reste lisible pendant le délai d'envoi. */

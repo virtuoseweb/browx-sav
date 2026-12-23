@@ -1589,7 +1589,8 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
 - `REMBOURSEMENT-PREPARE-1222` (dossier 765 : « il devrait préparer le remboursement avec le geste à confirmer ») : l'équipe a annoncé le remboursement dans la conversation et la cliente réécrit :
   le passage pose la fiche à confirmer (règle `demande_equipe`, `store/remboursement-annonce.ts`), montant relu dans Shopify, moins le port si l'équipe a écrit qu'il n'est pas remboursé.
   Seulement pour une commande dont le n° est écrit dans la demande (arbitrage 9 tenu), payée en euros et jamais remboursée ; une fiche refusée ne revient pas. Rien ne part sans « Je valide ».
-  Après « Je valide », le service rembourse dans Shopify si le remboursement est réglé sur « à confirmer » (réglage absent en production le 2026-12-22 : la personne le fait elle-même).
+  « Je valide » REMBOURSE dans Shopify : la position « à confirmer » est celle par défaut (`core/gestes-positions.ts DEFAUTS_POSITION`, réglage absent en production) ; réglé sur « coupé », la personne
+  le fait elle-même. (Corrigé le 2026-12-23 : ce paragraphe disait l'inverse.)
 
 ## Moins de demandes laissées à l'équipe (Brow.X, 2026-12-22, `MOINS-A-L-EQUIPE-1222`)
 
