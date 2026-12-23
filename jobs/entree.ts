@@ -88,7 +88,7 @@
 //                               fils authentifiés s'il y en a ; jobs/passage.ts route chaque fil non authentifié d'un groupe
 //                               comme un fil seul, puis le sort en exception doublon_non_authentifie (urgence R9 gardée)
 // corroboration                 false (prudent) : R13 c non lu
-import type { DescriptionPiece } from '../core/route/pieces.ts';
+import type { DescriptionPiece, PhotoRecue } from '../core/route/pieces.ts';
 import type { ReclamationLue } from '../core/route/types.ts';
 import type { LectureSuite, ReglagesSuite } from '../core/suite.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
@@ -1296,7 +1296,7 @@ export interface EtatStocke {
   // Lot conversation L2 (D-C1, D-C8) : conversation du dossier courant du fil (store/dossiers.ts conversationDuFil, lot L4). `attente` : modèle que la
   // cliente doit recevoir en réponse et commande du dossier, si la conversation n'est pas gelée et attend la cliente ; `auRepos` : rien en cours
   // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
-  conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
+  conversation?: { attente: { modele: string; commande: string | null; photosDejaRecues?: PhotoRecue[] } | null; auRepos: boolean } | null;
   reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
   ticketsFuturlog?: Contexte['ticketsFuturlog']; // COLIS-IMMOBILE-1223 : tickets Futurlog par n° (store/tickets-commande.ts), jamais en rejeu
   // RELANCE-NOUVEAU-FIL-1219 : l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs),
@@ -1543,12 +1543,12 @@ export function etatApresEnvoi(dernierEnvoye: string | null): EtatFil {
 // est le modèle attendu ; une réponse écrite dans un autre fil reste une exception (relance_apres_envoi). T4 et T7 exigent la commande du dossier
 // (la fiche de validation la porte). Sinon : null, l'état d'avant.
 export function etatDAttente(
-  a: { modele: string; commande: string | null } | null | undefined, dernierEnvoye: string | null,
-): { etat: EtatFil; numero: string | null; dossier: 'flux_3' | 'flux_4' | null } | null {
+  a: { modele: string; commande: string | null; photosDejaRecues?: PhotoRecue[] } | null | undefined, dernierEnvoye: string | null,
+): { etat: EtatFil; numero: string | null; dossier: 'flux_3' | 'flux_4' | null; photosDejaRecues?: PhotoRecue[] } | null {
   if (a === null || a === undefined || a.modele !== dernierEnvoye) return null;
   if (a.modele === 'T6') return { etat: 'EN_ATTENTE_NUMERO_COMMANDE', numero: null, dossier: null };
   if (a.commande === null) return null;
-  if (a.modele === 'T4') return { etat: 'JUSTIFICATIFS_DEMANDES', numero: a.commande, dossier: 'flux_3' };
+  if (a.modele === 'T4') return { etat: 'JUSTIFICATIFS_DEMANDES', numero: a.commande, dossier: 'flux_3', ...(a.photosDejaRecues === undefined ? {} : { photosDejaRecues: a.photosDejaRecues }) };
   if (a.modele === 'T7') return { etat: 'ATTESTATION_ATTENDUE', numero: a.commande, dossier: 'flux_4' };
   // PRODUIT-DEFECTUEUX-SUITE (2026-11-23) : T16 garde l'état AUTO (aucun état de fil nouveau) ; la commande de l'attente devient le n° du dossier, que
   // la lecture des photos et la fiche du remboursement exigent (core/route/pieces.ts photosDeT16Attendues). Aucun dossier flux_3 ni flux_4.
@@ -1629,6 +1629,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       messageOrigine: precision?.origine ?? null,
       precisionVariante: precision?.variante ?? null,
       numeroDossier: v?.numero ?? att?.numero ?? null,
+      ...(att?.photosDejaRecues === undefined ? {} : { photosDejaRecues: att.photosDejaRecues }),
       dossier: v?.dossier ?? att?.dossier ?? null,
       validationHumaine: v !== null,
       messageHumainPosterieurAValidation: false, // un message après la validation la périme : jobs/passage.ts ne la lit pas (message_vu)

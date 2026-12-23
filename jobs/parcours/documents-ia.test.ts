@@ -7,10 +7,11 @@ import assert from 'node:assert/strict';
 import { SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, codeDuDocument } from '../../core/documents-ia.ts';
 import { documentDeLEnvoi } from '../../store/document-redaction.ts';
+import { conversationDuFil } from '../../store/dossiers.ts';
 import { envois } from '../../store/schema.ts';
 import { empreinteModele, fichierDuModele, lireMd } from '../../core/modeles.ts';
 import { validerTexteEnVigueur } from '../../store/modeles.ts';
-import { AUTEUR_SERVICE } from '../../store/validations.ts';
+import { AUTEUR_SERVICE, derniereDecisionDuFil, ficheDeDecision } from '../../store/validations.ts';
 import { BOITE, JOUR_MS, baseDuHarnais, classement, commande, creneauSuivant, expedition, invariants, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 
@@ -31,9 +32,9 @@ const REPONSE_IA = 'Nous sommes désolés que votre commande {commande} ne vous 
 const JUGE_OK = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
 const CAPTURE = {
   type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
-  attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet',
+  attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
 };
-const ATTESTATION = { ...CAPTURE, type_piece: 'attestation', attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui' };
+const ATTESTATION = { ...CAPTURE, type_piece: 'attestation', attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'oui', attestation_datee: 'oui', numero_concordant: 'oui' };
 const NON_SIGNEE = { ...ATTESTATION, attestation_signee: 'non' };
 const marque = (systeme: string) => systeme.slice(0, 50);
 
@@ -146,6 +147,42 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     assert.equal((await c.motifs()).at(-1), 'ticket_futurlog_existant');
   });
 
+  it('G. attestation signée sans n° ni nom lisible : la fiche de validation s\'ouvre pour l\'équipe, aucun ticket', async () => {
+    const c = await ouvrir();
+    await c.passage(11);
+    c.repondre('Voici l\'attestation complétée.', { ...ATTESTATION, nom_concordant: 'illisible', numero_concordant: 'illisible' });
+    await c.passage(19);
+    assert.equal(c.m.tickets.length, 0);
+    const [d] = await h.sql`select dossier_id, fil_id from decisions where fil_id = ${c.fil} order by id desc limit 1`;
+    const fiche = ficheDeDecision(await derniereDecisionDuFil(h.db, d!.dossier_id as number, d!.fil_id as string));
+    assert.deepEqual([fiche?.code, fiche?.commande], ['F3', NUMERO], JSON.stringify(await c.motifs()));
+  });
+
+  it('H. l\'équipe a annulé une validation de ce dossier : le service ne valide pas à sa place', async () => {
+    const c = await ouvrir();
+    await c.passage(11);
+    await h.sql`insert into validations_dossier (dossier_id, fil_id, code_action, commande, auteur, message_vu, variables, pieces, statut, annule_par, annule_le)
+      select dossier_id, ${c.fil}, 'F3', ${NUMERO}, 'equipe@exemple.test', ${`${c.fil}m1`}, '{"date_livraison":"01/02/2027","signature_livraison":"sans signature"}'::jsonb,
+        '[{"message":"m1","partie":"1","rang":1,"format":"pdf","fichier":"piece-1.pdf","taille":10}]'::jsonb, 'annulee', 'equipe@exemple.test', now() from dossiers_fils where fil_id = ${c.fil}`;
+    c.m.auteurs.add('equipe@exemple.test');
+    c.repondre('Voici l\'attestation complétée.', ATTESTATION);
+    await c.passage(19);
+    assert.equal(c.m.tickets.length, 0);
+    assert.deepEqual([...await h.sql`select auteur, statut from validations_dossier`].map((v) => `${v.auteur}:${v.statut}`), ['equipe@exemple.test:annulee']);
+    assert.equal((await c.motifs()).at(-1), 'ticket_sans_validation');
+  });
+
+  it('I. le relevé des tickets Futurlog est trop ancien au moment d\'ouvrir : aucun ticket, motif distinct', async () => {
+    const c = await ouvrir();
+    await c.passage(11);
+    await h.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('990002', 'attente_nous', 'pending', null, now(), now(), 1, now())`;
+    c.repondre('Voici l\'attestation complétée.', ATTESTATION);
+    await c.passage(19);
+    assert.equal(c.m.tickets.length, 0, JSON.stringify(await c.motifs()));
+    assert.equal((await c.motifs()).at(-1), 'tickets_futurlog_non_relus');
+    assert.equal((await h.sql`select count(*)::int as n from validations_dossier`)[0]!.n, 0);
+  });
+
   it('F. aucune réponse à la demande d\'attestation : la relance T24 part une fois à l\'échéance, puis l\'équipe', async () => {
     const c = await ouvrir();
     await c.passage(11);
@@ -169,6 +206,10 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
       const [l] = await h.db.select({ document: documentDeLEnvoi }).from(envois);
       assert.equal(l!.document, codeDuDocument(faits), JSON.stringify(faits));
     }
+    // Photo reçue avant la demande de justificatifs : gardée avec la rédaction, rendue avec l'attente, jamais exigée au retour.
+    await h.sql`update redactions set faits_cites = ${[FAIT_JUSTIFICATIFS, 'sans_photo_produit']}`;
+    await h.sql`update conversations set modele_attendu = 'T4'`;
+    assert.deepEqual((await conversationDuFil(h.db, c.fil, new Date()))?.attente, { modele: 'T4', commande: NUMERO, photosDejaRecues: ['photo_produit'] });
   });
 
   it('E. l\'équipe a repris la conversation : rien ne part sans elle', async () => {

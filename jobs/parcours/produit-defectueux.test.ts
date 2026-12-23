@@ -23,7 +23,7 @@ const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new
 const codes = (p: Partial<CodesPiece> = {}): CodesPiece => ({
   type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'oui', etiquette_lisible: 'sans_objet',
   code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-  nom_concordant: 'sans_objet', ...p,
+  nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', ...p,
 });
 
 const decisionsDu = async (h: BaseHarnais, fil: string) => [...await h.sql`select route, route_aujourdhui, motif, regle, urgente, code_message from decisions

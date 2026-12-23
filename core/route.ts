@@ -41,7 +41,7 @@ import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -1366,7 +1366,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       const demande = e.lecturePieces === true && e.piecesJointes > 0 ? contexteDesPieces(e) : null;
       if (demande !== null) {
         if (e.pieces === undefined) return exception('pieces_a_lire', 'R2.2 lecture des pièces demandées');
-        const issue = issueDesPieces(e.pieces, demande.intention, demande.carrierCode);
+        const issue = issueDesPieces(e.pieces, demande.intention, demande.carrierCode, demande.dejaRecues);
         if (issue.issue === 'consigne_ia') {
           diag.sousRaisonPieces = 'piece';
           return exception('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce');
@@ -1379,9 +1379,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
         diag.sousRaisonPieces = 'lues_conformes';
         // Point C (Simon, 2026-11-22) : pièces lues conformes, réglage ouvert, dossier du même flux que l'attente : la suite complète, sans fiche.
         const fluxAttente = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4';
-        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente) {
-          // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : attestation demandée, lue remplie et
-          // signée, avec un mot d'accompagnement : la réclamation F3 (aucun e-mail) n'attend pas `suite_envoi`. Seule cette sortie quitte l'ombre de la suite.
+        // Un doute sur l'attestation (n° ou nom non lu, date illisible), un colis renvoyé ou plusieurs colis : la fiche de validation, comme avant.
+        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente && (fluxAttente === 'flux_3' || f3SansClic(e))) {
+          // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : attestation demandée, lue remplie,
+          // datée et signée, avec un mot d'accompagnement : la réclamation F3 (aucun e-mail) n'attend pas `suite_envoi`. Seule cette sortie quitte l'ombre de la suite.
           if (fluxAttente === 'flux_4') parSuite = false;
           return suiteDuDossier(fluxAttente, true);
         }

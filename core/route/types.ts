@@ -260,6 +260,7 @@ export interface Fil {
   messageOrigine: string | null; // unité qui a déclenché T9 (dérogation bornée de R1)
   precisionVariante: Manque | null;
   numeroDossier: string | null; // n° du dossier en attente de pièces
+  photosDejaRecues?: ('photo_produit' | 'photo_etiquette')[]; // DOCUMENTS-IA-1223 : photos reçues avant la demande de justificatifs, non redemandées
   dossier: 'flux_3' | 'flux_4' | null; // flux propriétaire d'un dossier validé ou en attente de pièces
   validationHumaine: boolean;
   messageHumainPosterieurAValidation: boolean;

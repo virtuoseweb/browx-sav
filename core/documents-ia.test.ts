@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, piecesDuDocument } from './documents-ia.ts';
+import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument } from './documents-ia.ts';
 import type { CodesPiece } from './route/pieces.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
 
@@ -14,7 +14,7 @@ const commande = (p: Partial<CommandeLue> = {}): CommandeLue => ({
 }) as CommandeLue;
 const codes = (p: Partial<CodesPiece> = {}): CodesPiece => ({
   type_piece: 'attestation', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
-  attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'sans_objet', ...p,
+  attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'sans_objet', attestation_datee: 'oui', numero_concordant: 'oui', ...p,
 });
 interface Options { commande?: Partial<CommandeLue>; intention?: string; pieces?: CodesPiece[]; nonLue?: string | null; etat?: string; tickets?: string; modele?: string | null; historique?: string[]; authentifie?: boolean }
 const entree = (o: Options = {}): Entree => ({
@@ -27,7 +27,7 @@ const entree = (o: Options = {}): Entree => ({
   ...(o.pieces === undefined ? {} : { pieces: { lues: o.pieces.map((c, i) => ({ rang: i + 1, format: 'jpeg', codes: c })), nonLue: o.nonLue ?? null } }),
   A: { intention: o.intention ?? 'livre_non_recu' }, B: { intention: o.intention ?? 'livre_non_recu' },
 }) as unknown as Entree;
-const faits = (o: Options = {}, echanges?: string) => documentAJoindre(entree(o), { intention: (o.intention ?? 'livre_non_recu') as never }, NUMERO, echanges);
+const faits = (o: Options = {}, p: { reprise?: boolean; raison?: (cause: string) => void } = {}) => documentAJoindre(entree(o), { intention: (o.intention ?? 'livre_non_recu') as never }, NUMERO, p);
 
 describe('document joint à une réponse de l\'IA', () => {
   it('livré non reçu, colis livré, aucune réclamation : l\'attestation du transporteur (T7)', () => {
@@ -42,13 +42,21 @@ describe('document joint à une réponse de l\'IA', () => {
     assert.doesNotMatch(p, /photo/);
     assert.match(p, /deux attestations/);
     assert.equal(piecesDuDocument('T4', null, 1).length, 2);
+    assert.deepEqual(photosDejaRecues(avecPhoto.faits), ['photo_produit', 'photo_etiquette'], 'le contrôle au retour ne les exige pas');
+    assert.deepEqual(photosDejaRecues([FAIT_JUSTIFICATIFS]), []);
   });
   it('au moindre doute, aucun document : colis en route, ticket ouvert ou non relu, commande remboursée, demande déjà faite, attestation déjà là, colis ancien', () => {
     for (const o of [
       { commande: { etat: 60, etatsColis: [60] } }, { commande: { etatsColis: [90, 60] } }, { tickets: 'ouvert' }, { tickets: 'recent' }, { tickets: 'inconnu' }, { commande: { remboursement: true } },
       { modele: 'T7' }, { historique: ['T4'] }, { pieces: [codes()] }, { pieces: [], nonLue: 'format' }, { commande: { livreeIlYaJours: 45 } }, { commande: { carrierCode: 'INCONNU' } }, { intention: 'suivi_colis' },
     ] as Options[]) assert.equal(faits(o), null, JSON.stringify(o));
-    assert.equal(faits({}, 'L’équipe : merci de compléter l’attestation jointe'), null, 'déjà demandée dans les échanges');
+    const causes: string[] = [];
+    const raison = (cause: string): void => { causes.push(cause); };
+    assert.equal(faits({}, { reprise: true, raison }), null, 'conversation reprise par l\'équipe : gelée, personne ne suivrait la pièce');
+    assert.equal(faits({ commande: { etatsColis: [90, 90] } }, { raison }), null, 'deux colis : la réclamation doit nommer le bon');
+    assert.equal(faits({ intention: 'suivi_colis' }, { raison }), null);
+    assert.deepEqual(causes, ['reprise', 'plusieurs_colis'], 'raison comptée seulement quand la demande appelait un document');
+    assert.equal(faits({ intention: 'erreur_preparation', commande: { etatsColis: [90, 90] } })?.code, 'T4', 'les justificatifs ne nomment aucun colis');
   });
 });
 
@@ -58,6 +66,7 @@ describe('attestation revenue incomplète : ce que la seule nouvelle demande nom
     assert.deepEqual(manque([codes({ attestation_signee: 'non' })]), [FAIT_COMPLEMENT, 'manque_signature']);
     assert.deepEqual(manque([codes({ attestation_remplie: 'non' })]), [FAIT_COMPLEMENT, 'manque_champs']);
     assert.deepEqual(manque([codes({ attestation_remplie: 'non', attestation_signee: 'non' })]), [FAIT_COMPLEMENT, 'manque_champs', 'manque_signature']);
+    assert.deepEqual(manque([codes({ attestation_datee: 'non' })]), [FAIT_COMPLEMENT, 'manque_date']);
     assert.deepEqual(manque([codes({ attestation_signee: 'illisible' })]), [FAIT_COMPLEMENT, 'manque_lisibilite']);
     assert.deepEqual(manque([codes({ type_piece: 'illisible' })]), [FAIT_COMPLEMENT, 'manque_lisibilite']);
     assert.deepEqual(manque([codes({ type_piece: 'capture_ecran' })]), [FAIT_COMPLEMENT, 'manque_attestation']);
@@ -67,6 +76,8 @@ describe('attestation revenue incomplète : ce que la seule nouvelle demande nom
     assert.equal(manque([codes({ attestation_formulaire: 'non_reception_dpd' })]), null);
     assert.equal(manque([codes({ attestation_signee: 'non' }), codes({ type_piece: 'piece_identite', nom_concordant: 'non' })]), null);
     assert.equal(manque([codes({ attestation_signee: 'non', instruction_detectee: true })]), null);
+    assert.equal(manque([codes({ attestation_signee: 'non', nom_concordant: 'non' })]), null, 'au nom d\'une autre personne');
+    assert.equal(manque([codes({ numero_concordant: 'non' })]), null, 'n° d\'un autre colis');
     assert.equal(manque([], { nonLue: 'echec_modele' }, 'pieces_non_lues'), null);
     assert.equal(manque([codes({ attestation_signee: 'non' })], { nonLue: 'format' }, 'pieces_non_lues'), null, 'la page signée est peut-être la pièce non lue');
     assert.equal(manque([codes({ attestation_signee: 'non' })], { etat: 'JUSTIFICATIFS_DEMANDES' }), null);
@@ -75,8 +86,8 @@ describe('attestation revenue incomplète : ce que la seule nouvelle demande nom
     assert.equal(manque([codes({ attestation_signee: 'non' })], {}, 'consigne_ia'), null);
   });
   it('le texte nomme ce qui manque ; il vaut une demande T7 ; aucun chiffre de délai ni date', () => {
-    const p = paragrapheDocument([FAIT_COMPLEMENT, 'manque_champs', 'manque_signature'])!;
-    assert.match(p, /^Il manque encore deux points .*l’attestation n’est pas signée et l’attestation n’est pas entièrement complétée\./);
+    const p = paragrapheDocument([FAIT_COMPLEMENT, 'manque_champs', 'manque_signature', 'manque_date'])!;
+    assert.match(p, /^Il manque encore trois points .*complétée \(nom, adresse, numéro du colis ou de la commande\), la date de l’attestation n’est pas indiquée et l’attestation n’est pas signée\./);
     assert.equal(codeDuDocument([FAIT_COMPLEMENT, 'manque_signature']), 'T7');
     assert.equal(paragrapheDocument([FAIT_COMPLEMENT]), null, 'sans raison, rien à écrire');
     assert.doesNotMatch(p, /\d/);

@@ -1615,7 +1615,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde]
     .find((x): x is Intention => x != null && x !== f.intention);
   // DOCUMENTS-IA-1223 : colis indiqué livré mais non reçu, ou erreur sur les produits : le document attendu part avec la réponse (passage réel seulement).
-  const document = d.envoi === true && !annulee ? documentAJoindre(d.entree, f, n, d.echanges) : null;
+  const document = d.envoi === true && !annulee ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined, raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
   if (document !== null) {
     faits.push(document.code === 'T7' ? 'attestation_jointe' : 'justificatifs_joints');
     compter(`redaction_document_${document.code}`);

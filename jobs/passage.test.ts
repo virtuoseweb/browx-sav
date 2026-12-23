@@ -2549,7 +2549,7 @@ describe('lecture des pièces dans le passage', () => {
   const conforme = {
     type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
     code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-    nom_concordant: 'sans_objet',
+    nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
   };
   const filAvecPiece = (): FilGmail => ({ id: 'piece', messages: [{
     ...msg({ id: 'mp1', texte: 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400 (75001 Paris), voici la photo du produit reçu.' }),
@@ -2720,7 +2720,7 @@ describe('routerAvecPieces (fil en attente des pièces demandées)', () => {
   const conforme = {
     type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
     code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-    nom_concordant: 'sans_objet',
+    nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet',
   };
   const attestation = { ...conforme, type_piece: 'attestation', produit_visible: false, etiquette_lisible: 'sans_objet', attestation_formulaire: 'non_reception_dpd', attestation_remplie: 'oui', attestation_signee: 'oui' };
   const entreeAttente = (etat: 'JUSTIFICATIFS_DEMANDES' | 'ATTESTATION_ATTENDUE'): Entree => ({
@@ -2873,7 +2873,7 @@ describe('lecture des pièces sur base jetable : canari et appels_ia', { skip: U
           return { stop_reason: 'end_turn', usage: { input_tokens: 1500, output_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
             content: [{ type: 'text', text: JSON.stringify({ type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non',
               etiquette_lisible: 'oui', code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet',
-              attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' }) }] };
+              attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet' }) }] };
         },
         async countTokens() { return { input_tokens: 1 }; },
       } };
@@ -2956,7 +2956,7 @@ describe('lecture des pièces sur base jetable : canari et appels_ia', { skip: U
           return { stop_reason: 'end_turn', usage: { input_tokens: 1500, output_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
             content: [{ type: 'text', text: JSON.stringify({ type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non',
               etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet',
-              attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' }) }] };
+              attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet' }) }] };
         },
         async countTokens() { return { input_tokens: 1 }; },
       } };

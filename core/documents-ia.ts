@@ -5,8 +5,8 @@
 // même attente que T7 ou T4 (`codeDuDocument`) : la réponse de la cliente est lue comme la pièce demandée. Module pur, sans I/O ni client d'IA.
 import { ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
 import type { PieceJointe } from './modeles.ts';
-import { formulaireAttendu } from './route/pieces.ts';
-import type { CodesPiece } from './route/pieces.ts';
+import { formulaireAttendu, pieceContraire } from './route/pieces.ts';
+import type { CodesPiece, PhotoRecue } from './route/pieces.ts';
 import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
 
 export const FAIT_ATTESTATION = 'attestation_jointe';
@@ -16,7 +16,7 @@ export const PHOTO_DEJA_LA = 'sans_photo_produit';
 export const ETIQUETTE_DEJA_LA = 'sans_photo_etiquette';
 // Document demandé, revenu incomplet : une seule nouvelle demande, qui nomme ce qui manque, avec le formulaire vierge ; ensuite l'équipe.
 export const FAIT_COMPLEMENT = 'attestation_a_completer';
-export const MANQUES = ['manque_signature', 'manque_champs', 'manque_attestation', 'manque_lisibilite', 'manque_format'] as const;
+export const MANQUES = ['manque_champs', 'manque_date', 'manque_signature', 'manque_attestation', 'manque_lisibilite', 'manque_format'] as const;
 export type Manque = (typeof MANQUES)[number];
 export type CodeDocument = 'T7' | 'T4';
 export const FLUX_DU_DOCUMENT: Readonly<Record<CodeDocument, 'flux_3' | 'flux_4'>> = { T4: 'flux_3', T7: 'flux_4' };
@@ -28,38 +28,46 @@ export const REGLE_F3_PIECES_LUES = 'R2.2, flux 4 étape 7 (pièces lues conform
 // Au-delà, la réclamation n'est plus un cas courant (T4 : « dans un délai de 2 semaines après la réception ») : l'équipe décide.
 export const DOCUMENT_JOURS_MAX = 30;
 const MODELES_DE_DEMANDE: readonly string[] = ['T4', 'T7', 'T24', 'T49', 'T73', 'T183'];
-const DOCUMENT_DEJA_CITE = /attestation|formulaire|justificatif|sur l.honneur/iu;
 const PRODUIT_EN_MAIN: readonly string[] = ['erreur_preparation', 'produit_defectueux'];
 const PAS_UNE_ERREUR: readonly string[] = ['livre_non_recu', 'produit_defectueux'];
 
 // `numero` : commande ancrée (n° donné ou lu dans la conversation, identité confirmée). Rend null au moindre doute : la réponse part alors comme avant, sans document.
-export function documentAJoindre(e: Readonly<Entree>, f: Pick<FaitsReprise, 'intention'>, numero: string | null, echanges?: string): DocumentAJoindre | null {
+// `raison` reçoit la cause d'un refus, en code (compteur du passage `redaction_sans_document_<cause>`), seulement quand la demande en appelait un.
+export function documentAJoindre(e: Readonly<Entree>, f: Pick<FaitsReprise, 'intention'>, numero: string | null, o: { reprise?: boolean; raison?: (cause: string) => void } = {}): DocumentAJoindre | null {
+  const intentions = [f.intention, e.A?.intention, e.B?.intention].filter((x): x is NonNullable<typeof x> => x != null) as string[];
+  const nonRecu = intentions.includes('livre_non_recu') && !intentions.some((x) => PRODUIT_EN_MAIN.includes(x));
+  const erreur = !nonRecu && intentions.includes('erreur_preparation') && !intentions.some((x) => PAS_UNE_ERREUR.includes(x));
+  if (!nonRecu && !erreur) return null;
+  const non = (cause: string): null => {
+    o.raison?.(cause);
+    return null;
+  };
+  // Conversation reprise par l'équipe : la conversation est gelée, personne ne suivrait la pièce au retour ; l'équipe demande le document elle-même.
+  if (o.reprise === true) return non('reprise');
   const c = numero === null ? undefined : e.commandes[numero];
-  if (numero === null || c === undefined) return null;
+  if (numero === null || c === undefined) return non('commande_inconnue');
   // Livrée à l'instant de la lecture, tous les colis, et rien de déjà fait par l'équipe.
-  if (!c.etatRelu || c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return null;
-  if (c.renvoi === true || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return null;
+  if (!c.etatRelu) return non('etat_non_relu');
+  if (c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
+  if (c.renvoi === true || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return non('commande_traitee');
   const age = c.livreeIlYaJours ?? c.expedieeIlYaJours;
-  if (age === null || age > DOCUMENT_JOURS_MAX) return null;
+  if (age === null || age > DOCUMENT_JOURS_MAX) return non('livraison_ancienne');
   // Aucune réclamation en cours ni récente, tickets de l'équipe compris ; relevé illisible : on ne sait pas, donc non.
-  if (e.contexte.ticketsFuturlog?.[numero] !== 'aucun' || e.fil.dossierDejaTicket || e.contexte.reclamations?.[numero] !== undefined) return null;
-  if ([e.fil.modeleDejaEnvoye, ...e.historiqueEnvois.map((h) => h.modele)].some((m) => m !== null && MODELES_DE_DEMANDE.includes(m))) return null;
-  if (echanges !== undefined && DOCUMENT_DEJA_CITE.test(echanges)) return null;
+  if (e.contexte.ticketsFuturlog?.[numero] !== 'aucun' || e.fil.dossierDejaTicket || e.contexte.reclamations?.[numero] !== undefined) return non('ticket_futurlog');
+  if ([e.fil.modeleDejaEnvoye, ...e.historiqueEnvois.map((h) => h.modele)].some((m) => m !== null && MODELES_DE_DEMANDE.includes(m))) return non('deja_demande');
   const lues: CodesPiece[] = (e.pieces?.lues ?? []).map((p) => p.codes);
   // Une pièce non lue est peut-être le document lui-même ; une attestation ou une pièce d'identité déjà envoyée : une personne regarde.
-  if (e.piecesJointes > 0 && (e.pieces === undefined || e.pieces.nonLue !== null)) return null;
-  if (lues.some((p) => p.instruction_detectee || p.type_piece === 'attestation' || p.type_piece === 'piece_identite' || p.type_piece === 'illisible')) return null;
-  const intentions = [f.intention, e.A?.intention, e.B?.intention].filter((x): x is NonNullable<typeof x> => x != null) as string[];
+  if (e.piecesJointes > 0 && (e.pieces === undefined || e.pieces.nonLue !== null)) return non('piece_non_lue');
+  if (lues.some((p) => p.instruction_detectee || p.type_piece === 'attestation' || p.type_piece === 'piece_identite' || p.type_piece === 'illisible')) return non('piece_a_regarder');
   const produitEnMain = lues.some((p) => p.type_piece === 'photo_produit' || (p.produit_visible && p.type_piece !== 'capture_ecran'));
-  if (intentions.includes('livre_non_recu') && !intentions.some((x) => PRODUIT_EN_MAIN.includes(x))) {
-    if (produitEnMain || formulaireAttendu(c.carrierCode) === null) return null;
+  if (nonRecu) {
+    if (produitEnMain) return non('produit_visible');
+    if (formulaireAttendu(c.carrierCode) === null) return non('transporteur_inconnu');
+    if (c.etatsColis.length !== 1) return non('plusieurs_colis'); // la réclamation doit nommer le colis (F3 : un seul n° de suivi)
     return { code: 'T7', faits: [FAIT_ATTESTATION] };
   }
-  if (intentions.includes('erreur_preparation') && !intentions.some((x) => PAS_UNE_ERREUR.includes(x))) {
-    const etiquette = lues.some((p) => (p.type_piece === 'photo_produit' || p.type_piece === 'photo_colis_etiquette') && p.etiquette_lisible === 'oui');
-    return { code: 'T4', faits: [FAIT_JUSTIFICATIFS, ...(produitEnMain ? [PHOTO_DEJA_LA] : []), ...(etiquette ? [ETIQUETTE_DEJA_LA] : [])] };
-  }
-  return null;
+  const etiquette = lues.some((p) => (p.type_piece === 'photo_produit' || p.type_piece === 'photo_colis_etiquette') && p.etiquette_lisible === 'oui');
+  return { code: 'T4', faits: [FAIT_JUSTIFICATIFS, ...(produitEnMain ? [PHOTO_DEJA_LA] : []), ...(etiquette ? [ETIQUETTE_DEJA_LA] : [])] };
 }
 
 // Attestation de non-réception attendue (flux 4), pièces reçues lues et refusées : ce que la nouvelle demande nomme, d'après les seuls codes de la lecture. null : rien
@@ -72,9 +80,9 @@ export function complementADemander(e: Readonly<Entree>, s: Pick<Sortie, 'route'
   const attendu = formulaireAttendu(cmd?.carrierCode ?? null);
   if (cmd === undefined || attendu === null || cmd.etat !== 90 || cmd.annulee || cmd.remboursement || cmd.retourExistant) return null;
   const codes = e.pieces.lues.map((p) => p.codes);
-  if (codes.some((c) => c.instruction_detectee || c.nom_concordant === 'non')) return null;
+  if (codes.some((c) => c.instruction_detectee || pieceContraire(c))) return null;
   const attestations = codes.filter((c) => c.type_piece === 'attestation');
-  if (attestations.some((c) => c.attestation_remplie === 'oui' && c.attestation_signee === 'oui')) return null;
+  if (attestations.some((c) => c.attestation_remplie === 'oui' && c.attestation_signee === 'oui' && c.attestation_datee !== 'non')) return null;
   const a = attestations[0];
   if (attestations.length > 1) return null;
   if (a === undefined) {
@@ -84,13 +92,15 @@ export function complementADemander(e: Readonly<Entree>, s: Pick<Sortie, 'route'
   if (e.pieces.nonLue !== null) return null; // la page signée est peut-être la pièce non lue
   const manques: Manque[] = [
     ...(a.attestation_remplie === 'non' ? ['manque_champs' as const] : []),
+    ...(a.attestation_datee === 'non' ? ['manque_date' as const] : []),
     ...(a.attestation_signee === 'non' ? ['manque_signature' as const] : []),
   ];
   if (manques.length > 0) return [FAIT_COMPLEMENT, ...manques];
   return a.attestation_remplie === 'illisible' || a.attestation_signee === 'illisible' ? [FAIT_COMPLEMENT, 'manque_lisibilite'] : null;
 }
 const PHRASE_MANQUE: Readonly<Record<Manque, string>> = {
-  manque_champs: 'l’attestation n’est pas entièrement complétée',
+  manque_champs: 'l’attestation n’est pas entièrement complétée (nom, adresse, numéro du colis ou de la commande)',
+  manque_date: 'la date de l’attestation n’est pas indiquée',
   manque_signature: 'l’attestation n’est pas signée',
   manque_attestation: 'l’attestation sur l’honneur de non-réception n’est pas dans votre envoi',
   manque_lisibilite: 'le document reçu n’est pas assez lisible',
@@ -101,6 +111,12 @@ const PHRASE_MANQUE: Readonly<Record<Manque, string>> = {
 export const codeDuDocument = (faits: readonly string[] | null | undefined): CodeDocument | null =>
   faits?.includes(FAIT_ATTESTATION) === true || faits?.includes(FAIT_COMPLEMENT) === true ? 'T7' : faits?.includes(FAIT_JUSTIFICATIFS) === true ? 'T4' : null;
 
+const enumerer = (x: readonly string[]): string => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} et ${x.at(-1)}`);
+
+// Photos reçues avant la demande de justificatifs, d'après les codes gardés avec la rédaction : le contrôle au retour ne les exige pas une seconde fois.
+export const photosDejaRecues = (faits: readonly string[] | null | undefined): PhotoRecue[] =>
+  [...(faits?.includes(PHOTO_DEJA_LA) === true ? ['photo_produit' as const] : []), ...(faits?.includes(ETIQUETTE_DEJA_LA) === true ? ['photo_etiquette' as const] : [])];
+
 // Mots de T7 (docs/flux-livre-non-recu.md) et de T4 (docs/flux-erreur-produit.md), raccourcis ; aucune date promise.
 export function paragrapheDocument(faits: readonly string[]): string | null {
   const code = codeDuDocument(faits);
@@ -108,7 +124,7 @@ export function paragrapheDocument(faits: readonly string[]): string | null {
     const manques = MANQUES.filter((m) => faits.includes(m));
     if (manques.length === 0) return null;
     return [
-      `Il manque encore ${manques.length === 1 ? 'un point' : `${['', '', 'deux', 'trois', 'quatre', 'cinq'][manques.length]} points`} pour ouvrir la réclamation : ${manques.map((m) => PHRASE_MANQUE[m]).join(' et ')}.`,
+      `Il manque encore ${manques.length === 1 ? 'un point' : `${['', '', 'deux', 'trois', 'quatre', 'cinq'][manques.length]} points`} pour ouvrir la réclamation : ${enumerer(manques.map((m) => PHRASE_MANQUE[m]))}.`,
       'Vous trouverez de nouveau l’attestation jointe à cet e-mail. Merci de nous la renvoyer, en réponse à cet e-mail, complétée, datée et signée. Une photo lisible suffit.',
       'Dès réception, nous ouvrons la réclamation auprès de notre service logistique et du transporteur.',
     ].join('\n\n');

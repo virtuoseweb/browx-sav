@@ -105,7 +105,7 @@ import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
-import { AUTEUR_SERVICE, nomGenere, reserverValidation, validationDuFil, validationIntacteVerrouillee, validerPieces } from '../store/validations.ts';
+import { AUTEUR_SERVICE, ecrireValidationDuService, nomGenere, validationDuFil, validationIntacteVerrouillee, validerPieces } from '../store/validations.ts';
 import type { LigneValidation, ValidationLue } from '../store/validations.ts';
 import { clesSuivies, entreesSuivies } from '../core/renvoi.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
@@ -134,7 +134,7 @@ import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
 import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
 import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
 import { validationsDossier } from '../store/schema.ts';
-import { issueDesPieces } from '../core/route/pieces.ts';
+import { attestationsSures } from '../core/route/pieces.ts';
 import { dateLivraisonCitable } from '../core/suivi-transporteur.ts';
 import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
@@ -271,16 +271,14 @@ export interface DepotEcriture {
   aReconcilier(depuis: Date): Promise<LigneAReconcilier[]>;
   // modeleEmpreinte : contenu du ticket rendu. Revue adverse du 2026-11-17 : une seule transaction refuse la réservation si le fil est HUMAIN en base
   // ('fil_repris', tout code) ou si la validation relue (F2, F3) n'est plus `validee` avec le même contenu ('validation_retiree') ; null : ligne
-  // (commande, code) déjà là hors `echec`.
+  // (commande, code) déjà là hors `echec`. DOCUMENTS-IA-1223 : validation du service (`id` 0, F3) écrite dans la même transaction que la ligne du ticket ;
+  // refusée si l'équipe a déjà validé ou annulé une validation de ce dossier ('validation_retiree').
   reserverTicket(l: {
     passageId: number; decisionId: number; commande: string; codeAction: CodeTicketExecute; modeleEmpreinte: string; filId: string; validation: ValidationLue | null;
   }): Promise<number | null | 'fil_repris' | 'validation_retiree'>;
   // F2, F3 (migration 0038) : validation humaine en cours du fil (store/validations.ts, validationDuFil), relue juste avant le ticket. Toujours posé
   // par depotReel ; absent : aucune validation, donc aucun ticket F2 ni F3.
   validation?(filId: string): Promise<ValidationLue | null>;
-  // DOCUMENTS-IA-1223 : validation F3 écrite par le service (attestation demandée, lue remplie et signée), sur le dossier de la décision, juste avant la réservation du
-  // ticket ; null : refusée (autre validation ou ticket existant). Absent : aucun ticket sans fiche de l'équipe.
-  validerParService?(decisionId: number, l: Omit<LigneValidation, 'dossierId' | 'auteur'>): Promise<ValidationLue | null>;
   // COLIS-IMMOBILE-1223 : tickets Futurlog de la commande, ceux de l'équipe compris, relus juste avant d'ouvrir F1 (store/tickets-commande.ts). Toujours posée par depotReel.
   ticketsDeLaCommande?(commande: string): Promise<TicketsCommande>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
@@ -904,7 +902,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (arretFuturlog(e)) throw e;
         return { motif: 'ticket_suivi_illisible' };
       }
-      if (!suiviPermis('T16', suivi).ok) return { motif: 'ticket_etat_change' };
+      if (!suiviPermis('T16', suivi).ok || (v.auteur === AUTEUR_SERVICE && suivi?.renvoi === true)) return { motif: 'ticket_etat_change' };
     }
     let rendu: Rendu;
     try {
@@ -960,18 +958,17 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }
 
   // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : F3 sans clic, seulement quand la décision
-  // porte l'attestation demandée, lue sur le formulaire du transporteur, remplie et signée (contrôle rejoué ici). Seules les attestations partent chez Futurlog, jamais une
-  // pièce d'identité. Date et signature : celles du suivi du transporteur, sinon dites non communiquées. Rend une validation PRÊTE (id 0), écrite en base juste avant la
-  // réservation du ticket (`validerParService`) : une relecture qui échoue ne laisse aucune validation derrière elle.
+  // porte l'attestation demandée, sûre (core/route/pieces.ts attestationsSures, rejoué ici) : formulaire du transporteur, rempli, daté, signé, au nom ou au n° attendu. Elle seule
+  // part chez Futurlog, jamais une pièce d'identité ni une attestation ratée. Date et signature : celles du suivi du transporteur, sinon dites non communiquées. Rend une validation PRÊTE (id 0), écrite en base avec la
+  // réservation du ticket (`reserverTicket`, une transaction) : une relecture ou une réservation qui échoue ne laisse aucune validation derrière elle.
   async function validationDuService(c: ContexteDecision): Promise<ValidationLue | null> {
     const lecture = c.entree?.pieces;
     const commande = c.sortie.diagnostic.numeroRetenu;
-    if (o.depot.validerParService === undefined || o.outils.lirePiece === undefined || c.sortie.regle !== REGLE_F3_PIECES_LUES) return null;
-    if (lecture === undefined || commande === null || c.piecesDecrites === undefined) return null;
-    if (issueDesPieces(lecture, 'livre_non_recu', c.commande?.carrierCode ?? null).issue !== 'pieces_conformes') return null;
+    if (o.outils.lirePiece === undefined || c.sortie.regle !== REGLE_F3_PIECES_LUES) return null;
+    if (lecture === undefined || commande === null || c.piecesDecrites === undefined || c.commande?.renvoi === true) return null;
     const { aLire } = trierPieces(c.piecesDecrites);
     const pieces: LigneValidation['pieces'] = [];
-    for (const l of lecture.lues.filter((x) => x.codes.type_piece === 'attestation')) {
+    for (const l of attestationsSures(lecture, c.commande?.carrierCode ?? null)) {
       const d = aLire[l.rang - 1];
       if (d === undefined || d.attachmentId === null) return null;
       let octets: Uint8Array;
@@ -1017,7 +1014,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
     // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
-    if ((code === 'F1' || validation?.auteur === AUTEUR_SERVICE) && o.depot.ticketsDeLaCommande !== undefined && (await o.depot.ticketsDeLaCommande(commande)) !== 'aucun') return ticketSansEmail(c, 'ticket_futurlog_existant');
+    const existant = code === 'F1' || validation?.auteur === AUTEUR_SERVICE ? await o.depot.ticketsDeLaCommande?.(commande) ?? 'aucun' : 'aucun';
+    if (existant !== 'aucun') return ticketSansEmail(c, existant === 'inconnu' ? 'tickets_futurlog_non_relus' : 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
@@ -1025,14 +1023,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       code, commande, rendu: r.rendu, pieces, filId: c.filId,
       relecture: code === 'F1' ? { etats: suiviDe(c.expeditions.length === 0 ? undefined : c.expeditions)?.etats ?? null } : null,
       reserver: async () => {
-        if (validation?.id === 0) {
-          const { id: _pret, dossierId: _dossier, auteur: _auteur, creeLe: _le, dejaTicket: _ticket, ...l } = validation;
-          validation = await o.depot.validerParService!(c.decisionId, l);
-          if (validation !== null) compter('ticket_valide_par_service');
-        }
-        return o.depot.reserverTicket({
+        const reserve = await o.depot.reserverTicket({
           passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
         });
+        if (validation?.id === 0 && typeof reserve === 'number') compter('ticket_valide_par_service');
+        return reserve;
       },
       exception: (id, sur) => ({
         cle: `ticket:${id}:${c.decisionId}`, filId: c.filId, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', regle: '§6', urgente: !sur, demandeurHache: c.demandeurHache,
@@ -3411,6 +3406,8 @@ function conflitDeSujet(e: unknown): boolean {
   return false;
 }
 
+class ReservationSansTicket extends Error {}
+
 export function depotReel(db: Db, passageId: number, versionRouteur: string): DepotEcriture {
   return {
     async planifier(l) {
@@ -3540,21 +3537,22 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     // Un geste de l'équipe validé avant est vu ; un geste qui arrive pendant attend la fin de la réservation, puis voit le ticket `prevu`. Reste
     // la fenêtre entre cette réservation et l'appel Futurlog (tasks/todo.md, VALIDATION-FENETRE-APPEL).
     async reserverTicket({ filId, validation, ...ligne }) {
+      const duService = validation?.id === 0;
       return db.transaction(async (tx) => {
         if ((await etatFilVerrouille(tx, filId)) === 'HUMAIN') return 'fil_repris' as const;
-        if (ligne.codeAction !== 'F1' && (validation === null || !(await validationIntacteVerrouillee(tx, validation)))) return 'validation_retiree' as const;
+        if (duService) {
+          const { id: _pret, dossierId: _dossier, auteur: _auteur, creeLe: _le, dejaTicket: _ticket, ...l } = validation;
+          if (!(await ecrireValidationDuService(tx, ligne.decisionId, l))) return 'validation_retiree' as const;
+        } else if (ligne.codeAction !== 'F1' && (validation === null || !(await validationIntacteVerrouillee(tx, validation)))) return 'validation_retiree' as const;
         const [r] = await requeteReserverTicket(tx, ligne);
+        if (r === undefined && duService) throw new ReservationSansTicket(); // la validation du service est défaite avec la transaction
         return r?.id ?? null;
+      }).catch((e: unknown) => {
+        if (e instanceof ReservationSansTicket) return null;
+        throw e;
       });
     },
     validation: (filId) => validationDuFil(db, filId),
-    async validerParService(decisionId, l) {
-      const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
-      if (d === undefined || d.dossierId === null) return null;
-      const r = await reserverValidation(db, { ...l, dossierId: d.dossierId, auteur: AUTEUR_SERVICE });
-      const v = r.ok ? await validationDuFil(db, l.filId) : null;
-      return v !== null && v.auteur === AUTEUR_SERVICE ? v : null;
-    },
     // Ticket créé : la réclamation est notée dans la conversation du dossier, dans la même transaction (store/conversations.ts produireTicket).
     async issueTicket(id, issue) {
       await db.transaction(async (tx) => {
