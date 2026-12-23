@@ -1626,6 +1626,8 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - « Annulée » n'est jamais dit pour cette commande : au dossier 711, la cliente confirmait son adresse pour un renvoi et l'essai lui annonçait une annulation.
 - Commande absente de la lecture de Futurlog (état 0) : plus jamais dite « en préparation ».
 
+Mesuré le 2026-12-23, en lecture seule, sur les 272 messages de conversations suivies par l'équipe en 21 jours : commande trouvée pour 101 (69 par le message ou son objet, 32 par la conversation ; authentification de l'expéditrice non relue ici, donc un maximum), dont 29 où la cliente parle de son colis avec un état connu. Écartés : 88 sans n°, 36 commande à une autre adresse, 25 avec une commande plus récente, 18 à plusieurs n°, 4 introuvables. Remboursement entier et récent dont la cliente parle : 0 ; partiel : 4 messages (3 demandes), laissés à l'équipe. Répétition sans envoi (29 demandes, 3 passages) : 15 réponses, commande connue pour 5 ; presque toutes annoncent encore une vérification, parce que la demande attend une décision (échange, casse, remboursement) et non une information.
+
 ## LITIGES-FUTURLOG-1222 (2026-12-22, demande de Brow.X)
 
 Demande : un problème de livraison est la responsabilité de Futurlog, qui doit dédommager Brow.X ; garder les litiges dans l'application pour réclamer correctement.
