@@ -150,7 +150,7 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   trois jours revient à l'équipe, réponse préparée (`spam_ancien`).
   Amendé le 2026-12-23 (Simon : « pourquoi le système lui-même n'utilise pas les documents […] et vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie », `DOCUMENTS-IA-1223`) :
   colis livré non reçu ou erreur de produit : le CODE joint à la réponse de la voie C l'attestation ou les justificatifs (jamais choisis par l'IA) ; le document rendu est lu ; incomplet, une seule nouvelle demande ;
-  attestation remplie et signée : la réclamation F3 s'ouvre sans clic, jamais si un ticket Futurlog porte déjà la commande. F2 (SKU, quantités) garde le clic de l'équipe (`docs/decisions-delegation.md`).
+  attestation remplie, signée, datée, nom ou n° concordant : la réclamation F3 s'ouvre sans clic, jamais si un ticket Futurlog porte déjà la commande. F2 (SKU, quantités) garde le clic de l'équipe (`docs/decisions-delegation.md`).
 
 ## Secrets
 
