@@ -50,7 +50,7 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, FLUX_REDACTION, MOTIFS_REPRISE, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
@@ -65,7 +65,7 @@ import { controlerFaitsIA } from '../core/faits.ts';
 import type { Fait } from '../core/faits.ts';
 import { creneauDeLInstant, memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import type { NomPassage } from '../core/route/calendrier.ts';
-import { formaterNumero, numerosEcrits } from '../core/route/numero.ts';
+import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ErreurGmail, accessToken, getAttachment, getThread, listThreads } from '../connectors/gmail.ts';
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
@@ -1818,11 +1818,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
             compter(lu === null ? 'redaction_reprise_piece_reportee' : 'redaction_reprise_piece_lue');
             if (lu?.entree.pieces !== undefined) entreeLue = { ...entree, pieces: lu.entree.pieces };
           }
-          // COMMANDE-CONVERSATION-1223 : l'unique n° écrit dans le message, sinon plus haut dans le fil, relu pour la rédaction seule (la décision ne le voit pas). Shopify en panne :
+          // COMMANDE-CONVERSATION-1223 : l'unique n° écrit dans le message, sinon dans l'objet et plus haut dans le fil, relu pour la rédaction seule (la décision ne le voit pas). Shopify en panne :
           // rédigé sans lui, comme avant.
           const numerosAvant = numerosReprise.get(x.f.filId) ?? [];
-          const duMessage = numerosEcrits([x.f.objet, texteUnite(x.f)].join('\n\n'));
-          const ecrits = duMessage.length > 0 ? duMessage : numerosAvant;
+          const ecrits = numerosDeLaDemande(x.f.objet, texteUnite(x.f), numerosAvant).numeros;
           if (ecrits.length === 1 && entreeLue.commandes[ecrits[0]!] === undefined) {
             try {
               const l = await lire(x.f, ecrits, x.lectures);

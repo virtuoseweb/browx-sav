@@ -169,11 +169,14 @@ export async function baseDuHarnais(url: string): Promise<BaseHarnais> {
 }
 
 // Prochain créneau (11 h du lundi au vendredi, ou 19 h du lundi au vendredi et du dimanche, à Paris : le créneau du soir couvre 19 h 00 à 20 h 30, décision de
-// Brow.X du 2026-11-30, plus de passage à 16 h) strictement après `apres`, à la minute `minute` (heure d'hiver, UTC+1 : novembre à mars).
+// Brow.X du 2026-11-30, plus de passage à 16 h) strictement après `apres`, à la minute `minute`, été comme hiver.
+const HEURE_PARIS = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', hourCycle: 'h23' });
+const heureDeParis = (d: Date): number => Number(HEURE_PARIS.format(d));
 export function creneauSuivant(apres: Date, heure: 11 | 19 = 11, minute = 5): Date {
   const j = new DateReelle(apres.getTime());
   for (let i = 0; i < 15; i++) {
-    const c = new DateReelle(Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate() + i, heure - 1, minute));
+    let c = new DateReelle(Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate() + i, heure - 1, minute));
+    if (heureDeParis(c) !== heure) c = new DateReelle(c.getTime() - 3_600_000); // heure d'été : l'horloge simulée y arrive (et la vraie, le 28 mars 2027)
     const jour = c.getUTCDay();
     if (jour !== 6 && (jour !== 0 || heure === 19) && c.getTime() > apres.getTime()) return c;
   }

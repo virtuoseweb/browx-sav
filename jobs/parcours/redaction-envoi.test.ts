@@ -33,6 +33,7 @@ const OUVERT: Record<string, string> = { mode_cron: 'envoi', envoi_actif: 'oui',
 
 interface Situation {
   textes?: string[];
+  objet?: string;
   sortie?: Partial<SortieClassifieur>;
   redaction?: unknown;
   juge?: unknown;
@@ -75,7 +76,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     for (const [i, texte] of (s.textes ?? [FORMATION]).entries()) {
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
-      poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: 'Question', ...(s.piece === undefined ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
+      poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: s.objet ?? 'Question', ...(s.piece === undefined ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
     }
     await h.horloge.aller(creneauSuivant(new Date(), 11));
     let passage = await passer(h, m);
@@ -481,7 +482,23 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
   });
 
-  it('31 quater. commande annulée, la cliente parle d\'autre chose : l\'IA ne le sait pas et ne peut pas l\'écrire', async () => {
+  it('31 quinquies. réponse à la notification d\'une ancienne commande, une plus récente existe : ni état, ni lien de l\'ancienne', async () => {
+    const ancienne = (m: Monde, fil: string, cliente: string): void => {
+      conversation('Bonjour, une question.')(m, fil, cliente);
+      m.commandes.set('#28999', commande('#28999', cliente, { creeeLe: new Date(Date.now() - 3 * 86_400_000).toISOString() }));
+    };
+    for (const [recente, ancrees] of [[true, undefined], [false, 1]] as const) {
+      const i = await jouer({ ...NOUVELLES, objet: 'Re: Commande #28746 confirmée', prefixe: recente ? ancienne : conversation('Bonjour, une question.') });
+      assert.equal(i.comptes.redaction_commande_ancree_conversation, ancrees, JSON.stringify(i.comptes));
+      assert.equal(i.m.envoyes.some((x) => x.texte.includes(LIEN)), !recente);
+    }
+  });
+
+  it('31 quater. commande annulée (Futurlog, ou Shopify seul), la cliente parle d\'autre chose : l\'IA ne le sait pas et ne peut pas l\'écrire', async () => {
+    const shopify = await jouer({ ...NOUVELLES, prefixe: conversation(PREMIER, { etat: 90, commande: { annuleeLe: new Date(Date.now() - 86_400_000).toISOString() } }) });
+    assert.equal(shopify.comptes.redaction_commande_ancree_conversation, 1, JSON.stringify(shopify.comptes));
+    assert.doesNotMatch(faitsDonnes(shopify), /annulée|livrée|expédiée|l'état du colis/);
+    assert.equal(shopify.m.envoyes.some((x) => x.texte.includes(LIEN)), false);
     const i = await jouer({
       ...NOUVELLES, redaction: redige('Merci pour votre message. Nous vous confirmons que votre commande a bien été annulée.', { faits_cites: ['commande_annulee'] }),
       prefixe: conversation(PREMIER, { etat: 6, commande: { annuleeLe: new Date(Date.now() - 86_400_000).toISOString() } }),

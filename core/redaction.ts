@@ -129,15 +129,19 @@ export function faitsDisponibles(entree: Entree, f: FaitsReprise): FaitRedaction
 
 // COMMANDE-CONVERSATION-1223 (Simon, 2026-12-22 : « il se sert pas des informations qu'il obtient lors de ses passages ») : dans une conversation reprise, la
 // cliente ne réécrit pas son n° : l'IA ne lisait que son dernier message et n'avait aucun fait (88 conversations sur 173 en trois semaines, commande
-// pourtant connue du dossier). Commande de la conversation : l'unique n° écrit dans le message, sinon l'unique n° écrit plus haut dans le même fil, dont la
+// pourtant connue du dossier). Commande de la conversation : l'unique n° écrit dans le message, sinon l'unique n° de l'objet et du fil plus haut, dont la
 // commande relue dans Shopify porte l'adresse de l'expéditrice authentifiée (voie 1 de R13). Jamais retrouvée par l'adresse seule (arbitrage 9).
-// N° lu plus haut : refusé si la cliente a une autre commande active qui n'est pas plus ancienne (son nouveau message peut parler de celle-là).
+// N° hors du message (objet compris : elle répond parfois à la notification d'une ancienne commande) : refusé si la cliente a une autre commande active qui
+// n'est pas plus ancienne, son message peut parler de celle-là.
+export function numerosDeLaDemande(objet: string, corps: string, avant: readonly string[] = []): { numeros: string[]; source: 'message' | 'conversation' } {
+  const duCorps = numerosEcrits(corps);
+  if (duCorps.length > 0) return { numeros: duCorps, source: 'message' };
+  return { numeros: [...new Set([...numerosEcrits(objet), ...avant])], source: 'conversation' };
+}
 export function commandeDeLaConversation(entree: Readonly<Entree>, numerosAvant: readonly string[] = []): { numero: string; source: 'message' | 'conversation' } | null {
-  const duMessage = numerosEcrits([entree.objet, ...entree.messages.map((m) => m.texte)].join('\n\n'));
-  const source = duMessage.length > 0 ? 'message' : 'conversation';
-  const ecrits = [...new Set(duMessage.length > 0 ? duMessage : numerosAvant)];
-  if (ecrits.length !== 1) return null;
-  const numero = ecrits[0]!;
+  const { numeros, source } = numerosDeLaDemande(entree.objet, entree.messages.map((m) => m.texte).join('\n\n'), numerosAvant);
+  if (numeros.length !== 1) return null;
+  const numero = numeros[0]!;
   const c = entree.commandes[numero];
   if (c === undefined || c.emailIdentique !== true || entree.expediteur.authentifie !== true || entree.expediteur.replyToDifferent !== false) return null;
   if (source === 'conversation') {
@@ -597,7 +601,7 @@ export const numeroDemande = (corps: string): boolean => plie(corps).split(/(?<=
 const RAPPEL_REMBOURSEMENT = /\bnous procedons (?:bien |donc )?au remboursement de votre commande\b/g;
 // COMMANDE-CONVERSATION-1223 : remboursement fait, lu dans Shopify ; phrase fermée de T114, retirée seulement quand le fait `commande_remboursee` est
 // disponible et cité.
-const REMBOURSEMENT_FAIT = /\ble remboursement de votre commande(?: n° \{commande\})? a (?:bien )?ete effectue(?: de notre cote)?\b/g;
+const REMBOURSEMENT_FAIT = /\ble remboursement de votre commande a (?:bien )?ete effectue(?: de notre cote)?\b/g;
 
 // --- Voie C seule (VOIEC-SECONDE-1124, Simon, 2026-11-24 : « on doit pas bloquer un montant cité, un paiement contesté ou une plainte ») ---
 // Le filtre partagé (core/filtre-texte-ia.ts filtrerGabarit : proposeur, base, envoi de la phase visible) est inchangé ; seule la voie C en retire :
@@ -1412,8 +1416,10 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     compter(`redaction_commande_ancree_${ecrite!.source}`);
     o.commandeAncree?.(ecrite!.numero);
   }
-  // Annulée : jamais dit pour une commande que le routeur n'avait pas retenue (dossier 711 : l'équipe la refait, la cliente confirmait seulement son adresse).
-  const faits = faitsDisponibles(d.entree, f).filter((x) => f === lus || x !== 'commande_annulee');
+  // Commande annulée (Shopify ou Futurlog) que le routeur n'avait pas retenue : ni l'annulation, ni un état du colis ne sont dits (dossier 711 : l'équipe la
+  // refait, la cliente confirmait seulement son adresse) ; son remboursement, si.
+  const annulee = f !== lus && d.entree.commandes[f.numeroRetenu!]?.annulee !== false;
+  const faits = faitsDisponibles(d.entree, f).filter((x) => !annulee || !x.startsWith('commande_') || x === 'commande_identifiee' || x === 'commande_remboursee');
   const pieceRecue = levees.some((l) => l.startsWith('piece_lue_'));
   if (pieceRecue) faits.push('piece_recue');
   if (commandeConnue(d.entree, f)) faits.push('commande_connue');
@@ -1425,7 +1431,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // FUSION-SECONDE-1201) : sans elle, le rédacteur ne savait rien de la seconde question et n'y répondait pas.
   const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde]
     .find((x): x is Intention => x != null && x !== f.intention);
-  const suivi = suiviJoignable(d.entree, f, deuxieme);
+  const suivi = !annulee && suiviJoignable(d.entree, f, deuxieme);
   if (suivi) faits.push('suivi_joint');
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),

@@ -189,6 +189,14 @@ describe('commandeDeLaConversation', () => {
     for (const x of [{ authentifie: false }, { replyToDifferent: true }]) assert.equal(commandeDeLaConversation(e({ expediteur: { ...e().expediteur, ...x } }), [NUMERO]), null);
     assert.equal(commandeDeLaConversation(e({ commandes: {} }), [NUMERO]), null);
   });
+  it('n° dans l\'objet seulement : mêmes gardes que plus haut dans le fil (réponse à la notification d\'une ancienne commande)', () => {
+    const objet = `Re: Commande ${NUMERO} confirmée`;
+    assert.deepEqual(commandeDeLaConversation(e({ objet })), { numero: NUMERO, source: 'conversation' });
+    assert.equal(commandeDeLaConversation(e({ objet, autresCommandes: [autre({ creeeIlYaJours: 1 })] })), null, 'une commande plus récente');
+    assert.equal(commandeDeLaConversation(e({ objet, historiqueLu: false })), null);
+    assert.equal(commandeDeLaConversation(e({ objet }), ['#10001']), null, 'un autre n° plus haut');
+    assert.deepEqual(commandeDeLaConversation(e({ objet, messages }), ['#10001']), { numero: NUMERO, source: 'message' }, 'écrit dans le message');
+  });
   it('n° d\'avant, autre commande active aussi récente ou de date inconnue, historique non lu : rien ; plus ancienne ou annulée : retenu', () => {
     for (const a of [{ creeeIlYaJours: 1 }, { creeeIlYaJours: 3 }, { creeeIlYaJours: null }]) assert.equal(commandeDeLaConversation(e({ autresCommandes: [autre(a)] }), [NUMERO]), null, JSON.stringify(a));
     assert.equal(commandeDeLaConversation(e({ historiqueLu: false }), [NUMERO]), null);
