@@ -106,7 +106,7 @@ import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import type { ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import type { NomPassage } from '../core/route/calendrier.ts';
-import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
+import { chiffres, formaterNumero, numerosEcrits, numerosStricts } from '../core/route/numero.ts';
 import type {
   AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Manque, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
@@ -1652,6 +1652,12 @@ function sortieHorsRouteur(route: 'exception' | 'aucune_action', motif: string, 
       identiteConfirmee: null,
     },
   };
+}
+
+// COMMANDE-CONVERSATION-1223 : n° de commande écrits dans les messages du fil d'avant l'unité décidée (la cliente, le formulaire, l'équipe, le service),
+// citations retirées. La commande n'est retenue qu'après relecture (core/redaction.ts commandeDeLaConversation).
+export function numerosDesEchanges(fil: Pick<FilGmail, 'messages'>, avant: number, retirerCitations: (t: string) => string): string[] {
+  return [...new Set(fil.messages.filter((m) => m.date < avant).flatMap((m) => numerosEcrits(retirerCitations(m.texte))))];
 }
 
 // ESCALIER-REDACTION-1222 : échanges d'avant d'une conversation reprise par l'équipe, remis au rédacteur et au juge de la voie C (donnée, jamais une

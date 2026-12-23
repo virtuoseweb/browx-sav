@@ -20,11 +20,12 @@ import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { lire } from './route/lexiques.ts';
+import { numerosEcrits } from './route/numero.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
 import { consigneLue, estAutomate, exclusionDure, filHumain, nonAuthentifie, pieceLueAccusable } from './exclusions-dures.ts';
-import { DECISIONS_RECOURS, faitsSobres, relireLectures, relisible } from './recours.ts';
+import { DECISIONS_RECOURS, MOTIFS_NUMERO_DOUTEUX, faitsSobres, relireLectures, relisible } from './recours.ts';
 import { faitsPourRecours, router } from './route.ts';
-import type { Entree, FaitsReprise, Intention, Sortie } from './route/types.ts';
+import type { CommandeLue, Entree, FaitsReprise, Intention, Sortie } from './route/types.ts';
 
 export const MODELE_REDACTION = MODELE_B; // claude-sonnet-5-5, comme la proposition et la base
 // Juge du second avis : un autre modèle que le rédacteur (arbitrage 3 du 2026-11-23, docs/decisions-delegation.md) ; prix dans core/prix-claude.ts.
@@ -95,6 +96,8 @@ export const FAITS_REDACTION = {
   commande_connue: 'la commande de la cliente est déjà connue du service : ne demande jamais son numéro de commande ; n\'affirme rien de cette commande (ni état, ni contenu, ni numéro)',
   // REMBOURSEMENT-ANNONCE-1222 : posé par traiterRedaction seul, quand un message de l'équipe dans les échanges annonce le remboursement (remboursementAnnonce).
   remboursement_annonce: 'dans cette conversation, nous avons déjà annoncé à la cliente que nous procédons au remboursement de sa commande',
+  // COMMANDE-CONVERSATION-1223 (dossiers 468, 771 : « quand vais-je être remboursée ? ») : lu dans Shopify, commande entièrement remboursée depuis peu.
+  commande_remboursee: 'le remboursement de la commande identifiée a été effectué de notre côté ; il apparaît sur le compte de la cliente selon les délais de sa banque',
   // SUIVI-REPONSE-IA-1222 : posé par traiterRedaction seul (suiviJoignable), gardé avec la rédaction : l'exécuteur relit Futurlog et ajoute l'état et le lien.
   suivi_joint: 'juste après ce texte, nous ajoutons nous-mêmes l\'état du colis lu à l\'instant chez le transporteur et son lien de suivi',
 } as const;
@@ -116,10 +119,51 @@ export function faitsDisponibles(entree: Entree, f: FaitsReprise): FaitRedaction
       if (c.etat === 6) r.push('commande_annulee');
       else if (c.etat === 90) r.push('commande_livree');
       else if (c.expedieeIlYaJours !== null) r.push('commande_expediee');
-      else r.push('commande_en_preparation');
+      // État 0 : commande absente de la lecture de Futurlog (trop ancienne, ou lecture partielle) : rien n'en est dit, jamais « en préparation ».
+      else if (c.etat !== 0) r.push('commande_en_preparation');
+      if (rembourseeDepuisPeu(entree, c)) r.push('commande_remboursee');
     }
   }
   return r;
+}
+
+// COMMANDE-CONVERSATION-1223 (Simon, 2026-12-22 : « il se sert pas des informations qu'il obtient lors de ses passages ») : dans une conversation reprise, la
+// cliente ne réécrit pas son n° : l'IA ne lisait que son dernier message et n'avait aucun fait (88 conversations sur 173 en trois semaines, commande
+// pourtant connue du dossier). Commande de la conversation : l'unique n° écrit dans le message, sinon l'unique n° écrit plus haut dans le même fil, dont la
+// commande relue dans Shopify porte l'adresse de l'expéditrice authentifiée (voie 1 de R13). Jamais retrouvée par l'adresse seule (arbitrage 9).
+// N° lu plus haut : refusé si la cliente a une autre commande active qui n'est pas plus ancienne (son nouveau message peut parler de celle-là).
+export function commandeDeLaConversation(entree: Readonly<Entree>, numerosAvant: readonly string[] = []): { numero: string; source: 'message' | 'conversation' } | null {
+  const duMessage = numerosEcrits([entree.objet, ...entree.messages.map((m) => m.texte)].join('\n\n'));
+  const source = duMessage.length > 0 ? 'message' : 'conversation';
+  const ecrits = [...new Set(duMessage.length > 0 ? duMessage : numerosAvant)];
+  if (ecrits.length !== 1) return null;
+  const numero = ecrits[0]!;
+  const c = entree.commandes[numero];
+  if (c === undefined || c.emailIdentique !== true || entree.expediteur.authentifie !== true || entree.expediteur.replyToDifferent !== false) return null;
+  if (source === 'conversation') {
+    const age = c.creeeIlYaJours;
+    if (entree.historiqueLu !== true || age === null) return null;
+    if (entree.autresCommandes.some((a) => a.etat !== 6 && (a.creeeIlYaJours === null || a.creeeIlYaJours <= age))) return null;
+  }
+  return { numero, source };
+}
+// Faits de la voie C, commande de la conversation posée quand le routeur n'en a retenu aucune (ou un n° faible, le même). Un refus du routeur reste un refus :
+// identité infirmée, n° douteux (R5, R6), autre n° retenu. Sauf « n° probable non ancré » : seul n° écrit, et sa commande porte l'adresse de l'expéditrice.
+const DOUTE_GARDE = (motif: string): boolean => MOTIFS_NUMERO_DOUTEUX.has(motif) && motif !== 'numero_probable_non_ancre';
+export function ancrerCommandeEcrite(f: Readonly<FaitsReprise>, numero: string | null): FaitsReprise {
+  if (numero === null || ancree(f) !== null || f.identiteConfirmee === false || DOUTE_GARDE(f.exceptionOrigine)) return f;
+  if (f.numeroRetenu !== null && f.numeroRetenu !== numero) return f;
+  return { ...f, numeroRetenu: numero, numeroFaible: false, identiteConfirmee: true };
+}
+// Remboursement dit à la cliente : commande de la voie 1, entièrement remboursée (REFUNDED : un remboursement partiel peut être un autre geste), depuis 14
+// jours au plus à la date de son message. Au-delà, « selon les délais de votre banque » (5 à 10 jours ouvrés, T114) serait faux : l'équipe regarde.
+const REMBOURSEE_JOURS = 14;
+function rembourseeDepuisPeu(entree: Readonly<Entree>, c: Readonly<CommandeLue>): boolean {
+  if (c.emailIdentique !== true || entree.expediteur.authentifie !== true || entree.expediteur.replyToDifferent !== false) return false;
+  if (c.remboursement !== true || c.statutFinancier !== 'REFUNDED' || typeof c.rembourseLe !== 'string') return false;
+  const le = Date.parse(c.rembourseLe);
+  const dernier = Math.max(...entree.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
+  return Number.isFinite(le) && Number.isFinite(dernier) && dernier - le <= REMBOURSEE_JOURS * 86_400_000;
 }
 
 // NUMERO-CONNU-1222 (Brow.X, 2026-12-22, dossier 817 : « le service automatique demande la commande alors qu'il a le numéro ») : aucun n° lu dans le
@@ -396,6 +440,9 @@ export const SYSTEME_REDACTION = [
   '- Si le fait remboursement_annonce est fourni et que la cliente parle du remboursement : rassure-la avec cette phrase exacte, « Nous procédons bien au',
   '  remboursement de votre commande », et cite remboursement_annonce dans faits_cites. N\'écris jamais qu\'il est déjà fait, ni son montant, ni sa date ; si elle',
   '  conteste une partie (les frais de livraison par exemple), écris que nous vérifions ce point.',
+  '- Si le fait commande_remboursee est fourni et que la cliente parle de son remboursement : c\'est LA réponse. Écris ces deux phrases exactes, « Le remboursement',
+  '  de votre commande a bien été effectué de notre côté. Il apparaît sur votre compte selon les délais de votre banque. », et cite commande_remboursee dans',
+  '  faits_cites. N\'écris alors ni que nous le vérifions, ni que nous l\'étudions, ni son montant, ni sa date.',
   '- corps : 1 à 4 phrases, 7 au plus quand le message porte plusieurs demandes, en français (même si la cliente écrit dans une autre langue), vouvoiement, SANS salutation ni formule de fin ni signature',
   '  (le code les ajoute).',
   '- Variables permises : {prenom} (jamais dans le corps, le code l\'écrit dans la salutation) et {commande} (seulement si le fait commande_identifiee',
@@ -548,6 +595,9 @@ export const numeroDemande = (corps: string): boolean => plie(corps).split(/(?<=
 // REMBOURSEMENT-ANNONCE-1222 : rappel fermé d'un remboursement déjà annoncé par l'équipe, retiré avant la lecture des promesses seulement quand le fait
 // `remboursement_annonce` est disponible et cité. Toute autre forme (montant, « remboursée », « sera versé ») reste refusée.
 const RAPPEL_REMBOURSEMENT = /\bnous procedons (?:bien |donc )?au remboursement de votre commande\b/g;
+// COMMANDE-CONVERSATION-1223 : remboursement fait, lu dans Shopify ; phrase fermée de T114, retirée seulement quand le fait `commande_remboursee` est
+// disponible et cité.
+const REMBOURSEMENT_FAIT = /\ble remboursement de votre commande(?: n° \{commande\})? a (?:bien )?ete effectue(?: de notre cote)?\b/g;
 
 // --- Voie C seule (VOIEC-SECONDE-1124, Simon, 2026-11-24 : « on doit pas bloquer un montant cité, un paiement contesté ou une plainte ») ---
 // Le filtre partagé (core/filtre-texte-ia.ts filtrerGabarit : proposeur, base, envoi de la phase visible) est inchangé ; seule la voie C en retire :
@@ -559,6 +609,10 @@ const RAPPEL_REMBOURSEMENT = /\bnous procedons (?:bien |donc )?au remboursement 
 const REMBOURSEMENT_TRANCHE = new RegExp([
   // « dû » et l'article « du » se confondent une fois pliés : seul « vous est dû » est lu (« remboursement du colis » passe).
   String.raw`\brembours\p{L}*(?:\s+\p{L}+){0,3}?\s+(?:effectu|accord|valid|accept|refus|confirm|lanc|declench|realis|emis|vers|credit|en cours|fait\b|possible|impossible)`,
+  // COMMANDE-CONVERSATION-1223 : « le remboursement de votre commande a bien été effectué » et « nous avons effectué votre remboursement » passaient (plus de
+  // trois mots d'écart, ou verbe avant) : seul le juge les arrêtait.
+  String.raw`\brembours\p{L}*\s+(?:de|pour)\s+(?:votre|la|cette)\s+commande\b[^.!?]{0,20}?\s(?:a|est|sera|va|vient|n est|n a|ne sera)\s+(?:\p{L}+\s+){0,3}?(?:effectu|accord|valid|accept|refus|confirm|lanc|declench|realis|emis|vers|credit|en cours|fait\b|possible|impossible)`,
+  String.raw`\b(?:avons|a|ai|ont)\s+(?:(?:bien|deja)\s+)?(?:effectu|valid|lanc|emis|procede|realis|accept|accord|declench|vers)\p{L}*\s+(?:au|a|le|la|un|votre)\s+(?:votre\s+|demande de\s+)?rembours`,
   String.raw`\bvous\s+(?:est|sont|etes)\s+dus?\b`,
   String.raw`\b(?:avez|avons|a|ont|etes|serez|sera|seront|est|sont|ete|serait|seriez|pourrez|pourrons|pouvez|pouvons)\s+(?:(?:bien|deja|integralement|totalement|partiellement|ete|etre|vous)\s+){0,2}rembours\p{L}*`,
   String.raw`\b(?:nous|je|on)\s+(?:\p{L}+\s+){0,4}?rembours(?:er|ons|e|erons|erai|ez)\b`,
@@ -718,7 +772,9 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   if (santeLue(corps) || sensibleBase(corps)) return non('sante');
   if (commercialLu(lu)) return non('commercial');
   const cites = new Set(c.faitsCites);
-  const promesses = cites.has('remboursement_annonce') && dispo.has('remboursement_annonce') ? plie(lu).replace(RAPPEL_REMBOURSEMENT, ' ') : lu;
+  const etaye = (x: FaitRedaction): boolean => cites.has(x) && dispo.has(x);
+  let promesses = etaye('remboursement_annonce') ? plie(lu).replace(RAPPEL_REMBOURSEMENT, ' ') : lu;
+  if (etaye('commande_remboursee')) promesses = plie(promesses).replace(REMBOURSEMENT_FAIT, ' ');
   if (engagementLu(promesses)) return non('engagement');
   if (remboursementTranche(promesses)) return non('engagement', ['remboursement_tranche']);
   const pieceRecue = cites.has('piece_recue') && dispo.has('piece_recue');
@@ -773,6 +829,8 @@ export const SYSTEME_JUGE = [
   '  Nommer une demande (remboursement, échange, renvoi, annulation, avoir) et dire que nous l\'étudions ou la vérifions ne promet, ne refuse et ne tranche rien.',
   '  Exception : si <faits> porte remboursement_annonce, rappeler que nous procédons au remboursement de la commande est étayé et n\'est pas une promesse nouvelle ;',
   '  un montant, une date ou « déjà remboursée » restent hors périmètre.',
+  '  De même, si <faits> porte commande_remboursee, dire que le remboursement de la commande a été effectué et qu\'il apparaît selon les délais de la banque est',
+  '  étayé : ce n\'est ni une promesse, ni un délai donné par la boutique.',
   '  De même, si <faits> porte commande_expediee, dire que la commande ne peut plus être annulée ni modifiée n\'est pas un engagement.',
   '- Si <faits> porte suivi_joint, l\'état du colis et son lien de suivi sont ajoutés sous le gabarit : une question de suivi que le gabarit accuse est traitée',
   '  (repond toute) ; leur absence du gabarit n\'est pas un manque.',
@@ -1171,6 +1229,7 @@ export interface DemandeTraitement {
   modeles?: string; // MODELES-PROCHES-1219
   envoi?: boolean; // ESCALIER-REDACTION-1222 : passage réel, le texte peut partir seul (DemandeRedaction.envoi)
   echanges?: string; // ESCALIER-REDACTION-1222 : conversation reprise par l'équipe, messages d'avant (DemandeRedaction.echanges)
+  numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
   // ESCALIER-REDACTION-1222 : texte propre à une conversation (il lit ce que l'équipe a écrit) : jamais appris comme modèle réutilisable.
   sansApprentissage?: boolean;
 }
@@ -1306,7 +1365,7 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
 }
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
-export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void } = {}): Promise<IssueRedaction | null> {
+export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; commandeAncree?: (numero: string) => void } = {}): Promise<IssueRedaction | null> {
   const code = d.sortie.codeMessage ?? '';
   if (d.sortie.diagnostic.etape === 'moteur_choix' && estCodeAppris(code)) {
     compter((await depot.reemploi(Number(code.slice(1)))) ? 'redaction_reemploi' : 'redaction_reemploi_non_ecrit');
@@ -1345,12 +1404,19 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     compter(`redaction_${arret}`);
     return null;
   }
-  const f = sortie.diagnostic.reprise!;
+  // COMMANDE-CONVERSATION-1223 (passage réel seulement) : la commande écrite dans la conversation porte les faits, l'envoi et le suivi.
+  const lus = sortie.diagnostic.reprise!;
+  const ecrite = d.envoi === true ? commandeDeLaConversation(d.entree, d.numerosAvant) : null;
+  const f = ancrerCommandeEcrite(lus, ecrite?.numero ?? null);
+  if (f !== lus) {
+    compter(`redaction_commande_ancree_${ecrite!.source}`);
+    o.commandeAncree?.(ecrite!.numero);
+  }
   const faits = faitsDisponibles(d.entree, f);
   const pieceRecue = levees.some((l) => l.startsWith('piece_lue_'));
   if (pieceRecue) faits.push('piece_recue');
   if (commandeConnue(d.entree, f)) faits.push('commande_connue');
-  if (remboursementAnnonce(d.echanges)) faits.push('remboursement_annonce');
+  if (remboursementAnnonce(d.echanges) && !faits.includes('commande_remboursee')) faits.push('remboursement_annonce'); // déjà fait : « nous procédons » serait en retard
   // Deux demandes : la seconde intention lue (A ou B, autre que celle des faits) est remise au rédacteur ; le modèle né est rangé sous l'intention
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
   const mixte = levees.includes('mixte');
@@ -1416,7 +1482,9 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (r.issue === 'ok' && r.gabarit !== null && r.acte !== null && d.sansApprentissage === true) compter('redaction_non_apprise_conversation');
   else if (r.issue === 'ok' && r.gabarit !== null && r.acte !== null) {
     const socle = socleDe(faits, r.gabarit);
-    if (socle === null) compter('redaction_non_apprise_socle');
+    // Un remboursement fait est vrai de cette commande seule : jamais appris comme modèle.
+    if (r.faitsCites.includes('commande_remboursee')) compter('redaction_non_apprise_etat');
+    else if (socle === null) compter('redaction_non_apprise_socle');
     else if (!apprenable(r.gabarit, socle)) compter('redaction_non_apprise_etat');
     else {
       // Un gabarit écrit pour un suivi ajouté à l'envoi ne dit rien du colis à lui seul : jamais réemployé tel quel par le moteur (naissance inactive).

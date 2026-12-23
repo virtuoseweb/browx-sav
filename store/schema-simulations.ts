@@ -38,7 +38,7 @@ export const EXCLUSIONS_DURES_BASE = [
   'sante', 'menace_ou_litige', 'paiement_conteste', 'argent_hors_plafond',
 ] as const;
 // Migration 0075 (REJEU-AUTOCORRECTION-1126) : faits de rédaction de la voie C lisibles à la date de l'étape (copie de core/redaction.ts FAITS_REDACTION
-// sans `piece_recue`, `commande_connue`, `suivi_joint` ni `remboursement_annonce`, qui ne valent qu'au passage qui répond ; égalité testée dans store/migration-0075.test.ts).
+// sans `piece_recue`, `commande_connue`, `suivi_joint`, `remboursement_annonce` ni `commande_remboursee`, qui ne valent qu'au passage qui répond ; égalité testée dans store/migration-0075.test.ts).
 export const FAITS_REDACTION_BASE = [
   'sans_commande', 'commande_identifiee', 'prenom_connu', 'commande_en_preparation', 'commande_expediee', 'commande_livree', 'commande_annulee',
 ] as const;

@@ -1,10 +1,10 @@
-// Voie C, suivi et livraison (SUIVI-REPONSE-IA-1222, NUMERO-CONNU-1222, REMBOURSEMENT-ANNONCE-1222) : fonctions pures de core/redaction.ts.
+// Voie C, suivi et livraison (SUIVI-REPONSE-IA-1222, NUMERO-CONNU-1222, REMBOURSEMENT-ANNONCE-1222, COMMANDE-CONVERSATION-1223) : fonctions pures de core/redaction.ts.
 // Données synthétiques seulement ; la reprise part du vrai router() (core/banc-redaction.ts), les champs visés sont ensuite posés un à un.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { commandeReprise, NUMERO } from './banc-reprise.ts';
 import { reprise } from './banc-redaction.ts';
-import { commandeConnue, numeroDemande, paragrapheSuivi, remboursementAnnonce, sansEtatDuColis, suiviJoignable } from './redaction.ts';
+import { ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, faitsDisponibles, numeroDemande, paragrapheSuivi, remboursementAnnonce, sansEtatDuColis, suiviJoignable } from './redaction.ts';
 import type { AutreCommande, CommandeLue, Entree, FaitsReprise } from './route/types.ts';
 
 const LIEN = 'https://www.laposte.fr/outils/suivre-vos-envois?code=6A12345678901';
@@ -164,5 +164,87 @@ describe('numeroDemande', () => {
       'Nous avons bien votre message, mais il nous manque votre numéro de commande.', 'Nous avons besoin de votre numéro de commande.',
       'Nous avons bien votre numéro de téléphone. Quel est votre numéro de commande ?', 'Nous n\'avons pas votre numéro de commande.',
     ]) assert.equal(numeroDemande(t), true, t);
+  });
+});
+
+describe('commandeDeLaConversation', () => {
+  const autre = (p: Partial<AutreCommande> = {}): AutreCommande => ({ numero: '#15400', etat: 90, colise: false, creeeIlYaJours: 60, ...p } as AutreCommande);
+  const e = (p: Partial<Entree> = {}, c: Partial<CommandeLue> = {}): Entree => ({
+    ...base.entree, objet: 'Re: Question', messages: [{ texte: 'Bonjour, avez-vous des nouvelles ?', recuLe: '2026-11-10T09:00:00+01:00' }], historiqueLu: true, autresCommandes: [],
+    expediteur: { ...base.entree.expediteur, authentifie: true, replyToDifferent: false }, commandes: { [NUMERO]: commandeReprise(c) }, ...p,
+  });
+  const messages = [{ texte: `Bonjour, où en est ma commande ${NUMERO} ?`, recuLe: '2026-11-10T09:00:00+01:00' }];
+  it('un seul n° écrit plus haut, même adresse : retenu ; écrit dans le message, il prime', () => {
+    assert.deepEqual(commandeDeLaConversation(e(), [NUMERO, NUMERO]), { numero: NUMERO, source: 'conversation' });
+    assert.deepEqual(commandeDeLaConversation(e({ messages }), ['#10001']), { numero: NUMERO, source: 'message' });
+  });
+  it('aucun ou plusieurs n° : rien', () => {
+    assert.equal(commandeDeLaConversation(e()), null);
+    assert.equal(commandeDeLaConversation(e(), [NUMERO, '#10001']), null);
+    assert.equal(commandeDeLaConversation(e({ messages: [{ ...messages[0]!, texte: `Mes commandes ${NUMERO} et #10001` }] }), [NUMERO]), null);
+    assert.equal(commandeDeLaConversation(e({ messages: [{ ...messages[0]!, texte: 'Et pour la 10001 ?' }] }), [NUMERO]), null, 'autre n° sans « commande » devant');
+  });
+  it('autre adresse, expéditrice non authentifiée, réponse vers une autre adresse, commande non lue : rien', () => {
+    assert.equal(commandeDeLaConversation(e({}, { emailIdentique: false }), [NUMERO]), null);
+    for (const x of [{ authentifie: false }, { replyToDifferent: true }]) assert.equal(commandeDeLaConversation(e({ expediteur: { ...e().expediteur, ...x } }), [NUMERO]), null);
+    assert.equal(commandeDeLaConversation(e({ commandes: {} }), [NUMERO]), null);
+  });
+  it('n° d\'avant, autre commande active aussi récente ou de date inconnue, historique non lu : rien ; plus ancienne ou annulée : retenu', () => {
+    for (const a of [{ creeeIlYaJours: 1 }, { creeeIlYaJours: 3 }, { creeeIlYaJours: null }]) assert.equal(commandeDeLaConversation(e({ autresCommandes: [autre(a)] }), [NUMERO]), null, JSON.stringify(a));
+    assert.equal(commandeDeLaConversation(e({ historiqueLu: false }), [NUMERO]), null);
+    assert.equal(commandeDeLaConversation(e({}, { creeeIlYaJours: null }), [NUMERO]), null);
+    assert.ok(commandeDeLaConversation(e({ autresCommandes: [autre(), autre({ creeeIlYaJours: 1, etat: 6 })] }), [NUMERO]));
+    assert.ok(commandeDeLaConversation(e({ messages, autresCommandes: [autre({ creeeIlYaJours: 1 })] })), 'écrit dans le message : elle parle de celle-là');
+  });
+});
+
+describe('ancrerCommandeEcrite', () => {
+  const sans = faits({ numeroRetenu: null, identiteConfirmee: null, exceptionOrigine: 'fil_humain' });
+  it('aucun n° retenu, ou le même en faible : posé', () => {
+    for (const f of [sans, { ...sans, numeroRetenu: NUMERO, numeroFaible: true }]) {
+      const x = ancrerCommandeEcrite(f, NUMERO);
+      assert.deepEqual([x.numeroRetenu, x.numeroFaible, x.identiteConfirmee], [NUMERO, false, true]);
+    }
+  });
+  it('refus du routeur gardé : identité infirmée, n° douteux, autre n° ; rien à poser : inchangé', () => {
+    for (const f of [{ ...sans, identiteConfirmee: false }, { ...sans, exceptionOrigine: 'pas_la_plus_recente' }, { ...sans, numeroRetenu: '#10001', numeroFaible: true }, faits()]) assert.equal(ancrerCommandeEcrite(f, NUMERO), f);
+    assert.equal(ancrerCommandeEcrite(sans, null), sans);
+  });
+});
+
+describe('commande_remboursee', () => {
+  const recu = '2026-11-10T09:00:00+01:00';
+  const FAIT = { remboursement: true, statutFinancier: 'REFUNDED', rembourseLe: '2026-11-06T10:00:00Z' };
+  const lus = (c: Partial<CommandeLue>, p: Partial<Entree> = {}) => faitsDisponibles({
+    ...entreeAvec(c), messages: [{ texte: 'Quand vais-je être remboursée ?', recuLe: recu }], expediteur: { ...base.entree.expediteur, authentifie: true, replyToDifferent: false }, ...p,
+  }, faits());
+  it('entièrement remboursée depuis 14 jours au plus : donné', () => {
+    assert.ok(lus(FAIT).includes('commande_remboursee'));
+    assert.ok(lus({ ...FAIT, rembourseLe: '2026-11-11T10:00:00Z' }).includes('commande_remboursee'), 'remboursée après son message');
+  });
+  it('partiel, ancien, sans date, autre adresse, expéditrice non authentifiée : jamais', () => {
+    for (const c of [{ statutFinancier: 'PARTIALLY_REFUNDED' }, { rembourseLe: '2026-10-20T10:00:00Z' }, { rembourseLe: null }, { rembourseLe: undefined }, { remboursement: false }, { emailIdentique: false }]) {
+      assert.equal(lus({ ...FAIT, ...c } as Partial<CommandeLue>).includes('commande_remboursee'), false, JSON.stringify(c));
+    }
+    assert.equal(lus(FAIT, { expediteur: { ...base.entree.expediteur, authentifie: false } }).includes('commande_remboursee'), false);
+  });
+  it('commande absente de la lecture de Futurlog (état 0) : jamais dite en préparation', () => {
+    assert.equal(lus({ etat: 0, etatsColis: [], expedieeIlYaJours: null }).includes('commande_en_preparation'), false);
+    assert.ok(lus({ etat: 25, etatsColis: [25], expedieeIlYaJours: null }).includes('commande_en_preparation'));
+  });
+  const PHRASE = 'Le remboursement de votre commande a bien été effectué de notre côté. Il apparaît sur votre compte selon les délais de votre banque.';
+  const controle = (corps: string, faitsCites: string[], disponibles: string[]) => controlerRedaction({ corps, acte: 'information', faitsCites, disponibles, noms: [] } as Parameters<typeof controlerRedaction>[0]);
+  it('la phrase passe avec le fait lu et cité ; sans lui, ou avec un montant ou un délai, refusée', () => {
+    const oui = controle(PHRASE, ['commande_remboursee'], ['commande_identifiee', 'commande_remboursee']);
+    assert.equal(oui.issue, 'ok', JSON.stringify(oui));
+    assert.notEqual(controle(PHRASE, [], ['commande_identifiee', 'commande_remboursee']).issue, 'ok', 'non cité');
+    assert.notEqual(controle(PHRASE, ['commande_remboursee'], ['commande_identifiee']).issue, 'ok', 'non lu');
+    for (const t of ['Le remboursement de votre commande n° {commande} est validé.', 'Nous avons bien effectué votre remboursement.', 'Nous avons procédé au remboursement.', 'Le remboursement pour cette commande sera effectué.']) {
+      assert.deepEqual([controle(t, ['commande_identifiee'], ['commande_identifiee']).issue], ['engagement'], t);
+    }
+    assert.equal(controle('Nous vérifions le remboursement de votre commande.', [], []).issue, 'ok', 'une vérification reste permise');
+    for (const suite of [' Vous recevrez 43,90 €.', ' Il arrivera sous 5 jours.', ' Nous vous remboursons aussi les frais de livraison.']) {
+      assert.notEqual(controle(PHRASE + suite, ['commande_remboursee'], ['commande_remboursee']).issue, 'ok', suite);
+    }
   });
 });

@@ -436,6 +436,71 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal((await fiches()).length, 0);
   });
 
+  // --- COMMANDE-CONVERSATION-1223 (Simon, 2026-12-22 : « il se sert pas des informations qu'il obtient lors de ses passages ») ---
+  const RELANCE = 'Bonjour, avez-vous des nouvelles de mon colis ?';
+  // La cliente a écrit son n° au début, l'équipe a répondu, elle réécrit sans le redonner.
+  const conversation = (premier: string, p: { email?: string; commande?: Parameters<typeof commande>[2]; etat?: number; lien?: string | null } = {}) => (m: Monde, fil: string, cliente: string): void => {
+    m.commandes.set('#28746', commande('#28746', p.email ?? cliente, p.commande));
+    m.expeditions.push(expedition('#28746', p.etat ?? 90, { expedieLe: new Date(Date.now() - 6 * 86_400_000), ...(p.lien === null ? {} : { urlSuivi: LIEN }) }));
+    const t = Date.now();
+    m.ecrireMessage(fil, message({ id: `${fil}m0`, de: cliente, date: new Date(t - 2 * 86_400_000), texte: premier, objet: 'Question' }));
+    m.ecrireMessage(fil, { ...message({ id: `${fil}e0`, de: BOITE, date: new Date(t - 86_400_000), texte: 'Bonjour, nous regardons cela. Myriam', objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+  };
+  const PREMIER = 'Bonjour, ma commande 28746 n\'est pas arrivée.';
+  const NOUVELLES = {
+    textes: [RELANCE], sortie: { intention: 'suivi_colis' as const, passages: ['avez-vous des nouvelles de mon colis'] }, reglages: { redaction_envoi: 'envoi' },
+    redaction: (r: string) => redige('Merci pour votre message, nous comprenons votre attente.', { faits_cites: r.includes('la commande de la cliente est identifiée') ? ['commande_identifiee'] : [] }),
+  };
+
+  it('31. n° écrit au début de la conversation, colis livré : l\'IA répond avec l\'état et le lien, sans redemander', async () => {
+    const i = await jouer({ ...NOUVELLES, prefixe: conversation(PREMIER) });
+    assert.equal(i.comptes.redaction_commande_ancree_conversation, 1, JSON.stringify(i.comptes));
+    assert.match(faitsDonnes(i), /nous ajoutons nous-mêmes l'état du colis/);
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.match(i.m.envoyes[0]!.texte, /Votre colis est indiqué comme livré par le transporteur\./);
+    assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
+    assert.deepEqual([...await h.sql`select commande from envois`].map((x) => x.commande), ['#28746'], 'la ligne porte le n° relu à l\'envoi');
+    assert.deepEqual([...await h.sql`select motif from decisions order by id limit 1`].map((x) => x.motif), ['fil_humain'], 'la décision ne change pas');
+  });
+
+  it('31 bis. deux n° dans la conversation, commande à une autre adresse, Shopify en panne : aucun fait de commande, aucun lien', async () => {
+    const enPanne = (m: Monde, fil: string, cliente: string): void => { conversation(PREMIER)(m, fil, cliente); m.commandes.delete('#28746'); };
+    for (const [nom, prefixe] of [
+      ['deux n°', conversation('Bonjour, mes commandes 28746 et 28747 ne sont pas arrivées.')], ['autre adresse', conversation(PREMIER, { email: 'autre-personne@exemple.test' })], ['introuvable', enPanne],
+    ] as const) {
+      const i = await jouer({ ...NOUVELLES, prefixe });
+      assert.equal(i.comptes.redaction_commande_ancree_conversation, undefined, nom);
+      assert.doesNotMatch(faitsDonnes(i), /l'état du colis|expédiée|livrée/, nom);
+      for (const e of i.m.envoyes) assert.equal(e.texte.includes(LIEN), false, nom);
+    }
+  });
+
+  it('31 ter. la cliente répond à l\'équipe par son seul n° : la commande est relue et l\'IA s\'en sert', async () => {
+    const i = await jouer({ ...NOUVELLES, textes: ['28746, avez-vous des nouvelles de mon colis ?'], prefixe: conversation('Bonjour, mon colis n\'est pas arrivé.') });
+    assert.equal(i.comptes.redaction_commande_ancree_message, 1, JSON.stringify(i.comptes));
+    assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
+  });
+
+  const REMBOURSEE = 'Le remboursement de votre commande a bien été effectué de notre côté. Il apparaît sur votre compte selon les délais de votre banque.';
+  const QUAND = {
+    textes: ['Bonjour, quand vais-je recevoir mon remboursement ?'], sortie: { intention: 'autre_sav' as const, passages: ['quand vais-je recevoir mon remboursement'] },
+    reglages: { redaction_envoi: 'envoi' }, redaction: redige(`Merci pour votre message. ${REMBOURSEE}`, { faits_cites: ['commande_remboursee'] }),
+  };
+  const rembourse = (le: number, statutFinancier = 'REFUNDED') => ({ remboursement: true, statutFinancier, remboursementsLe: [new Date(Date.now() - le * 86_400_000).toISOString()] });
+
+  it('32. remboursement fait dans Shopify : l\'IA le dit, jamais appris ; partiel ou ancien : la phrase est refusée, rien ne part', async () => {
+    const i = await jouer({ ...QUAND, prefixe: conversation(PREMIER, { commande: rembourse(3) }) });
+    assert.match(faitsDonnes(i), /a été effectué de notre côté/);
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.ok(i.m.envoyes[0]!.texte.includes(REMBOURSEE));
+    assert.equal((await h.sql`select count(*)::int as n from modeles_appris`)[0]!.n, 0);
+    for (const c of [rembourse(3, 'PARTIALLY_REFUNDED'), rembourse(30)]) {
+      const non = await jouer({ ...QUAND, prefixe: conversation(PREMIER, { commande: c }) });
+      assert.doesNotMatch(faitsDonnes(non), /a été effectué de notre côté/);
+      assert.equal(non.m.envoyes.length, 0, JSON.stringify(non.comptes));
+    }
+  });
+
   it('21. remboursement seulement à l\'étude chez l\'équipe : la même phrase de l\'IA est refusée, rien ne part', async () => {
     const i = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: annonce('Bonjour, si le colis nous revient, nous procéderons au remboursement après contrôle. Myriam') });
     assert.doesNotMatch(faitsDonnes(i), /déjà annoncé/);

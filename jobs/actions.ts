@@ -1183,7 +1183,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // REDACTION-ENVOI-1220 : gabarit de la voie C retenu par le passage réel pour une exception (c.redaction). Chaque refus est compté
   // `redaction_envoi_<raison>` et ne planifie rien : la décision reste l'exception, à l'équipe (escalade). Planifiée, la ligne retire l'exception de
   // « à traiter » (la ligne d'envoi vaut suite, lue par la vue de l'équipe) ; annulée plus tard, elle y revient, avec l'exception de l'annulation.
-  async function planifierRedaction(c: ContexteDecision, redactionId: number): Promise<void> {
+  async function planifierRedaction(c: ContexteDecision, { id: redactionId, commande }: NonNullable<ContexteDecision['redaction']>): Promise<void> {
     const non = (raison: string): void => compter(`redaction_envoi_${raison}`);
     const rd = o.redaction;
     if (rd === undefined) return non('absent');
@@ -1198,7 +1198,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN' && !estRedactionDeReprise(l)) return non('fil_repris');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return non(`refuse_${refus}`);
-    const numero = numeroDuCas(c);
+    const numero = numeroDuCas(c) ?? commande ?? null; // COMMANDE-CONVERSATION-1223 : commande écrite dans la conversation, relue avec la même adresse
     if (corpsRedaction(l.gabarit!, null, numero, []) === null) return non('rendu');
     const ligne = {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
@@ -1217,7 +1217,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }
 
   async function planifierDecision(c: ContexteDecision): Promise<void> {
-    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction.id);
+    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction);
     const s = c.sortie;
     const code = s.codeMessage;
     // Moteur de conversation : seul un `moteur_choix` est planifié, et seulement si `moteur_envoi` (relu ici) vaut encore `envoi` ; toute autre étape `moteur_*`
