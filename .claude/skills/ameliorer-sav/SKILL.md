@@ -60,7 +60,9 @@ Grouper par cause. Une correction doit valoir pour une famille de messages, pas 
 
 ### 4. Corriger
 
-Travailler dans un worktree neuf, pris sur `origin/main`, ou sur la branche de la PR déjà ouverte par ce skill :
+La production tourne sur `main`. Une PR ouverte corrige peut-être déjà le cas : `gh pr list -R virtuoseweb/browx-sav`, puis lire la plus avancée de la pile. Si elle le corrige, le dire dans le bilan (« corrigé, attend la fusion ») et passer au suivant.
+
+Travailler dans un worktree neuf, pris sur `origin/main`, ou sur la branche la plus avancée si des PR de ce travail sont encore ouvertes (la PR prend alors cette branche pour base) :
 
 ```bash
 git -C /Users/simonberos/Developer/browx-sav fetch origin
@@ -99,7 +101,7 @@ Lire chaque réponse comme la cliente la lirait : vraie, complète, sans promess
 
 ### 6. Livrer
 
-Commit, push, une PR vers `main` avec : les demandes traitées (numéros), la cause de chaque groupe, ce qui change, les gardes assouplies, ce qui reste à une personne et pourquoi. Noter ensuite les cas comme vus :
+Commit, push, une PR (vers `main`, ou vers la branche dont elle part) avec : les demandes traitées (numéros), la cause de chaque groupe, ce qui change, les gardes assouplies, ce qui reste à une personne et pourquoi. Noter ensuite les cas comme vus :
 
 ```bash
 node scripts/ameliorer/releve.ts --noter
