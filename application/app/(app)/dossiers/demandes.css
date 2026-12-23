@@ -308,6 +308,7 @@
 .dm-service-corriger[open] { flex-basis: 100%; min-width: 0; }
 /* Contenu déplié : ::details-content est un bloc, une grille posée sur <details> n'écarte pas ses enfants ; la marge le fait partout. */
 .dm-service-corriger > :not(summary), .dm-futurlog-garder > :not(summary) { margin-top: var(--e-3); }
+.dm-futurlog-garder > .champ-case { margin-top: 0; display: flex; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); }
 .dm-service-corriger > summary { width: fit-content; cursor: pointer; list-style: none; }
 .dm-service-corriger > summary::-webkit-details-marker { display: none; }
 /* Choix déjà donné : visible sans lire la phrase (aria-pressed sur « C'est juste », data-choisi sur « À corriger »). */
