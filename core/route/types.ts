@@ -289,6 +289,8 @@ export interface Contexte {
   reponseReclamationActive?: boolean; // réglage `reponse_reclamation_en_cours` à `auto` : la route du jour T66 passe
   // Réglage `cloture_sur_remerciement` à `auto` ET conversation du dossier du fil au repos (D-C8) : un « Merci » seul n'a ni réponse ni exception.
   clotureFormuleActive?: boolean;
+  // MERCI-APRES-REPONSE-1223 : même réglage, sans la condition de repos : l'équipe a déjà répondu, un merci ne change rien à ce qui reste dû.
+  merciFermeActif?: boolean;
   // Lot V2 (D-V2) : réglage `renvoi_sur_manque_lignes` ouvert ET position du renvoi non coupée (jobs/passage.ts renvoiSurMangueOuvert). Absent : fermé,
   // un manque prouvé reste sur T4. Lu par `=== true`.
   renvoiSurManque?: boolean;

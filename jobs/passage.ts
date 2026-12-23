@@ -60,7 +60,7 @@ import type { CibleSuiteFuturlog } from '../store/redaction-envoi.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
-import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, faitsPourRecours, router, sousRaisons } from '../core/route.ts';
+import { MOTIF_MERCI, REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, faitsPourRecours, router, sousRaisons } from '../core/route.ts';
 import { controlerFaitsIA } from '../core/faits.ts';
 import type { Fait } from '../core/faits.ts';
 import { creneauDeLInstant, memeJourParis, partiesParis } from '../core/route/calendrier.ts';
@@ -116,7 +116,7 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage as clorePassageDuMagasin, compterEchec, derniereDemandeDuFil, deverrouiller, demarrerPassage, noterEtape, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
+  conversationsReprises, equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
@@ -168,6 +168,7 @@ const RECOUVREMENT_MS = 3_600_000; // le curseur Gmail repart une heure plus tô
 const JOUR_MS = 86_400_000;
 // RELANCE-NOUVEAU-FIL-1219 : fenêtre où une réponse de l'équipe dans un autre fil du même demandeur fait d'un fil neuf qui cite la boutique une relance.
 export const JOURS_RELANCE_SUIVIE = 30;
+const CONVERSATIONS_RELUES_MAX = 2; // AUTRES-CONVERSATIONS-1223 : relectures Gmail par message
 const CLE_CURSEUR = 'gmail';
 
 // --- Configuration ---
@@ -435,6 +436,8 @@ export interface Stockage {
   // equipeDerniereAilleurs). Lu seulement pour un fil neuf qui cite un message de la boutique, jamais en rejeu. Optionnel : un faux stockage sans lui ne
   // pose rien (routeur d'avant).
   equipeDerniereAilleurs?(hache: string, filId: string, depuis: Date): Promise<boolean>;
+  // AUTRES-CONVERSATIONS-1223 : conversations de la même cliente reprises par l'équipe (store/db.ts conversationsReprises), relues pour la rédaction seule.
+  conversationsReprises?(hache: string, filId: string, depuis: Date, cite: boolean, limite: number): Promise<string[]>;
   // MODELES-MANQUANTS-1202 (point 2, décision 29) : retours Futurlog relevés (store/logistique.ts retoursDesCommandes, table retours_futurlog), lus pour poser
   // CommandeLue.colisRetourne. Jamais en rejeu (le relevé est celui d'aujourd'hui). Optionnel : un faux stockage sans lui ne pose rien (routeur d'avant).
   retoursDesCommandes?(numeros: readonly string[]): Promise<Map<string, RetourDeCommande[]>>;
@@ -1199,6 +1202,27 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           equipeAilleurs = { equipeAilleurs: ailleurs };
         }
       }
+      // AUTRES-CONVERSATIONS-1223 : la cliente écrit dans une conversation neuve alors que l'équipe lui a déjà répondu dans une autre. La réponse automatique était
+      // retenue à l'envoi (S4, `reponse_equipe_autre_conversation`) et la demande rendue à l'équipe : ses échanges d'avant sont relus, et l'IA répond avec eux.
+      if (duFil !== null && redactionReelle && cibles === null && !dejaRepondu && hache !== null && !f.humain && f.messagesSortants === 0 && stockage.conversationsReprises) {
+        const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
+        try {
+          const messages: FilGmail['messages'] = [];
+          for (const autre of await stockage.conversationsReprises(hache, f.filId, new Date(maintenant.getTime() - (f.citeBoutique === true ? JOURS_RELANCE_SUIVIE : FENETRE_JOURS) * JOUR_MS), f.citeBoutique === true, CONVERSATIONS_RELUES_MAX)) {
+            messages.push(...(await sources.lireFil(autre)).messages);
+          }
+          messages.sort((x, y) => x.date - y.date);
+          const ech = echangesDuFil({ messages }, p.boite, nosEnvois(null), debut, stripQuoted);
+          if (ech !== null && /^Équipe : /m.test(ech)) {
+            echangesReprise.set(f.filId, ech);
+            equipeAilleurs = { equipeAilleurs: true };
+            compter('autre_conversation_relue');
+          }
+        } catch (e) {
+          if (estArret(e)) throw e;
+          compter('autre_conversation_en_echec'); // illisible : la garde S4 de l'envoi reste, comme avant
+        }
+      }
       const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant, aLire) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
@@ -1439,7 +1463,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // jamais le frère du fil de la même commande, dont la réponse partirait malgré celle de l'équipe. Son dossier se choisit sur le n° qu'il cite seul, sinon sur
     // le seul n° connu de la cliente (R4 : base, et fils de ce passage cités par la même cliente). Plusieurs n°, ou aucun : un dossier à part, comme avant.
     let numeroDeRattachement: string | null = null;
-    if (f !== null && rejeu === null && MOTIFS_EQUIPE.includes(sortie.motif) && sortie.diagnostic.numeroRetenu === null && f.demandeur !== '') {
+    if (f !== null && rejeu === null && (MOTIFS_EQUIPE.includes(sortie.motif) || (sortie.motif === MOTIF_MERCI && etatLu === 'HUMAIN')) && sortie.diagnostic.numeroRetenu === null && f.demandeur !== '') {
       const cites = numerosCites(f, null, null);
       const connus = [...new Set([...(entree?.numerosConnusBase ?? []), ...citations.filter((o) => o.f.filId !== id && o.f.demandeur === f.demandeur).flatMap((o) => o.numeros)])];
       numeroDeRattachement = cites.length === 1 ? cites[0]! : cites.length === 0 && connus.length === 1 ? connus[0]! : null;
@@ -1757,7 +1781,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // ESCALIER-REDACTION-1222 : fil repris par l'équipe où la cliente attend une réponse : seule la rédaction, qui lit les échanges d'avant, y répond
     // (la base répondrait sans eux). Décidé sous la version `…+reprise` (une fois par message de la cliente, store/dernier-auteur.ts filsReprisEnAttente).
     const echanges = MOTIFS_REPRISE.has(sortie.motif) ? echangesReprise.get(x.f.filId) : undefined;
-    if (echanges !== undefined || reprises.has(x.f.filId)) decidesEnReprise.add(x.f.filId);
+    if (echanges !== undefined || sortie.motif === MOTIF_MERCI || reprises.has(x.f.filId)) decidesEnReprise.add(x.f.filId);
     if (!nonAuthentifie && p.connaissance !== undefined && echanges === undefined) {
       try {
         const rb = await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() });
@@ -2440,6 +2464,7 @@ export function stockageReel(db: Db): Stockage {
     derniereDemandeDuFil: (filId, message) => derniereDemandeDuFil(db, filId, message),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
     equipeDerniereAilleurs: (hache, filId, depuis) => equipeDerniereAilleurs(db, hache, filId, depuis),
+    conversationsReprises: (hache, filId, depuis, cite, limite) => conversationsReprises(db, hache, filId, depuis, cite, limite),
     retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
     titresProduits: () => titresProduits(db),
     stockDuProduit: (produitId) => stockDuProduit(db, produitId),

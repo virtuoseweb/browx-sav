@@ -1306,7 +1306,8 @@ export function preparerRedaction(avant: Readonly<Sortie>, apres: Readonly<Sorti
 // MOINS-A-L-EQUIPE-1222 : la réponse de la cliente à une réponse du service (`reponse_apres_modele`) est une suite comme une autre, sous `suite_envoi` seul
 // (décision de Simon ; jobs/passage.ts). Une pièce du fil repris est lue avant (Entree.pieces) : le motif et la sous-raison de la relecture disent alors si
 // elle est sans objet ou accusable (exclusionDure) ; sans lecture, la pièce ferme comme avant.
-export const MOTIFS_REPRISE: ReadonlySet<string> = new Set(['fil_humain', 'reponse_apres_modele']);
+// AUTRES-CONVERSATIONS-1223 : `relance_dossier_suivi`, une conversation neuve d'une cliente à qui l'équipe a déjà répondu ailleurs (échanges relus par le passage).
+export const MOTIFS_REPRISE: ReadonlySet<string> = new Set(['fil_humain', 'reponse_apres_modele', 'relance_dossier_suivi']);
 export function entreeDeReprise(entree: Readonly<Entree>): Entree {
   return structuredClone({
     ...entree, historiqueEnvois: [], contexte: { ...entree.contexte, relanceDossierSuivi: false }, constatRecours: true,

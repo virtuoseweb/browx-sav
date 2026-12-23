@@ -125,6 +125,7 @@ const MOTIFS: Record<string, string> = {
   // Lot suites (2026-11-23, core/suite.ts) : message suivant d'une conversation, lu par le service ; suite_a_classer est une étape interne.
   suite_a_classer: 'Message suivant : étape interne',
   suite_remerciement: 'Message suivant : un merci, rien à faire',
+  remerciement_apres_reponse: 'Un merci après votre réponse, rien à faire',
   suite_remerciement_en_attente: 'Message suivant : un merci, l’attente continue',
   suite_attente_continue: 'Message suivant : pièces annoncées',
   suite_meme_modele: 'Message suivant : même réponse déjà envoyée',

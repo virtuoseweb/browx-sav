@@ -610,6 +610,25 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
   return !/\?/.test(corps) && plier(texteSousCitation(m.texte)) === '' && FORMULES_CLOTURE.includes(plier(corps));
 }
 
+// MERCI-APRES-REPONSE-1223 (dossiers 503, 763, 801 ; 10 messages en 30 jours) : dans une conversation où l'équipe a déjà répondu, un message qui ne demande rien ne
+// rend pas la demande à l'équipe. Chaque message est une formule seule (remerciementSeul), ou A et B lisent tous deux `sans_demande` et le code ne voit ni « ? », ni pièce,
+// ni mot de demande, de manque ou de problème, en MERCI_MOTS_MAX mots au plus. Un doute : l'équipe, comme avant.
+const MERCI_MOTS_MAX = 60;
+// Lu sur le texte replié (plier), où une lettre doublée est réduite (« attends » : « atends »).
+const RESTE_A_FAIRE = /\b(?:mais|toujours|pas|jamais|rien|encore|atend\w*|besoin|pouvez|pouriez|peux|pourais|voudrais|veux|aimerais|manque\w*|probleme\w*|soucis?|sinon|je souhait\w*|merci d(?:e|) (?!votre|vos|m avoir|nous avoir))\b/;
+export const MOTIF_MERCI = 'remerciement_apres_reponse';
+export function merciApresReponse(e: Pick<Entree, 'messages' | 'imagesEnLigneKo' | 'piecesJointes' | 'texteMasque' | 'A' | 'B'>): boolean {
+  if (e.messages.length === 0 || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO) || e.texteMasque.trim() !== '') return false;
+  if (e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes }))) return true;
+  if (e.A?.intention !== 'sans_demande' || e.B?.intention !== 'sans_demande') return false;
+  if ([e.A, e.B].some((c) => c.signaux.length > 0 || c.intentionSeconde != null || c.instructionDetectee === true)) return false;
+  const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n');
+  if (compterMots(corps) > MERCI_MOTS_MAX || e.messages.some((m) => plier(texteSousCitation(m.texte)) !== '')) return false;
+  const L = lire(corps);
+  return !L.remboursement && L.signaux.size === 0 && !Object.entries(L.familles).some(([nom, present]) => present && nom !== 'livre')
+    && !RESTE_A_FAIRE.test(plier(corps.replace(/['’]/g, ' ')));
+}
+
 // Interrupteur marche/arrêt par flux (Simon, 2026-11-22) : appliqué à toute sortie du routeur, en un seul point (core/flux.ts couperFlux).
 // Moteur en dernier recours (lot 1) : faits en codes d'une exception, ceux de la reprise du moteur s'il y en a une, sinon le constat posé sous
 // Entree.constatRecours. Null : l'exception est née avant que l'intention soit lue (aucun fait n'est inventé : le recours la laisse à l'équipe).
@@ -1251,10 +1270,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // =============== Étape 2 : état du fil ===============
   diag.etape = 'etat_fil';
   if (e.expediteur.adresseBrowX) return exception('adresse_brow_x_reprise_humaine', 'R11 b');
+  const relanceSuivie = e.contexte.relanceDossierSuivi === true && e.fil.etat === 'NOUVEAU';
+  if ((e.fil.etat === 'HUMAIN' || relanceSuivie) && !e.fil.validationHumaine && merciApresReponse(e)) {
+    return fin({ route: 'aucune_action', routeAujourdhui: e.contexte.merciFermeActif === true ? 'aucune_action' : 'exception', motif: MOTIF_MERCI, regle: 'R11 a, R2.3' });
+  }
   if (e.fil.etat === 'HUMAIN') return exception('fil_humain', 'R11 a');
   // RELANCE-NOUVEAU-FIL-1219 : relance écrite dans un fil neuf sous la citation d'un message de la boutique, par une cliente à qui l'équipe a écrit en
   // dernier dans un autre fil (mesure du 2026-12-19 : 15 fils sur 1 110, dont 7 recevaient un modèle en simulation). Le dossier est suivi par une personne.
-  if (e.contexte.relanceDossierSuivi === true && e.fil.etat === 'NOUVEAU') return exception('relance_dossier_suivi', 'R11 a');
+  if (relanceSuivie) return exception('relance_dossier_suivi', 'R11 a');
   if (e.fil.etat === 'CLOS') return exception('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain');
   if (e.fil.envoiAmbigu !== null) {
     return e.fil.envoiAmbigu.messageSortantDansFil

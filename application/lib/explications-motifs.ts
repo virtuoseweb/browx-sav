@@ -891,6 +891,11 @@ const EXCLUSIONS: Record<string, Explication> = {
     'Déjà fait : la règle a changé le 24 novembre.',
   ),
   // Suite après une de nos réponses : la cliente remercie seulement (core/route.ts, suite remerciement) ; aucun message n'est à envoyer.
+  remerciement_apres_reponse: e(
+    'La cliente vous remercie après votre réponse, sans rien demander.',
+    'Rien ne manque : la demande garde l’état d’avant ce message.',
+    'Rien : si vous lui avez promis quelque chose, cela reste à faire.',
+  ),
   suite_remerciement: e(
     'La cliente remercie seulement, après notre réponse : il n’y a rien à lui répondre.',
     'Rien ne manque : le service ne répond pas à un simple merci.',

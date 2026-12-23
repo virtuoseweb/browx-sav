@@ -1576,10 +1576,11 @@ export function construireEntree(p: ParametresEntree): Entree {
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
       ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
-      ...(f.citeBoutique === true && p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
+      ...(p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
       ...(p.reglages === undefined ? {} : {
         reponseReclamationActive: p.reglages.reponseReclamation,
         clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,
+        ...(p.reglages.clotureFormule ? { merciFermeActif: true } : {}),
       }),
       ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
       ...(p.brouillonsOuverts === undefined || p.brouillonsOuverts.length === 0 ? {} : { brouillonsOuverts: p.brouillonsOuverts }),

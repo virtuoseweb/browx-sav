@@ -515,6 +515,20 @@ export function requeteEquipeDerniereAilleurs(db: Pick<Db, 'select'>, hache: str
   )).limit(1);
 }
 
+// AUTRES-CONVERSATIONS-1223 (dossiers 801 et 815) : autres conversations de la même cliente (demandeur haché) que l'équipe a reprises, les plus récentes d'abord : celles
+// que la garde S4 relit avant un envoi (store/relance-fil.ts requeteFilsReprisSansNumero, sans n° cité), qui retenait la réponse, et, si le message cite la boutique
+// (`cite`), celles où l'équipe a écrit en dernier. Le passage relit leurs messages dans Gmail pour les remettre au rédacteur ; aucun lien n'est créé, aucun n° de commande
+// n'en est tiré (arbitrage 9).
+export async function conversationsReprises(db: Pick<Db, 'select'>, hache: string, filId: string, depuis: Date, cite: boolean, limite: number): Promise<string[]> {
+  const l = await db.select({ id: fils.id, le: sqlBrut<Date | null>`max(${fils.dernierMessageLe})` }).from(fils).innerJoin(decisions, eq(decisions.filId, fils.id)).where(and(
+    eq(decisions.demandeurHache, hache),
+    ne(fils.id, filId),
+    gt(fils.dernierMessageLe, depuis),
+    sqlBrut`((${cite} and ${fils.dernierAuteur} = 'equipe') or (${decisions.motif} = 'fil_humain' and cardinality(${decisions.numerosExtraits}) = 0))`,
+  )).groupBy(fils.id).orderBy(sqlBrut`2 desc nulls last`).limit(limite);
+  return l.map((x) => x.id);
+}
+
 export async function equipeDerniereAilleurs(db: Pick<Db, 'select'>, hache: string, filId: string, depuis: Date): Promise<boolean> {
   return (await requeteEquipeDerniereAilleurs(db, hache, filId, depuis)).length > 0;
 }
