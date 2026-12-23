@@ -34,12 +34,12 @@ import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { correctionVue } from '../../../../lib/correction-vue.ts';
 import { cleDeCible, lireCartes, lireCorrections } from '../../../../../store/revue-simulations.ts';
 import { lireCartesAVerifierGardees } from '../../../../lib/simule-base.ts';
-import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
+import { etatsFuturlogDe, observationsSuivies } from '../../../../../store/etats-futurlog.ts';
 import { retoursDesCommandes } from '../../../../../store/logistique.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
-import { STATUTS_MANUEL_BLOQUANT, decisions, observationsColis } from '../../../../../store/schema.ts';
+import { STATUTS_MANUEL_BLOQUANT, decisions } from '../../../../../store/schema.ts';
 import { clientParEmpreintes, dossier, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
 import { eq, inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
@@ -68,10 +68,12 @@ import { annulerValidation, relancerValidation, valider } from './commandes-vali
 import { lireSousCategoriesDeDossiers } from '../../../../../store/sous-categories-lues.ts';
 import { fichesDuDossier } from '../../../../../store/remboursements.ts';
 import type { FicheLue } from '../../../../../store/remboursements.ts';
-import { adresseShopify } from '../../../../lib/business.ts';
+import { lienCommandeShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
 import { Rembourser } from './rembourser.tsx';
+import { LitigeDemande } from './litige.tsx';
+import { litigesDeLaDemande, tableLitigesPresente } from '../../../../../store/litiges.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from '../../remboursements/commandes-remboursement.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 import { gestesDuDossier } from '../../../../../store/gestes.ts';
@@ -147,7 +149,7 @@ function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53
   return (
     <BlocRemboursementsDemande fiches={fiches} retour={retour} fiche={(f) => (
       <li key={f.id}>
-        <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour={`/dossiers/${dossierId}`}
+        <FicheRemboursement f={f} lienShopify={lienCommandeShopify(handle, f.commande)} retour={`/dossiers/${dossierId}`}
           quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} plafondNonFixe={modes.get(f.id)?.plafondNonFixe ?? false} />
       </li>
     )} />
@@ -165,7 +167,7 @@ function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: Ge
       const a = parId.get(g.id)!;
       return (
         <li key={g.id}>
-          <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: g.commande })} retour={`/dossiers/${dossierId}`}
+          <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lienCommandeShopify(handle, g.commande)} retour={`/dossiers/${dossierId}`}
             quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction }} />
         </li>
       );
@@ -207,6 +209,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const pLues = lireCartes(db, fils).catch(() => []);
   const pEchantillon = lireCartesAVerifierGardees(db, new Date()).catch(() => []);
   const pFiches = fichesDuDossier(db, d.id).catch(() => null);
+  // Litiges Futurlog notés (LITIGES-FUTURLOG-1222) : table absente ou lecture en échec, le bloc ne s'affiche pas.
+  const pLitiges = tableLitigesPresente(db).then((ok) => (ok ? litigesDeLaDemande(db, d.id, d.commandes) : null)).catch(() => null);
   const pGestes = gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null);
   const pRenvoi = lancee(reglagesRenvoi(db));
   const pValidations = validationsDuDossier(db, d.id).catch(() => []);
@@ -239,9 +243,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
       return a.map((x) => ({ ...x, marque: marques.get(x.id) ?? null }));
     })(),
     etatsFuturlogDe(db, numeros),
-    numeros.length === 0 ? Promise.resolve([]) : db.select({
-      commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue, livreeVue: observationsColis.livreeVueLe,
-    }).from(observationsColis).where(inArray(observationsColis.commande, numeros)),
+    observationsSuivies(db, numeros),
     // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil ; contre-revue L14 : et les dossiers qui portent un envoi
     // `ambigu` lié (autres que celui-ci), nommés dans les Détails techniques avec un lien vers leur fiche, où se fait la levée.
     Promise.all(filsReponse.map(async (f) => ({ f, faits: await lireFaitsFreres(db, f, d.id, null) }))),
@@ -300,6 +302,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
   const fichesRemboursement = await pFiches;
+  const litigesNotes = await pLitiges;
   const [gestesDemande, renvoi] = await Promise.all([pGestes, pRenvoi]);
   const modes = fichesRemboursement === null ? new Map<number, ModeDeFiche>() : await modesDesFiches(db, fichesRemboursement);
   const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement, modes).catch(() => new Map<number, ReponseRendue>());
@@ -335,7 +338,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         marketing={<MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
-        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
+        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><LitigeDemande dossierId={d.id} commandes={d.commandes} litiges={litigesNotes} retour={typeof recherche.litige === 'string' ? recherche.litige : null} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

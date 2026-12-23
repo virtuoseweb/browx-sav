@@ -2,14 +2,19 @@
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe. Fondement : Par délégation H9, même forme que F1 ; aucun ticket de modification dans le corpus.
 
+Texte raccourci le 2026-12-23 (demande de Brow.X : l’essentiel d’abord).
+
 Objet : `{order_number} - Modification de l’adresse de livraison`
 
 ```
 Bonjour,
 
-Nous vous contactons concernant la commande n°{order_number}, au statut « reçue informatiquement ». La cliente souhaite être livrée à une autre adresse. Pourriez-vous, s’il vous plaît, remplacer l’adresse de livraison par celle-ci : {adresse_livraison}, puis nous confirmer la modification ?
+Commande : {order_number}
+Nouvelle adresse : {adresse_livraison}
 
-Merci d’avance.
+La cliente demande à être livrée à cette adresse.
+
+Merci de remplacer l’adresse de livraison et de nous confirmer la modification.
 
 L’équipe Brow.X Professionnel
 ```

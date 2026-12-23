@@ -100,7 +100,7 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
       expeditions: [expedition('SUIVI1')],
     }));
     assert.equal(f.lignes[0]!.statut, 'cree');
-    assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message\.\n\nVotre colis semble bloqué en cours d’acheminement/);
+    assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message, et toutes nos excuses pour ce désagrément\.\n\nVotre colis semble bloqué en cours d’acheminement/);
     assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0, modeleEmpreinte: empreinteModele(lireMd('futurlog-ticket-reclamation.md')) }]);
   });
 
@@ -337,7 +337,7 @@ describe('tickets simulés', () => {
     assert.match(r.rendu.corps, /N° de suivi : SUIVI1$/);
     assert.deepEqual(rendreTicketSimule('F1', '#15400', []), { erreur: 'variable_manquante:numero_suivi' });
     assert.deepEqual(rendreTicketSimule('F2', '#15400', []), {
-      erreur: 'variable_manquante:sku,produit_et_quantite_commandes,produit_et_quantite_recus,quantite,message_client',
+      erreur: 'variable_manquante:sku,quantite,produit_et_quantite_commandes,produit_et_quantite_recus,message_client',
     });
   });
 });

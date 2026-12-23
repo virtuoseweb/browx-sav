@@ -1769,6 +1769,8 @@ describe('mode ombre par construction', () => {
     'ErreurGmail', 'accessToken', 'getThread', 'listThreads', 'FilGmail', 'FilListe', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
     'lireExpeditions', 'lireErreursCommandes', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
+    // SPAM-REMONTE-1223 : lectures du Spam (GET seul).
+    'getThreadAvecSpam', 'listerMessages',
     // Lot IA-2 : lecture du suivi d'expédition pour l'enquête (query seule, transporteur et n°, jamais le lien).
     'suiviDeCommande', 'SuiviShopify',
     // Lot « identité de la cliente » : lectures du client Shopify (par les commandes de l'adresse, par le nom exact), query seule.
@@ -1802,13 +1804,14 @@ describe('mode ombre par construction', () => {
   // modules ci-dessous l'importent, avec ces noms exactement ; aucun n'importe un module d'écriture (gmail-envoi, futurlog-support) ni
   // n'appelle une API lui-même. Un nouvel importeur, ou un nom de plus, fait échouer ce test : on l'ajoute ici en connaissance de cause.
   const IMPORTS_ACTIONS: Record<string, string[]> = {
-    'passage.ts': ['Ecriture', 'decisionException', 'diffuserAlertes', 'diffusionReelle', 'ecritureReelle'], // decisionException : alerte du colis revenu (F9-TICKET-RETOUR-1202)
+    'passage.ts': ['Ecriture', 'decisionException', 'diffuserAlertes', 'diffusionReelle', 'ecritureReelle', 'sortirSpamReel'], // decisionException : alerte du colis revenu (F9-TICKET-RETOUR-1202) ; sortirSpamReel : SPAM-REMONTE-1223
     'disjoncteur.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'veille.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'recapitulatif.ts': ['accesDiffusion', 'dateParis', 'diffuserRecapitulatif', 'diffusionReelle'],
     'emails-auto.ts': ['CourrierAuto', 'expedierAuto'], // e-mails automatiques (EMAILS-AUTO-1222) : un par e-mail et commande, réservé avant, coupés par défaut
     'marketing.ts': ['CourrierMarketing', 'expedierMarketing'], // module Marketing (lot M1) : un e-mail par destinataire réservé, jamais en ombre
   };
+  const REPETITION = 'scripts/ameliorer/repetition.ts'; // seul importeur hors jobs/ : voir son test plus bas
   const lu = (f: string): string => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
   // Import de `module` sous toute forme : statique (apostrophes, guillemets ou accent grave, `import type` compris, import nu) ou dynamique.
   const importeDe = (module: string): RegExp => new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*|\\bimport\\s+|\\brequire\\s*\\(\\s*)['"\`][^'"\`\\n]*\\b${module}(?:\\.ts)?['"\`]`);
@@ -1836,7 +1839,8 @@ describe('mode ombre par construction', () => {
     const sources = sourcesDuDepot();
     assert.ok(sources.includes('jobs/actions.ts') && sources.includes('scripts/gmail-authorize.mjs') && sources.includes('eval/extract.ts') && sources.includes('drizzle.config.ts'), 'la garde parcourt jobs, scripts, eval et la racine');
     const importeurs = sources.filter((f) => f !== 'jobs/actions.ts' && importeDe('actions').test(luDepot(f)));
-    assert.deepEqual(importeurs.sort(), Object.keys(IMPORTS_ACTIONS).map((f) => `jobs/${f}`).sort());
+    assert.deepEqual(importeurs.filter((f) => f !== REPETITION).sort(), Object.keys(IMPORTS_ACTIONS).map((f) => `jobs/${f}`).sort());
+    assert.ok(importeurs.includes(REPETITION), REPETITION);
     for (const [f, noms] of Object.entries(IMPORTS_ACTIONS)) {
       assert.deepEqual(nomsImportes(f).sort(), noms, f);
       // Aucun autre import d'actions.ts dans ces fichiers (import * as, import dynamique, import nu) : autant d'imports que d'imports nommés.
@@ -1845,6 +1849,21 @@ describe('mode ombre par construction', () => {
       assert.equal(tous, nommes, `${f} : un import d'actions.ts hors liste blanche`);
     }
     assert.doesNotMatch(lu('entree.ts'), /\.\/actions\.ts|gmail-envoi|futurlog-support/);
+  });
+
+  // Répétition sans envoi (PLUS-DE-CAS-1223, skill ameliorer-sav) : elle compose les vrais connecteurs du passage, donc importe ./actions.ts, à trois
+  // conditions : `fetch` est remplacé AVANT cet import et refuse tout appel hors liste, chaque écriture est capturée ou lève, la base n'est jamais celle de départ.
+  it('la répétition sans envoi : appels filtrés avant l\'import d\'actions.ts, écritures capturées ou refusées, base de départ refusée', () => {
+    const s = luDepot(REPETITION);
+    const garde = s.indexOf('globalThis.fetch = (async');
+    const refus = s.indexOf('throw new Error(`repetition : appel bloqué');
+    const charge = s.indexOf("import('../../jobs/actions.ts')");
+    assert.ok(garde > 0 && refus > garde && charge > refus, 'appels filtrés avant le chargement des connecteurs');
+    assert.match(s, /\{ connecteursReels, ecritureSurConnecteurs, diffusionSur \} = await import\('\.\.\/\.\.\/jobs\/actions\.ts'\)/);
+    assert.equal([...s.matchAll(/jobs\/actions\.ts'/g)].length, 1, 'un seul import');
+    for (const x of ['annuler', 'rembourser', 'creerRenvoi', 'poserTva', 'supprimerBrouillon', 'repondreTicket', 'alerte']) assert.ok(s.includes(`refuser('${x}')`), x);
+    for (const x of ['envoyer: async (d: any) => { captures.push(d);', "throw new Error('repetition : ticket capturé')", 'diffusion: (db: any) => diffusionSur(db, refuser(', "HOTE === DEPART"]) assert.ok(s.includes(x), x);
+    assert.doesNotMatch(s, /gmail-envoi|futurlog-support|shopify-ecriture/);
   });
 
   it('la garde d\'import reconnaît toutes les formes : apostrophes, guillemets, accent grave, import dynamique, import nu, depuis un autre dossier', () => {
@@ -3262,7 +3281,7 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     colis: [{ transporteur: 'CPR_STD', numeroSuivi: suiviN, urlSuivi: url, dateExpedition: '2026-11-03', etat: null, codeEtat, lignes: null }],
   });
   const LIVRE: LectureColisPrive = { issue: 'lu', evenements: [{ etape: 'livre', le: '2026-11-09' }, { etape: 'en_livraison', le: '2026-11-09' }] };
-  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string; envoi?: boolean; etatVuDepuis?: Date; intentionB?: SortieClassifieur['intention'] } = {}) {
+  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string; envoi?: boolean; etatVuDepuis?: Date; intentionB?: SortieClassifieur['intention']; tickets?: 'aucun' | 'ouvert' | 'recent' | 'inconnu' } = {}) {
     const nbFils = o.fils ?? 1;
     const fils: Record<string, FilGmail> = {};
     const numeros = Array.from({ length: nbFils }, (_, i) => String(15400 + i));
@@ -3297,6 +3316,8 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     const reglages = o.envoi === true
       ? { mode: 'envoi' as const, modesFlux: { flux_1: 'envoi', flux_2: 'envoi', flux_3: 'envoi', flux_4: 'envoi' } as const, apresDecision: async (c: ContexteDecision) => { modes.push(c.mode); } }
       : {};
+    const tickets = o.tickets; // COLIS-IMMOBILE-1223 (store/tickets-commande.ts)
+    if (tickets !== undefined) f.stockage.ticketsDesCommandes = async (n) => Object.fromEntries(n.map((x) => [x, tickets]));
     const bilan = await executerPassage(f.sources, f.stockage, parametres(f, reglages));
     const suivis = f.enregistres.map((e) => Object.values(e.d.entree?.commandes ?? {})[0]?.suiviTransporteur);
     const comptes = Object.fromEntries(Object.entries(bilan.comptes).filter(([k]) => k.startsWith('suivi_transporteur_')));
@@ -3371,6 +3392,17 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     assert.deepEqual(r.f.enregistres[0]!.d.sortie.actions, ['F1']);
     assert.equal(r.modes.length, 1);
     assert.notEqual(r.modes[0], 'envoi');
+  });
+
+  // COLIS-IMMOBILE-1223 (Brow.X, #19541) : les tickets Futurlog de la commande sont lus. Aucun : la réclamation est réelle (F1 puis T2). Un ticket, ou un relevé trop ancien : jamais.
+  it('COLIS-IMMOBILE-1223 : tickets lus, aucun : F1 puis T2 en envoi ; ouvert, récent ou non relu : une exception, aucun ticket', async () => {
+    const immobile = { codeEtat: 60, envoi: true, etatVuDepuis: new Date('2026-11-04T10:00:00Z'), lecture: async () => ({ issue: 'lu' as const, evenements: [{ etape: 'en_transit' as const, le: '2026-11-05' }] }) };
+    const r = await jouer({ ...immobile, tickets: 'aucun' });
+    assert.deepEqual([r.sorties, r.modes, r.f.enregistres[0]!.d.sortie.actions], [['flux_1_C/flux_1_C:T2:colis_immobile_suivi_lu'], ['envoi'], ['F1']]);
+    for (const [tickets, motif] of [['ouvert', 'ticket_futurlog_existant'], ['recent', 'ticket_futurlog_existant'], ['inconnu', 'tickets_futurlog_non_relus']] as const) {
+      const n = await jouer({ ...immobile, tickets });
+      assert.deepEqual([n.sorties, n.f.enregistres[0]!.d.sortie.actions], [[`exception/exception:-:${motif}`], []], tickets);
+    }
   });
 
   // COLIS-BLOQUE-RUPTURE-1202 : livré non reçu (A) contre une autre lecture (B), non-réception écrite, Futurlog à 60, page lue « livré » le 9 : T7 en ombre seule.

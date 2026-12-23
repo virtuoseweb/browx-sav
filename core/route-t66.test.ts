@@ -68,6 +68,8 @@ describe('T66 dans le fil de T2 (D-C4)', () => {
     assert.equal(cle(coupe), 'flux_1_C>exception/T66/reclamation_en_cours');
     assert.deepEqual([coupe.variante, coupe.regle, coupe.actions, coupe.prenom], ['F1', 'série 5, T66', [], 'Camille']);
     assert.equal(cle(decider({ reglages: OUVERT })), 'flux_1_C>flux_1_C/T66/reclamation_en_cours');
+    // RENVOI-SUIVI-1223 : commande renvoyée depuis, la réclamation parle du premier colis.
+    assert.equal(cle(decider({ reglages: OUVERT, commandes: { [NUMERO]: commande({ renvoi: true }) } })), 'exception>exception/-/etat_sans_ligne');
     // Témoin : sans réclamation lue, l'exception d'avant.
     assert.equal(decider({ reclamation: null }).motif, 'reponse_apres_modele');
   });

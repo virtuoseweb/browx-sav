@@ -2,6 +2,7 @@
 // directement un ticket futurlog ») : chaque ticket du dossier avec ses messages (relevés au portail par le passage), une réponse dans le ticket, et un
 // nouveau ticket lié à une commande du dossier. Lu en base : aucun appel à Futurlog depuis la page. Texte des messages affiché en texte seul.
 import 'server-only';
+import Link from 'next/link';
 import { BoutonAction, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { AideFuturlog } from '../../../../components/aide-futurlog.tsx';
 import { ModeleFuturlogChoix } from '../../../../components/modele-futurlog.tsx';
@@ -16,13 +17,16 @@ import { STATUT_TICKET_PORTAIL } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { ticketsDuDossier } from '../../../../../store/messages-portail.ts';
 import type { TicketDuDossier } from '../../../../../store/messages-portail.ts';
-import { manuelsDuTicket, nouveauxTickets, pasEncoreReleves } from '../../../../lib/fil-futurlog.ts';
+import { manuelsDuTicket, nouveauxTickets, pasEncoreReleves, sansImagesFuturlog } from '../../../../lib/fil-futurlog.ts';
 import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts';
 import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
-import { annulerMessageFuturlog, ecrireAFuturlog, retirerModeleFuturlog } from './commandes-futurlog.ts';
+import { annulerMessageFuturlog, ecrireAFuturlog } from './commandes-futurlog.ts';
 import { listerModelesFuturlogEquipe } from '../../../../../store/modeles-futurlog-equipe.ts';
 import { PREFIXE_MODELE_EQUIPE } from '../../../../lib/modeles-futurlog.ts';
+import { dernierMessageCliente, lireProduitsFuturlog } from '../../../../lib/produits-futurlog.ts';
+import type { ProduitsLus } from '../../../../lib/produits-futurlog.ts';
+import { COMMANDES_MAX } from '../../../../lib/lecture-directe.ts';
 
 const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   planifie: { texte: 'Message enregistré : il part vers Futurlog dans quelques minutes.', erreur: false },
@@ -38,8 +42,6 @@ const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
   a_completer: { texte: 'Remplacez d’abord les passages entre crochets : rien n’est parti.', erreur: true },
   deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
-  modele_retire: { texte: 'Réponse type Futurlog retirée.', erreur: false },
-  modele_introuvable: { texte: 'Réponse type déjà retirée.', erreur: true },
 };
 const NOTES_MODELE: Record<string, { texte: string; erreur: boolean }> = {
   garde: { texte: 'Gardé comme réponse type Futurlog : vous la retrouvez dans « Réponses types Futurlog ».', erreur: false },
@@ -89,7 +91,7 @@ export function MessageFuturlog({ m, maintenant }: { m: MessageFuturlogDuFil; ma
     <li className="dm-message" data-auteur={m.sens === 'futurlog' ? 'futurlog' : 'nous'} data-qui={m.sens} data-fil-futurlog={m.ticket ?? ''}>
       <TeteMessage qui={m.sens} detail={detail.filter((x) => x !== null).join(' · ')} le={m.le} maintenant={maintenant} />
       {m.sujet !== null && <p className="fort marge-nulle">{m.sujet}</p>}
-      <TexteMessage texte={m.texte === '' ? '(message sans texte)' : m.texte} id={`texte-fil-futurlog-${m.cle}`} />
+      <TexteMessage texte={m.texte === '' ? '(message sans texte)' : sansImagesFuturlog(m.texte)} id={`texte-fil-futurlog-${m.cle}`} />
       {m.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{piecesMyFuturLog(m.pieces)}</span>}
     </li>
   );
@@ -112,7 +114,10 @@ function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossie
   );
 }
 
-function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande> }) {
+export function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs, produits }: {
+  t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande>;
+  produits?: Record<string, Promise<ProduitsLus>>;
+}) {
   const statut = STATUT_TICKET_PORTAIL[t.statut as keyof typeof STATUT_TICKET_PORTAIL] ?? STATUT_TICKET_PORTAIL.autre;
   const aAjouter = pasEncoreReleves(t, manuels);
   const releves = t.messages.length === 0 ? null : (
@@ -120,7 +125,7 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
       {t.messages.map((m) => (
         <li key={m.id} className="dm-message" data-auteur={m.auteur === 'futurlog' ? 'futurlog' : 'nous'} data-qui={m.auteur === 'futurlog' ? 'futurlog' : 'aFuturlog'}>
           <TeteMessage qui={m.auteur === 'futurlog' ? 'futurlog' : 'aFuturlog'} le={m.le} maintenant={maintenant} />
-          <TexteMessage texte={m.texte === '' ? '(message sans texte)' : m.texte} id={`texte-futurlog-${m.id}`} />
+          <TexteMessage texte={m.texte === '' ? '(message sans texte)' : sansImagesFuturlog(m.texte)} id={`texte-futurlog-${m.id}`} />
           {m.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{piecesMyFuturLog(m.pieces)}</span>}
         </li>
       ))}
@@ -131,7 +136,8 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
     <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-repondre={t.ticket}>
       <input type="hidden" name="dossier" value={dossierId} />
       <input type="hidden" name="ticket" value={t.ticket} />
-      <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} ticket={{ numero: t.ticket, commande: t.commande }} />
+      <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} produits={produits} demande={dossierId}
+        ticket={{ numero: t.ticket, commande: t.commande, datePremiere: t.creeLe === null ? null : t.creeLe.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) }} />
       <label className="champ-etiquete">
         <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
         <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
@@ -193,6 +199,10 @@ export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, m
   const note = typeof recherche.futurlog === 'string' ? NOTES[recherche.futurlog] ?? null : null;
   const noteModele = typeof recherche.modele === 'string' ? NOTES_MODELE[recherche.modele] ?? null : null;
   const valides = commandes.filter((c) => /^#\d{5}$/.test(c));
+  // Produits des commandes, lus sans retenir la page : chaque liste s'affiche quand Shopify a répondu.
+  const message = dernierMessageCliente(db, dossierId, process.env);
+  const produits: Record<string, Promise<ProduitsLus>> = Object.fromEntries([...new Set([...valides, ...(tickets ?? []).flatMap((t) => (t.commande === null ? [] : [t.commande]))])]
+    .slice(0, COMMANDES_MAX).map((c) => [c, message.then((m) => lireProduitsFuturlog(process.env, c, m))]));
   // Nouveaux tickets écrits depuis le dossier : affichés à part tant que le relevé ne les a pas encore rattachés.
   const nouveaux = nouveauxTickets(tickets, manuels);
   return (
@@ -205,7 +215,7 @@ export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, m
       {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
       {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour cette demande.</p>}
       {(tickets ?? []).map((t) => (
-        <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs}
+        <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs} produits={produits}
           manuels={manuelsDuTicket(t.ticket, manuels)} />
       ))}
       {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
@@ -223,7 +233,7 @@ export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, m
                 </select>
               </label>
             )}
-            <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} />
+            <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} produits={produits} commandeInitiale={valides[0]} demande={dossierId} />
             <label className="champ-etiquete">
               <span className="dm-etiquette">Titre{valides.length === 1 ? ` (commande ${valides[0]} ajoutée)` : ' (n° de commande ajouté)'}</span>
               <input name="sujet" className="champ" maxLength={200} required />
@@ -238,23 +248,7 @@ export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, m
           </form>
         )}
       </details>
-      {equipe.length > 0 && (
-        <details className="dm-futurlog-nouveau" data-modeles-futurlog-equipe>
-          <summary className="caption">Vos réponses types Futurlog ({equipe.length})</summary>
-          <ul className="liste-simple">
-            {equipe.map((m) => (
-              <li key={m.id} className="rangee">
-                <span>{m.titre}</span>
-                <form action={retirerModeleFuturlog} className="form-ligne">
-                  <input type="hidden" name="dossier" value={dossierId} />
-                  <input type="hidden" name="id" value={m.id} />
-                  <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-retirer-modele-futurlog': String(m.id) }}>Retirer</BoutonAction>
-                </form>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <p className="caption marge-nulle"><Link href={`/modeles/futurlog?demande=${dossierId}`} data-gerer-modeles-futurlog>Créer ou modifier une réponse type Futurlog</Link></p>
     </section>
   );
 }

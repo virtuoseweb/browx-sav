@@ -5,6 +5,7 @@ Version A = texte validé par Brow.X, à utiliser tel quel. Version B = variante
 (le genre du client ne se déduit pas d'un prénom).
 
 Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fils 2 et 33 du document ; signature de la maison gardée.
+Excuses ajoutées le 2026-12-23 (`COLIS-IMMOBILE-1223`, Brow.X : « lui présenter nos excuses pour ce désagrément »).
 
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
@@ -13,7 +14,7 @@ Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 ```
 Bonjour,
 
-Merci pour votre message.
+Merci pour votre message, et toutes nos excuses pour ce désagrément.
 
 Votre colis semble bloqué en cours d’acheminement. Nous ouvrons une réclamation auprès du transporteur pour le localiser, et nous reviendrons vers vous dès que nous aurons sa réponse.
 

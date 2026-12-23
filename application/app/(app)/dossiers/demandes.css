@@ -64,6 +64,7 @@
 .dm-zone { min-height: 176px; font-size: 14px; line-height: 20px; letter-spacing: -0.28px; } /* body-sm */
 .dm-envoyer { display: grid; gap: var(--e-2); justify-items: start; }
 .dm-envoyer .bouton { min-width: 112px; }
+.dm-envoyer .dm-statut { justify-self: stretch; }
 .dm-raison { color: var(--warning-deep); }
 .dm-attente {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); padding: var(--e-3) var(--e-4);
@@ -389,7 +390,9 @@
 .dm-documents > summary { cursor: pointer; }
 .dm-documents-corps { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
 .dm-documents-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
-.dm-documents-liste li { justify-content: space-between; }
+.dm-documents-liste li { justify-content: space-between; flex-wrap: nowrap; }
+.dm-documents-liste .dm-document-case { min-width: 0; }
+.dm-documents-liste li .bouton { flex: none; } /* « Voir » : même largeur partout, le libellé passe à la ligne à côté */
 .dm-documents-correction { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 /* --- États des demandes (réunion du 17/12) : pastille de couleur des onglets et légende repliable. Couleurs : familles de lib/demandes-etat.ts,
    jetons de app/globals.css (aucun jeton redéfini ici). --- */
@@ -416,14 +419,15 @@
   .dm-liste-outils .dm-compte { margin-left: 0; }
 }
 /* Historique lisible (réunion du 17/12, « à l'œil, c'est pas assez lisible ») : une couleur par auteur, la même partout (conversation, Futurlog) :
-   la cliente en bleu, l'équipe en vert, le service automatique en violet, Futurlog (et ce que nous lui écrivons, en retrait) en orange,
+   la cliente en bleu, l'équipe en vert (à la cliente comme à Futurlog : 2026-12-22, « on voit mal la différence entre un message reçu de Futurlog et un
+   envoyé »), le service automatique en violet, Futurlog en orange,
    l'accusé automatique et une autre adresse en gris. Pastille en tête du
    message (tete-message.tsx) et filet à gauche de la carte ; nos messages restent en retrait, à droite, sur fond doux. Jetons seulement. */
 .dm-message { --qui: var(--hairline-strong); --qui-fond: var(--canvas-soft-2); --qui-texte: var(--body); box-shadow: var(--o-1), inset 3px 0 0 var(--qui); }
 .dm-message[data-qui='cliente'] { --qui: var(--link); --qui-fond: var(--link-soft); --qui-texte: var(--link-deep); }
-.dm-message[data-qui='equipe'], .dm-message[data-qui='gmail'], .dm-message[data-qui='nous'] { --qui: var(--success); --qui-fond: var(--success-soft); --qui-texte: var(--success-deep); }
+.dm-message[data-qui='equipe'], .dm-message[data-qui='gmail'], .dm-message[data-qui='nous'], .dm-message[data-qui='aFuturlog'] { --qui: var(--success); --qui-fond: var(--success-soft); --qui-texte: var(--success-deep); }
 .dm-message[data-qui='service'] { --qui: var(--beta-deep); --qui-fond: var(--beta-soft); --qui-texte: var(--beta-deep); }
-.dm-message[data-qui='futurlog'], .dm-message[data-qui='aFuturlog'] { --qui: var(--warning); --qui-fond: var(--warning-soft); --qui-texte: var(--warning-deep); }
+.dm-message[data-qui='futurlog'] { --qui: var(--warning); --qui-fond: var(--warning-soft); --qui-texte: var(--warning-deep); }
 .dm-message[data-auteur='nous'] { box-shadow: inset 3px 0 0 var(--qui); }
 .dm-message[data-auteur='futurlog'] { background: var(--canvas); }
 .dm-origine { box-shadow: var(--o-1), inset 3px 0 0 var(--hairline-strong); }
@@ -468,10 +472,11 @@
 /* Colonne de droite : plus figée au défilement (elle masquait la suite) ; les colis revenus en tête, sur fond d'attention. */
 @media (min-width: 1200px) { .dm-cote { position: static; } }
 .dm-colis-revenus { padding: var(--e-3); border-radius: var(--r-md); background: var(--warning-soft); box-shadow: inset 4px 0 0 var(--warning); }
-/* « Le détail, étape par étape » : mis en évidence comme un avertissement (pourquoi le service n'a pas répondu seul). */
+/* « Le détail, étape par étape » : un avertissement seulement quand le service a laissé la demande (data-alerte-detail='laissee') ; sinon un cadre neutre. */
 .dm-alerte-detail:empty { display: none; }
-.dm-alerte-detail { padding: var(--e-4); border: 1px solid var(--warning); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning-soft) 60%, var(--canvas)); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
-.dm-alerte-detail #service::before { content: '⚠ '; color: var(--warning-deep); }
+.dm-alerte-detail { padding: var(--e-4); border: 1px solid var(--hairline); border-radius: var(--r-md); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.dm-alerte-detail[data-alerte-detail='laissee'] { border-color: var(--warning); background: color-mix(in srgb, var(--warning-soft) 60%, var(--canvas)); }
+.dm-alerte-detail[data-alerte-detail='laissee'] #service::before { content: '⚠ '; color: var(--warning-deep); }
 .dm-lien-detail { width: fit-content; font-weight: 500; }
 @media (max-width: 600px) { .dm-lien-detail { display: inline-flex; align-items: center; min-height: var(--cible-tactile); } }
 /* Réponse programmée : en cours d'envoi (orange), partie (vert) ; le texte reste lisible pendant le délai d'envoi. */
@@ -491,3 +496,11 @@
 .dm-note-ajout form { display: grid; gap: var(--e-2); margin-top: var(--e-2); justify-items: start; }
 .dm-note-ajout .champ-etiquete, .dm-note-ajout textarea { width: 100%; }
 @media (max-width: 600px) { .dm-note-ajout summary, .dm-note-pied button { min-height: var(--cible-tactile); } .dm-note-ajout summary { display: flex; align-items: center; } }
+
+/* Produits cochables d'un message à Futurlog. */
+.dm-pleine { flex-basis: 100%; min-width: 0; }
+.dm-produits { display: grid; gap: var(--e-2); border: 0; margin: 0; padding: 0; min-width: 0; }
+.dm-produit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.dm-produit .champ-case { flex: 1 1 14rem; min-width: 0; display: flex; align-items: flex-start; gap: var(--e-2); overflow-wrap: anywhere; }
+.dm-quantite { width: 5rem; }
+.dm-repere { margin-inline-start: var(--e-2); }

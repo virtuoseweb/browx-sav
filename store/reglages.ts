@@ -15,7 +15,7 @@ import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, s
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, formulesDeValeur, separateurDeValeur } from '../core/futurlog-mail.ts';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import {
   CLE_ALERTES_DESTINATAIRES, FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
   requeteEcrireParametre, requeteLeverEnvoiAmbigu, requeteParametre,
@@ -33,6 +33,7 @@ import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 import { CLE_PLAFOND_COUT } from './appels-ia.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { CLE_FILS_REJOUES, ombreFilsDeValeur } from './ombre-fils.ts';
+import { CLE_SPAM_REMONTE, spamRemonteDeValeur } from './spam-reglage.ts';
 import {
   CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_ENVOI_MAX_JOUR, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, apprisActifsDeValeur, apprisMaxDeValeur,
   redactionEnvoiDeValeur, redactionEnvoiMaxJourDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
@@ -108,6 +109,9 @@ export const CLE_SOUS_CATEGORIE = 'sous_categorie_active';
 // Lecture des pièces jointes par l'IA (consigne de Brow.X, 2026-11-15 ; core/route/pieces.ts) : ABSENTE = OUVERTE (seul `oui` ou l'absence ouvrent,
 // toute autre valeur coupe). Couper est permis à toute l'équipe (sens d'arrêt) ; rouvrir est réservé à l'administration. Journalisée comme tout réglage.
 export { CLE_LECTURE_PIECES };
+// SPAM-REMONTE-1223 (demande de Brow.X) : sortir du Spam les e-mails de clientes (jobs/spam.ts). Absent = ouvert ; couper : toute l'équipe ; rouvrir :
+// administration (le service écrit de nouveau dans Gmail).
+export { CLE_SPAM_REMONTE };
 // Conversations rejouées par passage de la mesure d'ombre (store/ombre-fils.ts : valeur de départ et bornes) : fait travailler l'IA, réservé à l'administration dans les deux sens.
 export { CLE_FILS_REJOUES };
 // Moteur de conversation (lot 3, tranche 2, core/route/catalogue.ts CLE_MOTEUR) : seul `oui` ouvre, réservé à l'administration dans les deux sens (il
@@ -188,7 +192,7 @@ const estClePreuve = (cle: string): boolean => CLES_PREUVES_LISTE.includes(cle);
 const estClePlafondBase = (cle: string): boolean => CLES_PLAFONDS_BASE.includes(cle);
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
+  CLE_LECTURE_PIECES, CLE_SPAM_REMONTE, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
   CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_NON_EXPEDIEES, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
@@ -307,6 +311,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_DELAI_CLOTURE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).cloture);
   if (cle === CLE_FIN_ATTENTE) return delaisDeValeurs((c) => (c === cle ? brute : null)).fin;
   if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
+  if (cle === CLE_SPAM_REMONTE) return spamRemonteDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_FILS_REJOUES) return String(ombreFilsDeValeur(brute));
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
@@ -367,7 +372,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_REPONSES_LANGUE_CLIENTE || cle === CLE_REPONSES_EXEMPLES) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
   if (cle === CLE_FACTURES_MODE) return apres === 'simple' ? 'arret' : 'depart'; // FACTURES-1219 : revenir au mode simple : toute l'équipe ; mode pro : administration
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_SPAM_REMONTE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (estCleRelanceFuturlog(cle)) return 'depart'; // relances Futurlog : administration dans les deux sens (elles écrivent chez Futurlog)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
@@ -698,6 +703,13 @@ export async function journaliserRelanceFil(db: Db, d: { auteur: string; role: R
   const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_RELANCE_FIL, avant: empreinteFil(d.filId), apres: 'fil', motif: 'demande' })
     .returning({ id: journalReglages.id });
   return l!.id;
+}
+
+// ACTUALISER-TRAITE-1223 : cette conversation a-t-elle déjà été relancée depuis `depuis` ? Un double clic sur « Actualiser » ne lance pas deux passages.
+export async function relanceRecente(db: Pick<Db, 'select'>, filId: string, depuis: Date): Promise<boolean> {
+  const l = await db.select({ id: journalReglages.id }).from(journalReglages)
+    .where(and(eq(journalReglages.cle, CLE_RELANCE_FIL), eq(journalReglages.avant, empreinteFil(filId)), gte(journalReglages.le, depuis))).limit(1);
+  return l.length > 0;
 }
 
 // Levée d'un envoi manuel `ambigu` : l'admin déclare avoir vérifié dans Gmail que le message n'est pas parti. La ligne passe `annule` (annule_par,

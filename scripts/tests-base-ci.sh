@@ -72,7 +72,13 @@ set -u
 # REGLEES-JUSTES-1222 (2026-12-22) : store/regler-demandes.test.ts 4 (clore, rouvrir, compteurs de bout en bout) ; MIN_TOTAL 2551 + 3 = 2554.
 # EMAILS-AUTO-1222 (2026-12-22) : jobs/factures.test.ts 12 devient jobs/emails-auto.test.ts 26 ; fichier neuf application/lib/droits-emails-auto.spec.ts 5 ; MIN_TOTAL 2554 + 14 + 5 = 2573.
 # SUITE-FUTURLOG-1222 (2026-12-22) : fichier neuf jobs/parcours/suite-futurlog.test.ts 7 ; plancher de jobs/parcours/redaction-envoi.test.ts relevé à 13 (mesuré) ; MIN_TOTAL 2573 + 7 = 2580.
-MIN_TOTAL=2580
+# LITIGES-FUTURLOG-1222 (2026-12-22) : fichiers neufs store/litiges.test.ts 10, application/lib/litiges-rendu.spec.ts 8, application/lib/droits-litiges.spec.ts 5 ; MIN_TOTAL 2580 + 23 = 2603.
+# LITIGES-SUIVI-1223 : application/lib/litiges-rendu.spec.ts 13 (+5), application/lib/droits-litiges.spec.ts 6 (+1) ; MIN_TOTAL 2660 + 6 = 2666.
+# RETOURS-REUNION-1223 : jobs/dernier-auteur.test.ts 7 (+1, « Actualiser » et réponse remplacée) ; MIN_TOTAL 2666 + 1 = 2667.
+# SPAM-REMONTE-1223 : fichier neuf store/spam.test.ts 2 ; MIN_TOTAL 2667 + 2 = 2669.
+# COLIS-IMMOBILE-1223 et SUITE-PORTAIL-1223 : fichiers neufs store/tickets-commande.test.ts 4 et jobs/parcours/suite-portail.test.ts 9 ; jobs/passage.test.ts 218 mesuré (+1) ;
+# MIN_TOTAL 2669 + 14 = 2683.
+MIN_TOTAL=2683
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -114,7 +120,7 @@ plancher_de() {
     application/lib/ventes-agregees.spec.ts) echo 15 ;;
     application/lib/valeur-vide-base.spec.ts) echo 3 ;;
     jobs/commandes-non-expediees.test.ts) echo 17 ;;
-    jobs/dernier-auteur.test.ts) echo 6 ;;
+    jobs/dernier-auteur.test.ts) echo 7 ;;
     jobs/ecartes.test.ts) echo 2 ;;
     jobs/identite-passage.test.ts) echo 5 ;;
     jobs/jamais-deux-reponses-freres.test.ts) echo 48 ;;
@@ -129,6 +135,9 @@ plancher_de() {
     jobs/ombre-humain.test.ts) echo 151 ;;
     jobs/emails-auto.test.ts) echo 26 ;;
     application/lib/droits-emails-auto.spec.ts) echo 5 ;;
+    store/litiges.test.ts) echo 10 ;;
+    application/lib/litiges-rendu.spec.ts) echo 13 ;;
+    application/lib/droits-litiges.spec.ts) echo 6 ;;
     application/lib/progression-base.spec.ts) echo 4 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
@@ -137,7 +146,7 @@ plancher_de() {
     jobs/connaissance-recherche.test.ts) echo 6 ;;
     jobs/connaissance-boite.test.ts) echo 29 ;;
     jobs/valeurs-relecture.test.ts) echo 8 ;;
-    jobs/passage.test.ts) echo 214 ;;
+    jobs/passage.test.ts) echo 218 ;;
     jobs/porte-t66.test.ts) echo 5 ;;
     jobs/portail-futurlog.test.ts) echo 9 ;;
     jobs/tickets-manuels.test.ts) echo 4 ;;
@@ -153,7 +162,7 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
-    jobs/parcours/redaction-envoi.test.ts) echo 13 ;;
+    jobs/parcours/redaction-envoi.test.ts) echo 43 ;;
     jobs/parcours/suite-futurlog.test.ts) echo 7 ;;
     jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
@@ -241,6 +250,9 @@ plancher_de() {
     store/revue-simulations.test.ts) echo 38 ;;
     store/simulations-texte.test.ts) echo 12 ;;
     store/sous-categories.test.ts) echo 9 ;;
+    store/spam.test.ts) echo 2 ;;
+    store/tickets-commande.test.ts) echo 4 ;;
+    jobs/parcours/suite-portail.test.ts) echo 9 ;;
     store/suivi-reclamation.test.ts) echo 15 ;;
     store/traitement.test.ts) echo 14 ;;
     store/validations.test.ts) echo 20 ;;

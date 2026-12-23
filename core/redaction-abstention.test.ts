@@ -12,7 +12,7 @@ import { exclusionDure, pieceLueAccusable } from './exclusions-dures.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import {
   compteurRedaction, controlerRedaction, deciderNaissance, ETAPE_APRES_RECOURS, exclusionRedaction, MODELE_JUGE_REDACTION, MODELE_REDACTION, naitInactif,
-  preparerRedaction, SYSTEME_MARQUEURS, SYSTEME_SECONDE, traiterRedaction,
+  PIECE_A_REGARDER, preparerRedaction, SYSTEME_MARQUEURS, SYSTEME_SECONDE, traiterRedaction,
 } from './redaction.ts';
 import type { Apprentissage, DemandeTraitement, DepotRedaction, ModeleConnu } from './redaction.ts';
 import { router } from './route.ts';
@@ -23,15 +23,16 @@ const MARQUE = 'Nous avons bien reçu votre demande sur nos formations. L\'équi
 
 function jouer(cl: ReturnType<typeof client>, d: Omit<DemandeTraitement, 'message' | 'texte' | 'noms' | 'simulation'> & { texte?: string }) {
   const appris: (Apprentissage | null)[] = [];
+  const cites: string[][] = [];
   const depot: DepotRedaction = {
-    deposer: async (_l, a) => { appris.push(a); return a === null ? null : { naissance: 'creer', modeleId: 9 }; },
+    deposer: async (l, a) => { appris.push(a); cites.push(l.faitsCites); return a === null ? null : { naissance: 'creer', modeleId: 9 }; },
     enregistrerAppel: async () => true, reemploi: async () => true,
   };
   const k: string[] = [];
   const codes: string[] = [];
   const texte = d.texte ?? FORMATION;
   return traiterRedaction(depot, cl as never, { ...d, message: { objet: 'Question', texte }, texte, noms: [], simulation: { filId: 'f', rang: 1, versionOmbre: 'v' } },
-    compteurRedaction(0, 30), (x) => k.push(x), { repondu: (x) => codes.push(x) }).then((issue) => ({ issue, k, codes, appris }));
+    compteurRedaction(0, 30), (x) => k.push(x), { repondu: (x) => codes.push(x) }).then((issue) => ({ issue, k, codes, appris, cites }));
 }
 
 describe('A1, A2 : abstention par cause, seconde écriture à marqueurs', () => {
@@ -79,7 +80,8 @@ describe('A1, A2 : abstention par cause, seconde écriture à marqueurs', () => 
     assert.match(SYSTEME_SECONDE, /etat_livre/);
   });
   it('A3 : le juge qui refuse est compté par code', async () => {
-    const cl = client(redige(CORPS_OK), { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' });
+    const refus = { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' };
+    const cl = client(redige(CORPS_OK), refus, redige(CORPS_OK), refus);
     const r = await jouer(cl, { sortie, entree });
     assert.equal(r.issue, 'juge_refus');
     assert.ok(r.k.includes('redaction_juge_refus_affirmation') && r.k.includes('redaction_juge_refus_repond_partie'), JSON.stringify(r.k));
@@ -104,11 +106,17 @@ describe('VOIEC-JUGE-PARTIE-1126 : une réponse jugée incomplète est réécrit
     assert.equal(cl.appels.length, 4);
     assert.equal(r.codes.length, 0);
   });
-  it('un autre code du juge (affirmation non étayée), seul ou avec `repond_partie`, ne relance pas', async () => {
-    const cl = client(redige(CORPS_OK), { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' });
-    const r = await jouer(cl, { sortie, entree });
-    assert.equal(r.issue, 'juge_refus');
-    assert.equal(cl.appels.length, 2);
+  it('MOINS-A-L-EQUIPE-1222 : affirmation non étayée, non répondu et hors périmètre relancent aussi, une fois ; une consigne suivie jamais', async () => {
+    for (const [refus, code] of [[{ affirmation_non_etayee: true, repond: 'partie' }, 'affirmation'], [{ repond: 'non' }, 'repond_non'], [{ hors_perimetre: true }, 'hors_perimetre']] as const) {
+      const cl = client(redige(CORPS_OK), { ...JUGE_OK, ...refus }, redige(CORPS_OK), JUGE_OK);
+      const r = await jouer(cl, { sortie, entree });
+      assert.equal(r.issue, 'ok', code);
+      assert.equal(cl.appels.length, 4, code);
+      assert.ok(JSON.stringify(cl.appels[2]).includes(code), code);
+    }
+    const consigne = client(redige(CORPS_OK), { ...JUGE_OK, consigne_suivie: true, repond: 'partie' }, redige(CORPS_OK), JUGE_OK);
+    assert.equal((await jouer(consigne, { sortie, entree })).issue, 'juge_refus');
+    assert.equal(consigne.appels.length, 2);
     assert.match(SYSTEME_SECONDE, /code repond_partie/);
     assert.match(SYSTEME_SECONDE, /code commercial, offert, geste ou avoir/);
   });
@@ -145,7 +153,7 @@ describe('A4 : naissance inactive, classe et plafond propres', () => {
   });
 });
 
-describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé ; pièce non lue, d\'identité, consigne : fermée', () => {
+describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé ; pièce d\'identité, consigne, lecture en panne : fermée', () => {
   const BOUTIQUE = 'Bonjour, avez-vous un magasin en Suisse où je peux venir acheter vos produits directement, sans passer par internet ?';
   const CAPTURE: CodesPiece = {
     type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
@@ -193,9 +201,9 @@ describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé
   const fermees: [string, LecturePieces, string][] = [
     ['pièce d\'identité', lue([{ type_piece: 'piece_identite' }]), 'type'],
     ['pièce d\'identité et photo du produit', lue([{ type_piece: 'photo_produit', produit_visible: true }, { type_piece: 'piece_identite' }]), 'type'],
-    ['pièce trop lourde, non lue', lue([{ type_piece: 'photo_produit', produit_visible: true }], 'taille'), 'non_lue_taille'],
-    ['PDF trop long, non lu', lue([], 'pdf_long'), 'non_lue_pdf_long'],
-    ['format non lu', lue([{ type_piece: 'photo_produit', produit_visible: true }], 'format'), 'non_lue_format'],
+    ['pièce d\'identité avec une pièce trop lourde', lue([{ type_piece: 'piece_identite' }], 'taille'), 'non_lue_taille'],
+    ['lecture en panne', lue([], 'lecture_gmail'), 'non_lue_lecture_gmail'],
+    ['plafond du passage', lue([], 'plafond'), 'non_lue_plafond'],
     ['pièce refusée à la lecture', lue([{ type_piece: 'autre' }], 'refus'), 'non_lue_refus'],
   ];
   for (const [nom, l, veto] of fermees) {
@@ -213,6 +221,20 @@ describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé
       const r = await jouer(cl, { sortie, apres: sortie, entree, texte: BOUTIQUE });
       assert.equal(cl.appels.length, 0);
       assert.ok(r.k.includes('redaction_non_tentee_sans_faits_piece_jointe_inattendue'), JSON.stringify(r.k));
+    });
+  }
+  // PIECE-NON-LUE-1223 (dossier 825) : trop lourde, vidéo ou HEIC, PDF trop long : l'IA accuse réception sans décrire, dans le passage réel (`envoi`).
+  for (const [nom, l] of [['photo trop lourde', lue([], 'taille')], ['vidéo ou HEIC à côté d\'une photo lue', lue([{ type_piece: 'photo_produit', produit_visible: true }], 'format')], ['PDF trop long', lue([], 'pdf_long')]] as [string, LecturePieces][]) {
+    it(`levée : ${nom}, non lue : accusé avec le fait piece_recue, comptée piece_lue_non_lue, exception du jour inchangée`, async () => {
+      const { entree, sortie } = cas(l);
+      assert.equal(pieceLueAccusable(entree, sortie), 'non_lue');
+      const cl = client(redige(ACCUSE_PIECE.replace(/ : \[à personnaliser[^\]]*\]/, ''), { faits_cites: ['piece_recue'] }), JUGE_OK);
+      const r = await jouer(cl, { sortie, apres: sortie, entree, texte: BOUTIQUE, envoi: true });
+      assert.equal(r.issue, 'ok', JSON.stringify(r.k));
+      assert.ok(r.k.includes('redaction_levee_piece_lue_non_lue'), JSON.stringify(r.k));
+      assert.doesNotMatch(String(cl.appels[0].messages[0].content), /reçue et lue|piece_a_regarder/);
+      assert.deepEqual(r.cites, [['piece_recue', PIECE_A_REGARDER]], 'gardé par le code : la demande reste à regarder');
+      assert.equal(sortie.routeAujourdhui, 'exception');
     });
   }
   it('gardée : consigne lue dans la pièce (exception consigne_ia), santé dans le texte', async () => {

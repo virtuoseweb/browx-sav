@@ -310,7 +310,7 @@ export interface EntreesVerifiees {
   numeros: string[];
   // null : Shopify non lu (indisponible, ou demande sans cliente identifiée) ; la page le dit à part.
   shopify: { numero: string; commande: { creeeLe: string; annuleeLe: string | null; statutExpedition: string } | null; duClient: boolean }[] | null;
-  futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date }[];
+  futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date; renvoi?: string }[]; // renvoi : store/etats-futurlog.ts
   observations: { commande: string; etat: number; etatDepuis: Date; derniereVue: Date; livreeVue?: Date | null }[];
   tickets: { commande: string; statut: string; le: Date }[];
   // Lot « identité de la cliente » : les n° ne sont pas cités, ils ont été retrouvés (decisions.commandes_retrouvees) par l'adresse e-mail de la
@@ -344,6 +344,7 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
     }
     const f = e.futurlog.find((x) => x.commande === numero);
     const dates: number[] = [];
+    if (f?.renvoi !== undefined) faits.push({ texte: DEMANDE.renvoi(f.renvoi), source: 'futurlog' });
     if (f !== undefined) {
       const vues = new Set<string>();
       for (const c of f.expeditions.flatMap((x) => x.colis)) {
@@ -381,6 +382,8 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
 // --- « Ce que le service a fait » : la chronologie en mots, du plus ancien au plus récent ---
 // Lecture et tri du message, demande laissée à l'équipe (avec sa raison quand le motif en a une), réponses, brouillons d'essai, réponses de l'équipe,
 // marque « C'est réglé ». Les réclamations Futurlog sont dans « Ce que j'ai vérifié » ; alertes et opérations groupées restent à l'administration.
+// Code d'envoi de la voie C (`REDACTION`, `REDACTION:<id>` pour une reprise) : copie de core/redaction.ts estCodeRedaction, que cette page ne charge pas.
+const estCodeRedaction = (code: string | null): boolean => code !== null && (code === 'REDACTION' || code.startsWith('REDACTION:'));
 export interface ActionService { texte: string; le: Date; alerte: boolean }
 // Ce que la page lit en plus de la chronologie pour dire vrai (lot « Demandes justes ») : codes d'action de chaque décision, dernière ligne d'ombre, date de la
 // réponse tapée dans Gmail et dernière décision du routeur (celle que cette réponse couvre), jamais un texte de cliente.
@@ -397,6 +400,9 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
   const maintenant = ctx?.maintenant ?? new Date();
   // Une décision n'a « rien fait » que si aucun envoi, brouillon ni réclamation ne porte son identifiant : sinon la ligne de cet élément parle.
   const executee = (id: number): boolean => chronologie.some((x) => (x.genre === 'envoi' || x.genre === 'brouillon' || x.genre === 'ticket') && x.decisionId === id);
+  // RESUME-REPONSE-IA-1222 (dossiers 817 et 765) : aucune règle ne répondait, ou l'équipe tenait déjà la conversation, puis l'IA a répondu à la même décision :
+  // « la demande vous attend » serait faux. Un envoi annulé ou en échec ne compte pas (rien n'est parti, la demande attend vraiment l'équipe).
+  const reponduParIA = (id: number): boolean => chronologie.some((x) => x.genre === 'envoi' && x.decisionId === id && estCodeRedaction(x.codeMessage) && ['envoye', 'prevu', 'planifie'].includes(x.statut));
   for (const e of chronologie) {
     let texte: string | null = null;
     let alerte = false;
@@ -407,7 +413,8 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
         const m = raisonExacte(e.motif, { a: e.intentionA, b: e.intentionB, langue: e.langue, filDejaLu: dejaLu });
         // Vous aviez déjà répondu dans Gmail avant que le service lise le message : il n'a rien laissé, il n'avait rien à faire.
         // Le motif `fil_humain` le dit à lui seul (l'équipe avait déjà répondu à la lecture) : l'heure s'ajoute quand elle est connue, pour toute décision de ce motif.
-        if (e.motif === 'fil_humain' && dejaLu) texte = REPONSE_GMAIL.motifClienteApres; // la cliente a écrit après la réponse : « rien de laissé » serait faux
+        if (reponduParIA(e.id)) texte = DEMANDE.redigeeParIA;
+        else if (e.motif === 'fil_humain' && dejaLu) texte = REPONSE_GMAIL.motifClienteApres; // la cliente a écrit après la réponse : « rien de laissé » serait faux
         else if (e.motif === 'fil_humain') {
           const h = ctx?.reponseGmailLe;
           const connue = h != null && ctx?.derniereDecision === e.id && h.getTime() <= e.le.getTime();

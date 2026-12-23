@@ -1,11 +1,10 @@
 // États des tickets Futurlog relevés au portail MyFuturLog (migration 0061, jobs/portail-futurlog.ts). Écriture idempotente par n° de ticket ;
 // rattachement au dossier par le n° déjà connu dans `tickets.ticket_futurlog` (store/enquetes.ts dossierDuTicketFuturlog, la règle des e-mails
 // Futurlog), sinon par la commande liée quand un seul dossier ouvert la porte. Un ticket sans dossier reste relevé, non rattaché. Aucun texte libre.
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, inArray, isNotNull, sql } from 'drizzle-orm';
 import { requeteAlerteRecente, requeteEcrireAlerte } from './db.ts';
 import type { Db } from './db.ts';
 import { closEnSql } from './dossiers.ts';
-import { dossierDuTicketFuturlog } from './enquetes.ts';
 import { dossiers, tickets, ticketsPortail } from './schema.ts';
 import type { AUTEURS_TICKET_PORTAIL, STATUTS_TICKET_PORTAIL } from './schema.ts';
 
@@ -54,17 +53,32 @@ export async function marquerReleves(db: Pick<Db, 'update'>, numeros: string[], 
   await db.update(ticketsPortail).set({ releveLe }).where(inArray(ticketsPortail.ticketFuturlog, numeros));
 }
 
-export async function rattachementDuTicket(db: Pick<Db, 'select' | 'selectDistinct'>, t: Pick<TicketReleve, 'ticket' | 'commande'>, maintenant: Date): Promise<Rattachement> {
-  const parTicket = await dossierDuTicketFuturlog(db, t.ticket);
-  if (typeof parTicket === 'number') {
-    const [l] = await db.select({ id: tickets.id }).from(tickets)
-      .where(and(eq(tickets.ticketFuturlog, t.ticket), eq(tickets.dossierId, parTicket))).orderBy(desc(tickets.id)).limit(1);
-    return { dossierId: parTicket, ticketId: l?.id ?? null };
+// ACTUALISATION-1223 : rattachement de tous les tickets d'un relevé en deux lectures, au lieu de deux ou trois par ticket. Même règle pour un ticket que pour mille
+// (rattachementDuTicket passe par ici) : le dossier du n° déjà connu (deux dossiers pour un même n° : aucun rattachement deviné, ni par la commande), sinon le seul
+// dossier ouvert qui porte la commande.
+export async function rattachementsDesTickets(db: Pick<Db, 'select'>, lot: readonly Pick<TicketReleve, 'ticket' | 'commande'>[], maintenant: Date): Promise<Map<string, Rattachement>> {
+  if (lot.length === 0) return new Map();
+  const connus = new Map<string, { dossierId: number; ticketId: number }[]>();
+  for (const l of await db.select({ id: tickets.id, ticket: tickets.ticketFuturlog, dossierId: tickets.dossierId }).from(tickets)
+    .where(and(inArray(tickets.ticketFuturlog, lot.map((t) => t.ticket)), isNotNull(tickets.dossierId))).orderBy(desc(tickets.id))) {
+    connus.set(l.ticket!, [...(connus.get(l.ticket!) ?? []), { dossierId: l.dossierId!, ticketId: l.id }]);
   }
-  // Deux dossiers pour un même n° : aucun rattachement deviné, ni par la commande.
-  if (parTicket === 'ticket_ambigu' || t.commande === null) return { dossierId: null, ticketId: null };
-  const ouverts = await db.select({ id: dossiers.id }).from(dossiers).where(and(eq(dossiers.commande, t.commande), sql`not ${closEnSql(maintenant)}`)).limit(2);
-  return { dossierId: ouverts.length === 1 ? ouverts[0]!.id : null, ticketId: null };
+  const commandes = [...new Set(lot.flatMap((t) => (t.commande === null || connus.has(t.ticket) ? [] : [t.commande])))];
+  const ouverts = new Map<string, number[]>();
+  if (commandes.length > 0) {
+    for (const l of await db.select({ id: dossiers.id, commande: dossiers.commande }).from(dossiers).where(and(inArray(dossiers.commande, commandes), sql`not ${closEnSql(maintenant)}`))) {
+      ouverts.set(l.commande!, [...(ouverts.get(l.commande!) ?? []), l.id]);
+    }
+  }
+  return new Map(lot.map((t): [string, Rattachement] => {
+    const c = connus.get(t.ticket);
+    if (c !== undefined) return [t.ticket, new Set(c.map((x) => x.dossierId)).size === 1 ? c[0]! : { dossierId: null, ticketId: null }]; // le plus récent d'abord
+    const o = t.commande === null ? [] : ouverts.get(t.commande) ?? [];
+    return [t.ticket, { dossierId: o.length === 1 ? o[0]! : null, ticketId: null }];
+  }));
+}
+export async function rattachementDuTicket(db: Pick<Db, 'select'>, t: Pick<TicketReleve, 'ticket' | 'commande'>, maintenant: Date): Promise<Rattachement> {
+  return (await rattachementsDesTickets(db, [t], maintenant)).get(t.ticket)!;
 }
 
 // Upsert par n°. `dernier` absent (undefined) : seule la liste est écrite, le détail gardé reste (ticket reporté : `detail_maj_le` ancien, relu au
@@ -81,6 +95,25 @@ export function requeteEcrireReleve(db: Pick<Db, 'insert'>, t: TicketReleve, der
     target: ticketsPortail.ticketFuturlog,
     set: {
       ...liste, ...detail,
+      dossierId: sql`coalesce(excluded.dossier_id, ${ticketsPortail.dossierId})`, ticketId: sql`coalesce(excluded.ticket_id, ${ticketsPortail.ticketId})`,
+    },
+  });
+}
+
+// Liste seule de plusieurs tickets en une écriture (même effet que requeteEcrireReleve sans `dernier`) : le détail gardé et un rattachement connu restent. Un n°
+// rendu deux fois par la liste (page décalée pendant la lecture) n'est écrit qu'une fois, dans sa version la plus récente : Postgres refuse deux fois la même ligne.
+export async function ecrireListe(db: Pick<Db, 'insert'>, lot: readonly TicketReleve[], r: ReadonlyMap<string, Rattachement>, releveLe: Date): Promise<void> {
+  const uniques = new Map<string, TicketReleve>();
+  for (const t of lot) if (!((uniques.get(t.ticket)?.majLe.getTime() ?? 0) > t.majLe.getTime())) uniques.set(t.ticket, t);
+  if (uniques.size === 0) return;
+  await db.insert(ticketsPortail).values([...uniques.values()].map((t) => ({
+    ticketFuturlog: t.ticket, statut: t.statut, statutBrut: t.statutBrut, commande: t.commande, creeLe: t.creeLe, majLe: t.majLe, messages: t.messages, releveLe,
+    dossierId: r.get(t.ticket)?.dossierId ?? null, ticketId: r.get(t.ticket)?.ticketId ?? null,
+  }))).onConflictDoUpdate({
+    target: ticketsPortail.ticketFuturlog,
+    set: {
+      statut: sql`excluded.statut`, statutBrut: sql`excluded.statut_brut`, commande: sql`excluded.commande`, creeLe: sql`excluded.cree_le`, majLe: sql`excluded.maj_le`,
+      messages: sql`excluded.messages`, releveLe: sql`excluded.releve_le`,
       dossierId: sql`coalesce(excluded.dossier_id, ${ticketsPortail.dossierId})`, ticketId: sql`coalesce(excluded.ticket_id, ${ticketsPortail.ticketId})`,
     },
   });

@@ -56,6 +56,7 @@ function ColisFuturlog({ l, role, maintenant }: { l: LigneEtatFuturlog | undefin
   if (colis.length === 0) return <span className="secondaire" data-colis-futurlog="aucun">{LIVRAISON.aucunColis}</span>;
   return (
     <ul className="colis" data-colis-futurlog="oui">
+      {l?.renvoi !== undefined && <li data-renvoi={l.renvoi}><span className="fort">{LIVRAISON.renvoi} {l.renvoi}</span></li>}
       {colis.map((c, i) => {
         const envoi = jour(c.dateExpedition, maintenant);
         return (

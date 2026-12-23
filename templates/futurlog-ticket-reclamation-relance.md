@@ -1,22 +1,16 @@
 # Ticket Futurlog · relance réclamation colis (où est le colis)
 
-Flux `docs/flux-ou-est-mon-colis.md`. Relance du ticket F1 (`templates/futurlog-ticket-reclamation.md`), écrite le 2026-12-01 dans le ton des relances F4
-et F5 de la procédure Brow.X ; seules les accolades sont remplacées par des variables. Aucun texte libre généré, aucune date promise.
+Flux `docs/flux-ou-est-mon-colis.md`. Relance du ticket F1 (`templates/futurlog-ticket-reclamation.md`), écrite le 2026-12-01 et raccourcie le 2026-12-23 (demande de Brow.X) ; seules les accolades sont remplacées par des variables. Aucun texte libre généré, aucune date promise.
 
 Objet : `Relance – Réclamation commande {numero_commande} – Ticket {numero_ticket}`
 
 ```
 Bonjour,
 
-Nous revenons vers vous concernant notre réclamation pour la commande {numero_commande} (n° de suivi : {numero_suivi}), ouverte sous la référence {numero_ticket}.
+Toujours pas de réponse à notre réclamation pour la commande {numero_commande} (n° de suivi : {numero_suivi}), ouverte sous la référence {numero_ticket}.
 
-Nous n’avons pas encore eu de retour de votre part. Pourriez-vous nous indiquer où en est la réclamation et ce que vous savez du colis ?
+Merci de nous dire où elle en est et ce que vous savez du colis.
 
-Notre cliente est toujours dans l’attente d’une solution.
-
-Merci d’avance pour votre retour.
-
-Bien cordialement,
 L’équipe Brow.X Professionnel
 ```
 

@@ -584,12 +584,14 @@ describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { 
     assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, depuis), [B], 'B partage le dossier de A : lu aussi (une seule ancre)');
     await base.sql`delete from dossiers_fils where dossier_id = ${dossierId} and fil_id = ${B}`;
     assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, depuis), [B], 'B sans dossier commun : lu');
+    await base.sql`update decisions set motif = 'relance_dossier_suivi' where fil_id = ${B}`;
+    assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, depuis), [B], 'B, conversation neuve d\'une cliente déjà suivie : lue aussi');
     assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, new Date()), [], 'décision de B (59 minutes) plus ancienne que la fenêtre : non lu');
     await base.sql`update decisions set numeros_extraits = array['#15400'] where fil_id = ${B}`;
     assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, depuis), [], 'B cite un n° : hors de cette règle');
   });
   // Mutant du filtre `fil_humain` : une décision de la même cliente, sans n°, qui n'est PAS une reprise (autre motif) n'est le frère de personne.
-  it('S4 reprise : une décision sans n° de la même cliente dont le motif n\'est pas fil_humain n\'est pas lue', async () => {
+  it('S4 reprise : une décision sans n° de la même cliente dont le motif n\'est pas une reprise n\'est pas lue', async () => {
     const { filsReprisSansNumero } = await import('../store/relance-fil.ts');
     await decor();
     const [env] = await base.sql`select id from envois where fil_id = ${A}`;

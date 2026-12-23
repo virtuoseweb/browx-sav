@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, redactionEnvoyable } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -86,7 +86,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { BROUILLONS_BROWX, MESSAGES_ATTENTE, brouillonFerme } from '../core/route/types.ts';
-import type { CodeAction, CodeMessage } from '../core/route/types.ts';
+import type { CodeAction, CodeMessage, TicketsCommande } from '../core/route/types.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import { ficheDemandeLePays } from '../core/route/catalogue.ts';
 import { nomDuPays } from '../core/route/sources.ts';
@@ -96,14 +96,17 @@ import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonMan
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerAuto, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import { marquerFilLu } from '../connectors/gmail-lu.ts';
+import { sortirDuSpam } from '../connectors/gmail-spam.ts';
 import type { ConfigEnvoi, Courrier, CourrierAuto, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
+import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
+import { clesSuivies, entreesSuivies } from '../core/renvoi.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, montantsDeCommande, obtenirJeton } from '../connectors/shopify.ts';
@@ -209,6 +212,7 @@ export interface LigneAReconcilier {
   messageId: string;
   actions: CodeAction[];
   codeMessage: string; // réponse d'attente retrouvée envoyée : son exception (exceptionAttente)
+  redactionId?: number | null; // ATTENTE-IA-1222 : réponse de l'IA, son texte dit si elle fait attendre
   demandeurHache: string | null;
 }
 
@@ -269,6 +273,8 @@ export interface DepotEcriture {
   // F2, F3 (migration 0038) : validation humaine en cours du fil (store/validations.ts, validationDuFil), relue juste avant le ticket. Toujours posé
   // par depotReel ; absent : aucune validation, donc aucun ticket F2 ni F3.
   validation?(filId: string): Promise<ValidationLue | null>;
+  // COLIS-IMMOBILE-1223 : tickets Futurlog de la commande, ceux de l'équipe compris, relus juste avant d'ouvrir F1 (store/tickets-commande.ts). Toujours posée par depotReel.
+  ticketsDeLaCommande?(commande: string): Promise<TicketsCommande>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
   ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
@@ -626,6 +632,7 @@ export interface SuiviRelu {
   etats: number[]; // état de la commande puis de chaque colis, à l'échelle de etatFuturlog (35 lu 30, 50 lu 55), comme le routeur
   colise: boolean;
   colis: { numeroSuivi: string | null; url: string | null; dateExpedition: string | null; transporteur?: string | null }[]; // dateExpedition : ShippingDate (garde de T11 à l'état 40) ; transporteur : CarrierCode (T58)
+  renvoi?: true; // RENVOI-SUIVI-1223 : ces colis sont ceux d'un renvoi (`#19387BIS`), pas ceux de la commande d'origine
 }
 
 // Entrées Futurlog d'un n° : null si la commande est absente, a plusieurs entrées ou un code illisible (etatFuturlog, règle du routeur, R14 a).
@@ -747,10 +754,11 @@ export interface Ecriture {
   traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
-  executerDus(o?: { relances?: boolean }): Promise<void>;
+  executerDus(o?: { relances?: boolean; fil?: string }): Promise<void>; // `fil` : les envois dus de cette seule conversation (passage `fil`)
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : après les décisions du passage (e-mails et portail
   // relus), jamais en rejeu, ni pour un fil ou une campagne. `mailsLus` : lecture Gmail du passage complète ; `depuis` : début du passage.
   relancerFuturlog?(o: { mailsLus: boolean; depuis: Date }): Promise<void>;
+  lireMontants?(numero: string): Promise<LectureMontants | null>; // REMBOURSEMENT-PREPARE-1222 (lecture seule, store/remboursement-annonce.ts)
 }
 
 // Relecture du fil d'un geste confirmé (`apres` : messages postérieurs au message du geste, hors nos envois ; null : message introuvable, fermé comme un
@@ -818,7 +826,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // L'exception s'écrit dans la MÊME transaction que l'issue `envoye` : sinon le dossier sortirait de la file alors que personne n'a répondu. Clé
   // `attente:<Message-ID>` (store/tableau.ts, PREFIXES_EXECUTEUR), une par envoi ; jamais urgente. L'équipe répond depuis l'application
   // (jobs/envoi-manuel.ts, controlerFilManuel : cet envoi ne refuse pas sa réponse).
-  const estAttente = (code: string): boolean => (MESSAGES_ATTENTE as readonly string[]).includes(code);
+  // ATTENTE-IA-1222 : de même pour une réponse de l'IA qui annonce une vérification ou un geste (core/redaction.ts annonceUneSuite, texte relu par son id) ;
+  // illisible : tenue pour une attente (la demande reste visible, jamais une promesse sans personne).
+  const estAttente = async (l: { codeMessage: string; redactionId?: number | null }): Promise<boolean> => {
+    if ((MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage)) return true;
+    if (!estCodeRedaction(l.codeMessage)) return false;
+    const r = l.redactionId == null || o.redaction === undefined ? null : await o.redaction.relire(l.redactionId).catch(() => null);
+    return r === null || annonceUneSuite(r);
+  };
   const exceptionAttente = (l: { messageId: string; filId: string; demandeurHache: string | null }): ExceptionEnvoi => ({
     cle: `attente:${l.messageId}`, filId: l.filId, motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente (2026-11-16)', urgente: false,
     demandeurHache: l.demandeurHache,
@@ -958,6 +973,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
+    // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
+    if (code === 'F1' && o.depot.ticketsDeLaCommande !== undefined && (await o.depot.ticketsDeLaCommande(commande)) !== 'aucun') return ticketSansEmail(c, 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
@@ -1015,7 +1032,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (e instanceof ErreurAuthFuturlog) throw e;
         return { refus: 'suivi_illisible' };
       }
-      if (suivi === null || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
+      // RENVOI-SUIVI-1223 : commande renvoyée depuis, la réclamation parlerait du premier colis avec l'état du second.
+      if (suivi === null || suivi.renvoi === true || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
     }
     const id = await x.reserver();
     if (typeof id !== 'number') return { reservation: id };
@@ -1174,7 +1192,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // REDACTION-ENVOI-1220 : gabarit de la voie C retenu par le passage réel pour une exception (c.redaction). Chaque refus est compté
   // `redaction_envoi_<raison>` et ne planifie rien : la décision reste l'exception, à l'équipe (escalade). Planifiée, la ligne retire l'exception de
   // « à traiter » (la ligne d'envoi vaut suite, lue par la vue de l'équipe) ; annulée plus tard, elle y revient, avec l'exception de l'annulation.
-  async function planifierRedaction(c: ContexteDecision, redactionId: number): Promise<void> {
+  async function planifierRedaction(c: ContexteDecision, { id: redactionId, commande }: NonNullable<ContexteDecision['redaction']>): Promise<void> {
     const non = (raison: string): void => compter(`redaction_envoi_${raison}`);
     const rd = o.redaction;
     if (rd === undefined) return non('absent');
@@ -1189,7 +1207,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN' && !estRedactionDeReprise(l)) return non('fil_repris');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return non(`refuse_${refus}`);
-    const numero = numeroDuCas(c);
+    const numero = commande ?? numeroDuCas(c) ?? null; // COMMANDE-CONVERSATION-1223 : la commande des faits remis à l'IA d'abord (elle seule porte le texte et le suivi)
     if (corpsRedaction(l.gabarit!, null, numero, []) === null) return non('rendu');
     const ligne = {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
@@ -1208,7 +1226,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }
 
   async function planifierDecision(c: ContexteDecision): Promise<void> {
-    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction.id);
+    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction);
     const s = c.sortie;
     const code = s.codeMessage;
     // Moteur de conversation : seul un `moteur_choix` est planifié, et seulement si `moteur_envoi` (relu ici) vaut encore `envoi` ; toute autre étape `moteur_*`
@@ -1379,7 +1397,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   // REDACTION-ENVOI-1220 : rendu d'une ligne `REDACTION`, tout relu à l'instant (jamais un texte gardé sur la ligne `envois`) : la rédaction par son id (même
   // fil, issue `ok`, juge `accepte` sans code, gabarit sans marqueur), le filtre de la voie C rejoué, le prénom relu et la signature. Rend le motif, ou le rendu.
-  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string> {
+  // SUIVI-REPONSE-IA-1222 : rédaction d'une question de suivi (fait `suivi_joint`) : état et lien relus dans Futurlog à cet instant, ajoutés par le code. Futurlog
+  // illisible : `null`, la ligne attend le passage suivant (comme T11) ; lien ou état devenus impossibles à dire : l'équipe reprend.
+  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string | null> {
     const rd = o.redaction;
     if (rd === undefined || l.redactionId == null) return 'sans_redaction';
     const r = await rd.relire(l.redactionId);
@@ -1388,7 +1408,26 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Refus de la ligne relue : liste fermée de motifs (`issue_<x>` regroupés en `issue`), chacun avec son mot d'équipe (application/lib/motifs-executeur.ts).
     if (refus !== null) return refus.startsWith('issue_') ? 'issue' : refus;
     const texte = stripQuoted(message.texte);
-    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)]);
+    let suivi: string | null = null;
+    if (suiviAJoindre(r)) {
+      if (l.commande === null) return 'suivi';
+      let s: SuiviRelu | null;
+      try {
+        s = await o.outils.suivi(l.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthFuturlog) throw e;
+        compter('envoi_lecture_suivi_en_echec'); // reste planifie
+        journal(`fil ${hacherId(l.filId)} : relecture du suivi en échec (${cleErreurLecture(e)})`);
+        return null;
+      }
+      const lien = lienSuiviConforme(s?.colis);
+      // LIVRAISON-APRES-REPONSE-1222 : l'annonce de livraison ne part que si chaque colis est livré à cet instant.
+      const livre = s !== null && s.etats.length > 1 && s.etats.slice(1).every((e) => e === 90);
+      suivi = s === null || !lien.ok || (estAnnonceLivraison(r) && !livre) ? null : paragrapheSuivi(s.etats, lien.lien);
+      if (suivi === null) return 'suivi';
+      compter('redaction_suivi_joint');
+    }
+    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi);
     if (corps === null) return 'rendu';
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces: [] };
   }
@@ -1400,16 +1439,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
     const estRedaction = estCodeRedaction(code as string); // REDACTION-ENVOI-1220 (`REDACTION:<id>` : reprise) : gabarit de la voie C, relu par son id ci-dessous
+    // LIVRAISON-APRES-REPONSE-1222 : annonce de livraison : la cliente a déjà eu sa réponse, une annonce annulée ne demande rien à l'équipe (aucune exception).
+    const estAnnonce = estRedaction && l.redactionId != null && estAnnonceLivraison(await o.redaction?.relire(l.redactionId));
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
     // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
       // Une ligne `BASE` lève toujours une exception (K8) : la T15 ne suivra pas, la question reviendrait à personne.
-      if (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
+      if (estAnnonce || (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null)) await o.depot.annuler(l.id, detail);
       else {
         // Lot V5 (P4b) : la ligne d'un geste hérite des actions de la décision qui l'a préparé (F1 du T2) ; ce ticket n'est pas celui de CET e-mail,
         // l'exception reste celle du motif (jamais « ticket ouvert, e-mail à faire »).
-        await o.depot.annulerEtException(l.id, detail, exceptionLigne(geste === undefined ? l : { ...l, actions: [] }, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
+        await o.depot.annulerEtException(l.id, detail, exceptionLigne(geste === undefined && !estRedaction ? l : { ...l, actions: [] }, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
         compter('exception_envoi');
       }
       compter('envoi_annule');
@@ -1585,6 +1626,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         rendu = b;
       } else if (estRedaction) {
         const b = await rendreRedaction(l, prenom, message);
+        if (b === null) return;
         if (typeof b === 'string') return annuler(`redaction_${b}`);
         rendu = b;
       } else rendu = geste !== undefined && (geste.code === 'T13' || geste.code === 'T170' || geste.code === 'T180')
@@ -1693,8 +1735,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // des envois récents (FENETRE_JOURS, celle de R4), la réponse automatique est retenue et rendue à l'équipe, motif propre. Un brouillon seul de l'équipe retient aussi (motif du brouillon).
     // Frère introuvable (404) : ignoré ; autre lecture en échec : la ligne attend (relue au passage suivant).
     const depuisFenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS);
+    // AUTRES-CONVERSATIONS-1223 : une rédaction qui a relu une de ces conversations connaît ce que l'équipe y a écrit AVANT le message de la cliente ; celle-là ne la retient
+    // que par une réponse écrite depuis. Toute autre conversation reprise, jamais relue, retient comme avant.
+    const relus = new Set(estRedaction && l.redactionId != null ? filsRelusDe(await o.redaction?.relire(l.redactionId)) : []);
     const reprisSansNumero = await o.depot.filsReprisSansNumero?.(l.id, depuisFenetre) ?? [];
-    const dansReprise = await freresDansGmail(reprisSansNumero, depuisFenetre, l.filId, 'envoi');
+    const dansNonRelus = await freresDansGmail(reprisSansNumero.filter((x) => !relus.has(x)), depuisFenetre, l.filId, 'envoi');
+    const dansReprise = dansNonRelus ?? await freresDansGmail(reprisSansNumero.filter((x) => relus.has(x)), depuisClient, l.filId, 'envoi');
     if (dansReprise === 'attendre') return;
     if (dansReprise === 'reponse_deja_partie_autre_fil') return annuler('reponse_equipe_autre_conversation');
     // S4-REPRISE-BROUILLON-SEUL-NON-PROUVE (décision par délégation, docs/decisions-delegation.md) : un fil repris par un brouillon seul de l'équipe est décidé `fil_humain`
@@ -1729,14 +1775,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (sur && arretGmail(e)) throw e;
       return;
     }
-    if (estAttente(code)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
+    if (await estAttente(l)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
     else await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
     reels++;
     compter('envoi_envoye');
     return;
   }
 
-  async function executerDus(x: { relances?: boolean } = {}): Promise<void> {
+  async function executerDus(x: { relances?: boolean; fil?: string } = {}): Promise<void> {
     if (o.passageMode !== 'envoi') {
       compter('envoi_non_execute_mode');
       return;
@@ -1744,6 +1790,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const instant = o.outils.horloge();
     for (const l of ordreEnvois(await o.depot.dus(instant))) {
       if (coupe) break;
+      if (x.fil !== undefined && l.filId !== x.fil) continue;
       // Défaut 2 : une relance attend les décisions du passage (envois dus de fin) ; au début, elle reste due.
       if (x.relances === false && estCodeRelance(l.codeMessage)) {
         compter('relance_attend_les_decisions');
@@ -2993,7 +3040,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
         const issue: IssueEnvoi = { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) };
-        if (estAttente(l.codeMessage)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
+        if (await estAttente(l)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
         else await o.depot.issue(l.id, issue, ['prevu', 'ambigu']);
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {
@@ -3157,7 +3204,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (arretFuturlog(e)) throw e;
       return { manque: 'suivi_illisible' };
     }
-    const n = suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
+    // RENVOI-SUIVI-1223 : le ticket F1 porte sur le premier colis ; commande renvoyée depuis, le n° relu serait celui du renvoi : une personne relance, ou clôt.
+    const n = suivi?.renvoi !== true && suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
     return n === null || n === undefined || n.trim() === '' ? { manque: 'rendu_impossible' } : { ...base, numero_suivi: n };
   }
   async function pisteDuTicket(f: FaitsTicketRelance): Promise<Piste | 'arret'> {
@@ -3257,6 +3305,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   return {
     comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog, reclamationsCampagnes, traiterTicketsManuels,
+    ...(o.gestes === undefined ? {} : { lireMontants: (numero: string) => o.gestes!.outils.montants(numero) }),
     async apresDecision(c) {
       await planifier(c);
       await preparer(c);
@@ -3388,6 +3437,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async disjoncterMoteur() {
       await couperMoteurEnvoi(db);
     },
+    ticketsDeLaCommande: async (commande) => (await ticketsDesCommandes(db, [commande], new Date()))[commande] ?? 'inconnu',
     async porteT66(id, commande) {
       const [p] = await requeteParametre(db, CLE_REPONSE_RECLAMATION);
       if (deuxPositionsDeValeur(CLE_REPONSE_RECLAMATION, p?.valeur ?? null) !== 'auto') return 'reponse_reclamation_coupee';
@@ -3678,7 +3728,9 @@ export function lecteurSuivi(lire: () => Promise<ExpeditionFuturlog[]>): (comman
       expeditions = null;
       throw e;
     });
-    return suiviDe((await expeditions).get(commande));
+    const index = await expeditions;
+    const suivi = suiviDe(entreesSuivies(index)(commande)); // RENVOI-SUIVI-1223 : même colis que la décision
+    return suivi !== null && clesSuivies(index)(commande) !== commande ? { ...suivi, renvoi: true } : suivi;
   };
 }
 
@@ -3829,6 +3881,9 @@ export function depotReclamationsCampagneReel(db: Db, passageId: number, version
     issue: async (id, issue) => (await requeteIssueIntention(db, id, issue, passageId)).length > 0,
   };
 }
+
+// SPAM-REMONTE-1223 : seule écriture du passage hors de cet exécuteur, une étiquette (jobs/spam.ts, réglage `spam_remonte`, jamais en passage d'essai).
+export const sortirSpamReel = (token: string, messageId: string): Promise<void> => sortirDuSpam(token, messageId);
 
 // `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
 export async function ecritureReelle(

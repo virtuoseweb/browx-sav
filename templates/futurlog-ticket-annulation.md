@@ -2,14 +2,18 @@
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe. Fondement : Par délégation H9, sur le modèle des tickets F1 (templates/futurlog-ticket-reclamation.md) ; aucun ticket d’annulation dans le corpus.
 
+Texte raccourci le 2026-12-23 (demande de Brow.X : l’essentiel d’abord).
+
 Objet : `{order_number} - Annulation de commande`
 
 ```
 Bonjour,
 
-Nous vous contactons concernant la commande n°{order_number}. La cliente a demandé l’annulation de sa commande. Pourriez-vous, s’il vous plaît, arrêter sa préparation si elle n’est pas encore expédiée, puis nous confirmer l’annulation ou nous indiquer qu’elle est déjà partie ?
+Commande : {order_number}
 
-Merci d’avance.
+La cliente annule sa commande.
+
+Merci d’arrêter la préparation et de nous confirmer l’annulation, ou de nous dire si le colis est déjà parti.
 
 L’équipe Brow.X Professionnel
 ```

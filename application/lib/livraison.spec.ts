@@ -98,7 +98,7 @@ describe('panneau de la demande : le filtre est branché', () => {
   it('le bloc « Livraison et suivi » ne part que de numerosLivraisonAffichables, sans second affichage des colis Futurlog', () => {
     const src = readFileSync(fileURLToPath(new URL('../app/(app)/dossiers/[id]/vue-equipe.tsx', import.meta.url)), 'utf8');
     assert.match(src, /numerosLivraisonAffichables\(x\.verifiees\.numeros\.filter\(commandeAffichable\), fiches, x\.verifiees\.retrouvee\)\.map/);
-    assert.match(src, /<LivraisonSuivi numero=\{n\} role="equipe" avecFuturlog=\{false\} \/>/);
+    assert.match(src, /<LivraisonSuivi numero=\{n\} role="equipe" lectureP=\{livraisonDeLaPage\(n\)\} avecFuturlog=\{false\} \/>/);
   });
 });
 
@@ -176,6 +176,8 @@ describe('LivraisonVue', () => {
     assert.match(equipe, /98765/);
     assert.doesNotMatch(equipe, /MRE_24R|ENL_COL|title=/);
     assert.match(rendre({ l: base, role: 'admin', futurlog: { lue: true, ligne } }), /title="code MRE_24R"/);
+    assert.match(rendre({ l: base, role: 'equipe', futurlog: { lue: true, ligne: { ...ligne, renvoi: '15400BIS' } } }), /data-renvoi="15400BIS"[^]*Renvoi 15400BIS/, 'RENVOI-SUIVI-1223');
+    assert.doesNotMatch(equipe, /data-renvoi/);
     assert.match(rendre({ l: base, role: 'equipe', futurlog: { lue: true, ligne: undefined } }), /Futurlog n’a pas encore de colis/);
     assert.match(rendre({ l: base, role: 'equipe', futurlog: { lue: false, ligne: undefined } }), /pas pu lire Futurlog/);
   });

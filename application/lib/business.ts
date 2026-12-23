@@ -215,6 +215,10 @@ export type CibleShopify =
 const HANDLE = /^[a-z0-9][a-z0-9-]{0,60}$/i;
 const ID_NUMERIQUE = /^[1-9]\d{0,19}$/;
 
+// Lien d'un bouton « Commande #… dans Shopify » : route de l'application qui ouvre la page de la commande (app/api/commande-shopify) ; null sans boutique réglée.
+export const lienCommandeShopify = (handle: string, numero: string): string | null =>
+  adresseShopify(handle, { type: 'commande_numero', numero }) === null ? null : `/api/commande-shopify?numero=${encodeURIComponent(numero.trim())}`;
+
 export function adresseShopify(handle: string, cible: CibleShopify): string | null {
   if (typeof handle !== 'string' || !HANDLE.test(handle)) return null;
   const base = `https://admin.shopify.com/store/${handle}`;

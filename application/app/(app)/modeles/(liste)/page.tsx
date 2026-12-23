@@ -224,7 +224,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   return (
     <>
       <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
-        phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
+        phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>}
+        actions={<Link className="bouton bouton-secondaire" href="/modeles/futurlog" data-vers-futurlog>Réponses types Futurlog</Link>} />
       <ReglagesEcran ecran="reponses_types" q={recherche} />
       <FiltreReponsesTypes parties={[
         // Réunion du 2026-12-17 (« où sont mes réponses ? ») : celles de l'équipe d'abord, en tête de page dès qu'il y en a une.

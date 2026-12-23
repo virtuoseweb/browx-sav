@@ -237,7 +237,7 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
   });
   const MINUIT = new Date('2026-11-10T22:30:00Z'); // 23 h 30 à Paris : hors fenêtre d'envoi automatique
 
-  it('contre-revue L15, constat 1 : 23 h 30, ligne T6 planifiée hors fenêtre ⇒ elle bloque le message de l\'équipe ; la prise de main l\'annule (exception nommée), le message part, 0 envoi automatique', async () => {
+  it('contre-revue L15, constat 1 : 23 h 30, ligne T6 planifiée hors fenêtre ⇒ le message de l\'équipe la remplace (REPONSE-REMPLACEE-1223), il part, 0 envoi automatique', async () => {
     await base.sql`insert into parametres (cle, valeur) values ('envoi_manuel_actif', 'oui') on conflict (cle) do update set valeur = excluded.valeur`;
     await base.sql`delete from envois`;
     await base.sql`delete from envois_manuels`;
@@ -251,18 +251,12 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
     await auto.ecriture.executerDus();
     assert.deepEqual(auto.envoyes, [], 'hors fenêtre : rien ne part');
     assert.equal((await base.sql`select statut from envois where fil_id = ${ID}`)[0]!.statut, 'planifie');
-    // Avant la prise : le message de l'équipe est refusé (l'automatique planifié passe avant).
+    // Le message de l'équipe est accepté : la ligne planifiée est annulée, sans exception (l'équipe a répondu) ; il part au premier passage, à 23 h 30.
     const q = { auteur: 'membre@exemple.test', dossierId, filId: ID, texte: TEXTE_EQUIPE, maintenant: MINUIT };
-    assert.deepEqual(await preparerEnvoiManuel(depotEnvoiManuelReel(d), outilsManuel(), q), { issue: 'refus', code: 'reponse_automatique_en_attente', detail: null });
-    // Prise de main : la ligne est annulée dans la même transaction, avec son exception et sa trace.
-    assert.equal(await prendreLaMain(d, { auteur: 'membre@exemple.test', filId: ID, dossierId }), 'pris');
+    assert.equal((await preparerEnvoiManuel(depotEnvoiManuelReel(d), outilsManuel(), q)).issue, 'accepte');
     const [ligne] = await base.sql`select statut, detail from envois where fil_id = ${ID}`;
-    assert.deepEqual([ligne!.statut, ligne!.detail], ['annule', 'fil_repris']);
-    const ex = await base.sql`select motif, message_gmail from decisions where fil_id = ${ID} and message_gmail like 'envoi:%'`;
-    assert.deepEqual(ex.map((x) => x.motif), ['envoi_annule_fil_repris']);
-    // Le message de l'équipe est accepté, puis part au premier passage, à 23 h 30 : un seul envoi, celui de l'équipe.
-    const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(d), outilsManuel(), q);
-    assert.equal(issue.issue, 'accepte');
+    assert.deepEqual([ligne!.statut, ligne!.detail], ['annule', 'remplace_equipe']);
+    assert.equal((await base.sql`select id from decisions where fil_id = ${ID} and message_gmail like 'envoi:%'`).length, 0);
     const apres = await executeur(passageId, MINUIT, brouillonEquipe());
     await apres.ecriture.traiterManuels();
     await apres.ecriture.executerDus();
@@ -281,6 +275,8 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
     await prendreLaMain(d, { auteur: 'membre@exemple.test', filId: ID, dossierId });
     const lignes = await base.sql`select message_id, statut from envois where fil_id = ${ID} order by message_id`;
     assert.deepEqual(lignes.map((x) => [x.message_id, x.statut]), [['<amb@browx.example>', 'ambigu'], ['<pla@browx.example>', 'annule']]);
+    const ex = await base.sql`select motif from decisions where fil_id = ${ID} and message_gmail like 'envoi:%'`;
+    assert.deepEqual(ex.map((x) => x.motif), ['envoi_annule_fil_repris'], 'la prise de main sans message garde son exception nommée');
   });
 
   it('constat 4 : lever l\'arrêt est refusé au rôle équipe sur la vraie base (reserve_admin), le réglage et le journal ne changent pas ; l\'admin le peut', async () => {

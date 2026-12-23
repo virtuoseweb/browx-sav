@@ -49,6 +49,12 @@ export function messagesFuturlogDuFil({ tickets, manuels }: EchangesLus): Messag
   ].filter((m) => !vus.has(m.cle) && vus.add(m.cle) !== undefined).sort((a, b) => a.le.getTime() - b.le.getTime());
 }
 
+// Image collée dans un ticket Futurlog, restée en texte brut (`![](https://futurlog.zendesk.com/attachments/…)`) : dite en mots à l'affichage, sans lien
+// ni appel extérieur. Le texte gardé en base n'est pas touché ; une parenthèse dans le nom du fichier est permise, une ligne au plus.
+const IMAGE_FUTURLOG = /!\[[^\]\n]*\]\(\s*https?:\/\/futurlog\.zendesk\.com\/attachments\/(?:[^()\n]|\([^()\n]*\))*\)/gi;
+export const MENTION_IMAGE_FUTURLOG = '[image jointe dans le ticket]';
+export const sansImagesFuturlog = (texte: string): string => texte.replace(IMAGE_FUTURLOG, MENTION_IMAGE_FUTURLOG);
+
 export type Intercale<A, B> = { de: 'conversation'; x: A } | { de: 'futurlog'; x: B };
 
 // Fusion des deux listes, chacune déjà dans l'ordre du temps : l'ordre de la conversation ne change jamais ; `premier` (l'e-mail d'origine cité)

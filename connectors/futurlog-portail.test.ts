@@ -241,6 +241,19 @@ describe('portail MyFuturLog : liste et détail', () => {
         assert.deepEqual([une.pauses, une.p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests').length], [[], 1]);
       }
     });
+    // PORTAIL-PAGE-EN-PANNE-1223 : production, 23 décembre 2026, la page 53 en panne perdait les 52 pages lues.
+    it('une page plus loin en HTTP 500 qui dure : les pages d\'avant sont gardées, la page en panne est nommée ; session expirée sur cette page : arrêt', async () => {
+      const longue = Array.from({ length: 35 }, (_, i) => elementPortail(i + 1));
+      const enPanne = (statut: number) => {
+        const p = fauxPortail({ liste: longue, reponse: (chemin, corps) => (chemin === '/api/SupportRequest/GetAllSupportRequests' && (corps as { Page: number }).Page === 3 ? new Response('', { status: statut }) : null) });
+        return { ...configDe(p.fetch), pause: async () => {} };
+      };
+      const c = enPanne(500);
+      const lu = await listerTickets(c, await ouvrirSession(c), 60);
+      assert.deepEqual([lu.tickets.length, lu.pageEnPanne, lu.suiteInconnue], [20, 3, true]);
+      const x = enPanne(401);
+      await assert.rejects(async () => listerTickets(x, await ouvrirSession(x), 60), code('session_expiree'));
+    });
   });
   it('messages plus anciens : lus par curseur jusqu’au bout, sans doublon, dans l’ordre (FIL-FUTURLOG-1218)', async () => {
     const d = elementPortail(7, { SupportRequestMessages: { TotalRequestMessages: 4, OlderMessagesCursor: 'c1', SupportRequestMessages: [messagePortail(30, '2026-11-21T10:00:00Z', true, { Body: 'trois' })] } });

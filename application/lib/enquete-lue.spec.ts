@@ -10,6 +10,7 @@ import { dossiersAEnqueter } from '../../store/enquetes.ts';
 import * as s from '../../store/schema.ts';
 import { enqueteDeLaDemande } from './enquete-equipe.ts';
 import { lireEnqueteDemande } from './enquete-lue.ts';
+import { ENQUETE_EQUIPE } from './vocabulaire-equipe.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -45,9 +46,9 @@ describe('lecture de l\'enquête d\'une demande (lot D1, base réelle)', { skip:
     }).returning();
     return x!.id;
   };
-  const enquete = async (dossierId: number, decisionId: number, version: number, etat = 'expedie_en_cours') => {
+  const enquete = async (dossierId: number, decisionId: number, version: number, etat = 'expedie_en_cours', prochaineAction: 'attendre_transporteur' | 'repondre_client' | 'reprise_equipe' | 'relancer_futurlog' = 'attendre_transporteur') => {
     await base.db.insert(s.enquetes).values({
-      dossierId, decisionId, version, faits: ['futurlog_colis:55', 'ticket_futurlog:aucun'], etat, prochaineAction: 'attendre_transporteur',
+      dossierId, decisionId, version, faits: ['futurlog_colis:55', 'ticket_futurlog:aucun'], etat, prochaineAction,
       modeleConseille: 'T1', confiance: 95, empreinte: EMPREINTE, modeleIa: 'claude-sonnet-5-5', luLe: h(1),
     });
   };
@@ -141,5 +142,48 @@ describe('lecture de l\'enquête d\'une demande (lot D1, base réelle)', { skip:
     assert.equal((await lire(d.id)).traitee, true, 'sans message depuis 31 jours');
     await base.sql`update dossiers set maj_le = ${h(24 * 29).toISOString()} where id = ${d.id}`;
     assert.equal((await lire(d.id)).traitee, false, '29 jours : encore ouverte');
+  });
+
+  it('réponse de l\'IA partie pour la dernière décision (`REDACTION`, `REDACTION:<id>`) : « repondre_client » et « reprise_equipe » deviennent « l\'IA a répondu »', async () => {
+    await interrupteur('oui');
+    const envoyer = async (d: { id: number; filId: string }, decisionId: number, code: string, statut: 'envoye' | 'annule' | 'planifie') => {
+      n += 1;
+      await base.db.insert(s.envois).values({
+        passageId: passage, decisionId, filId: d.filId, messageGmail: `m-env-${n}`, codeMessage: code as never, modele: 'redaction', messageId: `<e-${n}@example.test>`,
+        statut, redactionId: code.startsWith('REDACTION') ? n : null,
+      });
+    };
+    for (const [code, statut] of [['REDACTION', 'envoye'], ['REDACTION:41', 'envoye'], ['REDACTION', 'planifie']] as const) for (const action of ['repondre_client', 'reprise_equipe'] as const) {
+      const d = await dossier();
+      const x = await decision(d, `m-ia-${n}`, h(3));
+      await enquete(d.id, x, 1, 'expedie_en_cours', action);
+      assert.equal((await lire(d.id)).repondueParIA, false, 'témoin : rien d\'envoyé');
+      await envoyer(d, x, code, statut);
+      const l = await lire(d.id);
+      assert.equal(l.repondueParIA, true, `${code} ${statut}`);
+      assert.equal(enqueteDeLaDemande(l, false)?.action, ENQUETE_EQUIPE.repondueParIA, `${code} ${action}`);
+    }
+    // Une autre action (réclamation) reste, même avec une réponse de l'IA partie.
+    const relance = await dossier();
+    const y = await decision(relance, 'm-ia-relance', h(3));
+    await enquete(relance.id, y, 1, 'expedie_en_cours', 'relancer_futurlog');
+    await envoyer(relance, y, 'REDACTION', 'envoye');
+    assert.equal(enqueteDeLaDemande(await lire(relance.id), false)?.action, ENQUETE_EQUIPE.actions.relancer_futurlog);
+    // Pas partie (annulée), pas la voie C, ou partie pour une décision plus ancienne : rien ne change.
+    for (const [code, statut] of [['REDACTION', 'annule'], ['T1', 'envoye']] as const) {
+      const d = await dossier();
+      const x = await decision(d, `m-non-${n}`, h(3));
+      await enquete(d.id, x, 1, 'expedie_en_cours', 'repondre_client');
+      await envoyer(d, x, code, statut);
+      const l = await lire(d.id);
+      assert.equal(l.repondueParIA, false, `${code} ${statut}`);
+      assert.equal(enqueteDeLaDemande(l, false)?.action, ENQUETE_EQUIPE.actions.repondre_client, `${code} ${statut}`);
+    }
+    const ancienne = await dossier();
+    const avant = await decision(ancienne, 'm-anc-1', h(5));
+    await envoyer(ancienne, avant, 'REDACTION', 'envoye');
+    const apres = await decision(ancienne, 'm-anc-2', h(2));
+    await enquete(ancienne.id, apres, 1, 'expedie_en_cours', 'repondre_client');
+    assert.equal((await lire(ancienne.id)).repondueParIA, false, 'réponse d\'une décision plus ancienne');
   });
 });

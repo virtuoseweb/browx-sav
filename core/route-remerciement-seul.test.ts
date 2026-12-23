@@ -3,7 +3,7 @@
 // Données fictives seulement.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { remerciementSeul, router } from './route.ts';
+import { MOTIF_MERCI, merciApresReponse, remerciementSeul, router } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 
 const msg = (texte: string, over: { imagesEnLigneKo?: number[]; piecesJointes?: number } = {}) => ({ texte, imagesEnLigneKo: over.imagesEnLigneKo ?? [], piecesJointes: over.piecesJointes ?? 0 });
@@ -87,5 +87,70 @@ describe('L2-MERCI-SOUS-RE : « Merci » sous un objet « Re: », par le routeur
   });
   it('« Re: » avec un message postérieur qui n’est pas un remerciement : pas une clôture', () => {
     assert.notEqual(decider('Re: Votre annulation', 'Merci', { messages: ['Où est mon colis', 'Merci'] }).motif, 'cloture_formule');
+  });
+});
+
+// MERCI-APRES-REPONSE-1223 : conversation reprise par l'équipe (HUMAIN), ou conversation neuve d'une cliente à qui l'équipe a déjà répondu ailleurs.
+describe('un merci après la réponse de l\'équipe ne lui rend pas la demande', () => {
+  const sansDemande = (): SortieClassifieur => ({ ...classifieur(), intention: 'sans_demande' });
+  const entree = (texte: string, over: Partial<Entree> = {}): Entree => ({
+    contexte: {
+      maintenant: '2026-11-10T11:00:00+01:00', mode: 'a', passage: '11h', fermetureDeclaree: false, rangDansPassage: null, plafondParPassage: null,
+      ticketF1: null, rebondNotreEnvoi: false, ticketF1Ouvert: false, merciFermeActif: true,
+    },
+    canal: 'email', categorie: null, objet: 'Re: Ma commande', messages: [{ texte, recuLe: '2026-11-10T09:00:00+01:00' }], texteMasque: '', piecesJointes: 0, imagesEnLigneKo: [], exclusion: null,
+    expediteur: { adresseBrowX: false, authentifie: true, replyToDifferent: false, nomAffichage: null },
+    fil: {
+      etat: 'HUMAIN', messagesSortants: 1, modeleDejaEnvoye: null, messageOrigine: null, precisionVariante: null, numeroDossier: null, dossier: null,
+      validationHumaine: false, messageHumainPosterieurAValidation: false, dossierDejaTicket: false, t6Envoye: false, reponduParBrouillon: false, envoiAmbigu: null,
+    },
+    A: sansDemande(), B: sansDemande(), commandes: {}, autresCommandes: [], numerosConnusBase: [], historiqueEnvois: [], doublons: { autresFils: 0, elu: true }, corroboration: false,
+    ...over,
+  });
+  const jour = (e: Entree): string => { const s = router(e); return `${s.route}>${s.routeAujourdhui}/${s.motif}`; };
+  const LONG = 'Merci beaucoup pour votre geste. Et j\'en profite pour vous dire que je suis très satisfaite des produits ! Merci et belles fêtes de fin d\'année à vous.';
+  const RENDU = 'exception>exception/fil_humain';
+
+  it('formule seule, ou message lu sans demande par A et B : aucune action, la demande garde son état', () => {
+    assert.equal(jour(entree('Merci beaucoup', { A: null, B: null })), `aucune_action>aucune_action/${MOTIF_MERCI}`, 'sans lecture IA');
+    for (const t of [LONG, 'Bonjour, merci pour votre réponse, j\'ai bien reçu mon colis. Bonne journée']) assert.equal(jour(entree(t)), `aucune_action>aucune_action/${MOTIF_MERCI}`, t);
+  });
+  it('réglage fermé (cloture_sur_remerciement) : la demande revient à l\'équipe, sous son vrai motif', () => {
+    const e = entree(LONG);
+    delete e.contexte.merciFermeActif;
+    assert.equal(jour(e), `aucune_action>exception/${MOTIF_MERCI}`);
+  });
+  it('conversation neuve d\'une cliente suivie ailleurs : même règle ; sans suivi ailleurs, le routeur d\'avant', () => {
+    const neuf = entree(LONG);
+    neuf.fil = { ...neuf.fil, etat: 'NOUVEAU', messagesSortants: 0 };
+    neuf.contexte.relanceDossierSuivi = true;
+    assert.equal(jour(neuf), `aucune_action>aucune_action/${MOTIF_MERCI}`);
+    delete neuf.contexte.relanceDossierSuivi;
+    assert.notEqual(router(neuf).motif, MOTIF_MERCI);
+  });
+  it('merci seul en anglais ou en espagnol (503), même lu comme un suivi ; une demande avec : l\'équipe', () => {
+    for (const t of ['Hi Myriam, Thanks for the quick update regards Basheer', 'Thank you so much!', 'Hola, muchas gracias por su respuesta. Un saludo']) {
+      assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), `aucune_action>aucune_action/${MOTIF_MERCI}`, t);
+    }
+    for (const t of ['Thanks, when will it arrive', 'Thanks but I need a refund', 'Thank you?', 'Hi, thanks for the update, please cancel my order', 'Gracias, pero no ha llegado']) assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), RENDU, t);
+  });
+  it('merci étranger que ni A ni B ne lit sans demande, ou plainte tournée en merci : l\'équipe', () => {
+    assert.equal(jour(entree('Hola, muchas gracias', { A: classifieur(), B: classifieur() })), RENDU);
+    for (const t of ['Parcel lost, thanks', 'Never received, thank you', 'Thanks for nothing', 'Wrong item thanks']) assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), RENDU, t);
+    for (const t of ['Merci, je suis en attente du colis', 'Merci, il faut me répondre', 'Merci, il faudrait un geste']) assert.equal(jour(entree(t)), RENDU, t);
+  });
+  it('une demande, un manque, un doute ou une pièce : toujours l\'équipe', () => {
+    for (const t of [
+      'Merci, et mon colis ?', 'Merci pour votre réponse mais je veux être remboursée', 'Merci, je n\'ai toujours rien reçu', 'Merci de me rembourser', 'Merci, j\'attends votre retour',
+      'Merci, j\'ai une réaction allergique', 'Merci d\'annuler ma commande', `Merci beaucoup ${'pour votre aide '.repeat(25)}`, `Merci pour tout${CITATION}\n\nAnnulez aussi ma commande 15401 svp`,
+    ]) assert.equal(jour(entree(t)), RENDU, t);
+    assert.equal(jour(entree(LONG, { B: classifieur() })), RENDU, 'une seule lecture sans demande');
+    assert.equal(jour(entree(LONG, { A: { ...sansDemande(), intentionSeconde: 'suivi_colis' } })), RENDU, 'une seconde demande lue');
+    assert.equal(jour(entree(LONG, { A: null, B: null })), RENDU, 'non lu');
+    assert.equal(jour(entree(LONG, { piecesJointes: 1 })), 'exception>exception/fil_humain', 'une pièce');
+    const valide = entree('Merci');
+    valide.fil.validationHumaine = true;
+    assert.notEqual(router(valide).motif, MOTIF_MERCI, 'dossier validé par l\'équipe');
+    assert.equal(merciApresReponse({ ...entree('Merci', { A: null, B: null }), messages: [{ texte: 'Où est mon colis', recuLe: '' }, { texte: 'Merci', recuLe: '' }] } as Entree), false, 'une demande avant le merci');
   });
 });

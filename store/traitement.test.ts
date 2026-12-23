@@ -1,5 +1,5 @@
 // Traiter une exception, acquitter une alerte (lot L11). Deux parties :
-// 1. gardes de source, sans base : « traitée » et « acquittée » sont des états de vue, jamais lus par le moteur ;
+// 1. gardes de source, sans base : « traitée » et « acquittée » sont des états de vue, jamais lus par le moteur, sauf une lecture fermante nommée ;
 // 2. comportement sur une vraie base Postgres, joué seulement quand SAV_TEST_DATABASE_URL pointe une base locale jetable déjà migrée
 //    (node store/migrer.ts) ; sans elle, rien ne tourne (la suite racine n'a pas de base). Données synthétiques, tables vidées au début.
 import assert from 'node:assert/strict';
@@ -31,9 +31,16 @@ function fichiersDuMoteur(racine: string): string[] {
   for (const d of ['jobs', 'core', 'connectors', 'store']) parcourir(d);
   return sortie;
 }
+// TRAITEE-PAR-L-EQUIPE-1223, seules exceptions : la reprise lit « Traité » pour NE PAS répondre à une demande que l'équipe vient de clore à la main. Le texte
+// exact est exigé (un `not exists`, donc jamais une raison d'écrire) et retiré une seule fois : toute autre lecture de ces états reste refusée.
+const LECTURES_FERMANTES = new Map([['store/dernier-auteur.ts',
+  'sql`not exists (select 1 from "exceptions_traitees" "xt" join "decisions" "xm2" on "xm2"."id" = "xt"."decision_id" where "xm2"."fil_id" = ${fils.id} and "xt"."traitee_le" >= ${fils.dernierMessageLe})`'],
+  // SUITE-PORTAIL-1223, même règle : une demande marquée « Traité » après la nouvelle de Futurlog ne reçoit pas de suite.
+  ['store/redaction-envoi.ts', 'not exists (select 1 from exceptions_traitees xt join decisions d on d.id = xt.decision_id join dossiers_fils df on df.fil_id = d.fil_id where df.dossier_id = p.dossier_id and xt.traitee_le >= m.le)']]);
+const sansLectureFermante = (chemin: string, texte: string): string => texte.replace(LECTURES_FERMANTES.get(chemin) ?? '', () => '');
 // Fichiers du moteur qui mentionnent un état de vue ; store/ ne compte que ses modules « moteur » : la vue client, les envois manuels, etc. n'y touchent pas non plus.
 export function fautifs(racine: string, lire: (chemin: string) => string = (c) => readFileSync(`${racine}/${c}`, 'utf8')): string[] {
-  return fichiersDuMoteur(racine).filter((c) => ETATS_DE_VUE.test(lire(c)));
+  return fichiersDuMoteur(racine).filter((c) => ETATS_DE_VUE.test(sansLectureFermante(c, lire(c))));
 }
 
 describe('aucune fuite dans le moteur : traitée et acquittée sont des états de vue', () => {
@@ -48,6 +55,16 @@ describe('aucune fuite dans le moteur : traitée et acquittée sont des états d
       for (const mot of ['alertes.acquitteeLe', 'exceptionsTraitees', 'acquittee_par', 'exceptions_traitees']) {
         assert.deepEqual(fautifs(RACINE, (x) => (x === c ? `// ${mot}` : '')), [c], `${c} ${mot}`);
       }
+    }
+  });
+
+  it('la lecture fermante permise existe, une seule fois, et n\'en couvre aucune autre', () => {
+    for (const [c, texte] of LECTURES_FERMANTES) {
+      const source = readFileSync(`${RACINE}/${c}`, 'utf8');
+      assert.equal(source.split(texte).length, 2, c);
+      assert.deepEqual(fautifs(RACINE, (x) => (x === c ? `${source}\n// exceptions_traitees` : '')), [c]);
+      assert.deepEqual(fautifs(RACINE, (x) => (x === c ? texte.replace('not exists', 'exists') : '')), [c]);
+      assert.deepEqual(fautifs(RACINE, (x) => (x === 'jobs/actions.ts' ? texte : '')), ['jobs/actions.ts']);
     }
   });
 

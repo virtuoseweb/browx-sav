@@ -96,8 +96,8 @@ import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.t
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { ETAT_LIVRE } from '../core/suivi-reclamation.ts';
 import { faitDeSuivi } from '../core/suivi-transporteur.ts';
-import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
-import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
+import { MENTION_PIECE, citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
+import { PIECE_MIN_KO, PREFIXES_REPONSE, estObjetNotification, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
 import { MARQUEUR_ZENDESK, SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
@@ -106,7 +106,7 @@ import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import type { ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import type { NomPassage } from '../core/route/calendrier.ts';
-import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
+import { chiffres, formaterNumero, numerosEcrits, numerosStricts } from '../core/route/numero.ts';
 import type {
   AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Manque, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
@@ -831,6 +831,16 @@ export function objetClassifieur(f: FilAnalyse): string {
   return r === forme(f.objet) ? f.objet : r.replace(/ {2,}/g, ' ').trim();
 }
 
+// OBJET-MESSAGE-1223 (829, 830) : e-mail dont le corps est vide une fois le pied et la citation retirés, message écrit en entier dans l'objet. Remis au rédacteur comme
+// texte (tous ses contrôles s'y appliquent). Jamais l'objet d'une réponse (« Re: »), d'une notification ou d'un formulaire, ni quelques mots (« Question »).
+const MOTS_OBJET_MESSAGE = 6;
+export function texteOuObjet(f: FilAnalyse): string {
+  const t = texteClassifieur(f);
+  if (stripQuoted(t).trim() !== '' || f.canal !== 'email') return t;
+  const o = objetClassifieur(f).trim();
+  return PREFIXES_REPONSE.test(o) || estObjetNotification(o) || o.split(/\s+/).length < MOTS_OBJET_MESSAGE ? t : o;
+}
+
 // N° à lire : extracteur strict du routeur sur l'objet et l'unité, plus les n° cités par A et B ('#15400').
 export function numerosCites(f: FilAnalyse, A: SortieClassifieur | null, B: SortieClassifieur | null): string[] {
   const n = new Set(numerosStricts([f.objet, texteUnite(f)].join('\n\n'))); // ligne vide : deux paragraphes, comme dans le routeur
@@ -1081,6 +1091,8 @@ export function livraisonBornee(obs: PaireObservation | null, etatLu: number | u
 
 export function commandeLue(l: LecturesCommande): CommandeLue {
   const exp = l.expeditions?.length === 1 ? l.expeditions[0]! : null;
+  // RENVOI-SUIVI-1223 : expédition d'un renvoi (`#19387BIS`, core/renvoi.ts). La livraison et le suivi lus dans Shopify sont ceux du premier colis : ignorés.
+  const renvoi = l.expeditions?.[0] !== undefined && l.expeditions[0].numero !== l.numero;
   const f = etatFuturlog(l.expeditions);
   const obs = l.observation;
   const colise = f?.colise ?? false;
@@ -1131,7 +1143,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     commandeIncomplete: l.erreurs === null || l.erreurs.has(l.numero),
     articleRecuEgalLigneCommandee: !(l.manqueParLignes && manque !== null),
     manque,
-    livreeLe: s.livraisonLe ?? livraisonBornee(obs, f?.etat, l.premierMessageLe ?? null),
+    livreeLe: (renvoi ? null : s.livraisonLe) ?? livraisonBornee(obs, f?.etat, l.premierMessageLe ?? null),
     lignes: s.lignes,
     casEnregistre: l.casEnregistre,
     emailIdentique: s.email !== null && l.demandeur !== '' && s.email === l.demandeur,
@@ -1139,6 +1151,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     codePostal: s.codePostal,
     raisonSociale: s.raisonSociale,
     prenom: s.prenom,
+    ...(renvoi ? { renvoi: true } : {}),
     // Lot D : lectures ajoutées, recopiées seulement quand le connecteur les a lues (une commande construite sans elles reste identique).
     ...(s.pays === undefined ? {} : { pays: s.pays }),
     ...(s.statutFinancier === undefined ? {} : { statutFinancier: s.statutFinancier }),
@@ -1149,7 +1162,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     ...(s.lignesSku === undefined ? {} : { lignesSku: s.lignesSku }),
     // SUIVI-COLIS-1202 : événements Shopify lus avec la commande (même appel, aucune lecture de plus) ; posé seulement quand il y en a. La page
     // Colis Privé, elle, n'est lue que par le passage, sous sa porte (jobs/passage.ts lireSuivisTransporteur).
-    ...(s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),
+    ...(renvoi || s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),
   };
 }
 
@@ -1284,9 +1297,11 @@ export interface EtatStocke {
   // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
   conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
   reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
+  ticketsFuturlog?: Contexte['ticketsFuturlog']; // COLIS-IMMOBILE-1223 : tickets Futurlog par n° (store/tickets-commande.ts), jamais en rejeu
   // RELANCE-NOUVEAU-FIL-1219 : l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs),
   // lu par le passage seulement quand le fil cite un message de la boutique (FilAnalyse.citeBoutique). Jamais en rejeu. Absent : non lu.
   equipeAilleurs?: boolean;
+  spamAncien?: boolean; // SPAM-REMONTE-1223 : message sorti du Spam plus de trois jours après son arrivée (jobs/passage.ts)
 }
 
 export interface ValidationEntree {
@@ -1576,10 +1591,13 @@ export function construireEntree(p: ParametresEntree): Entree {
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
       ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
-      ...(f.citeBoutique === true && p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
+      ...(p.stocke.ticketsFuturlog === undefined ? {} : { ticketsFuturlog: p.stocke.ticketsFuturlog }),
+      ...(p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
+      ...(p.stocke.spamAncien === true ? { spamAncien: true } : {}),
       ...(p.reglages === undefined ? {} : {
         reponseReclamationActive: p.reglages.reponseReclamation,
         clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,
+        ...(p.reglages.clotureFormule ? { merciFermeActif: true } : {}),
       }),
       ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
       ...(p.brouillonsOuverts === undefined || p.brouillonsOuverts.length === 0 ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
@@ -1654,18 +1672,37 @@ function sortieHorsRouteur(route: 'exception' | 'aucune_action', motif: string, 
   };
 }
 
+// COMMANDE-CONVERSATION-1223 : n° de commande écrits dans les messages du fil d'avant l'unité décidée (la cliente, le formulaire, l'équipe, le service),
+// citations retirées. La commande n'est retenue qu'après relecture (core/redaction.ts commandeDeLaConversation).
+export function numerosDesEchanges(fil: Pick<FilGmail, 'messages'>, avant: number, retirerCitations: (t: string) => string): string[] {
+  return [...new Set(fil.messages.filter((m) => m.date < avant).flatMap((m) => numerosEcrits(retirerCitations(m.texte))))];
+}
+
 // ESCALIER-REDACTION-1222 : échanges d'avant d'une conversation reprise par l'équipe, remis au rédacteur et au juge de la voie C (donnée, jamais une
 // consigne). Messages du fil d'avant l'unité décidée (`avant` : date en ms de son premier message), du plus ancien au plus récent, citations retirées, chacun borné ;
 // les ECHANGES_MAX derniers seulement. « Équipe » : un message de notre côté qui n'est pas un envoi du service ; « Service » : un envoi du service ;
 // « Cliente » : tout autre message. En mémoire seulement, jamais écrit ni journalisé. Null : aucun message d'avant.
 export const ECHANGES_MAX = 8;
 const ECHANGE_CARACTERES = 1200;
+// Messages remis à la rédaction : les ECHANGES_MAX derniers d'avant `avant`.
+const messagesRemis = (messages: FilGmail['messages'], avant: number): FilGmail['messages'] => messages.filter((m) => m.date < avant).slice(-ECHANGES_MAX);
 export function echangesDuFil(fil: Pick<FilGmail, 'messages'>, boite: string, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>, avant: number, retirerCitations: (t: string) => string): string | null {
-  const lignes = fil.messages.filter((m) => m.date < avant).slice(-ECHANGES_MAX).flatMap((m) => {
-    const t = retirerCitations(m.texte).replace(/\s+\n/g, '\n').trim();
+  const lignes = messagesRemis(fil.messages, avant).flatMap((m) => {
+    const ecrit = retirerCitations(m.texte).replace(/\s+\n/g, '\n').trim();
+    const court = ecrit.length > ECHANGE_CARACTERES ? `${ecrit.slice(0, ECHANGE_CARACTERES)}…` : ecrit;
+    const t = m.piecesJointes ? `${court}\n${MENTION_PIECE}`.trim() : court;
     if (t === '') return [];
     const qui = deLEquipe(m, boite) ? (estNotreEnvoi(m, nos) ? 'Service' : 'Équipe') : deNotreCoteBrut(m, boite) ? null : 'Cliente';
-    return qui === null ? [] : [`${qui} : ${t.length > ECHANGE_CARACTERES ? `${t.slice(0, ECHANGE_CARACTERES)}…` : t}`];
+    return qui === null ? [] : [`${qui} : ${t}`];
   });
   return lignes.length === 0 ? null : lignes.join('\n\n');
+}
+// AUTRES-CONVERSATIONS-1223 : parmi des conversations fusionnées, celles dont le dernier message de l'équipe est vraiment remis à la rédaction (coupée à
+// ECHANGES_MAX messages). Les autres n'ont pas été lues : la garde S4 les juge à l'envoi sur toute sa fenêtre.
+export function filsVraimentLus(fils: readonly Pick<FilGmail, 'id' | 'messages'>[], boite: string, avant: number, retirerCitations: (t: string) => string): string[] {
+  const remis = new Set(messagesRemis(fils.flatMap((f) => f.messages).sort((x, y) => x.date - y.date), avant));
+  return fils.filter((f) => {
+    const dernier = f.messages.filter((m) => m.date < avant && deLEquipe(m, boite)).sort((x, y) => x.date - y.date).at(-1);
+    return dernier !== undefined && remis.has(dernier) && retirerCitations(dernier.texte).trim() !== '';
+  }).map((f) => f.id);
 }

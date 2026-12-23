@@ -39,6 +39,9 @@ import { etatBoutonProposer } from '../../../../lib/proposer-base.ts';
 import { lirePositionGeste } from '../../../../../store/connaissance.ts';
 import type { PositionGeste } from '../../../../../store/connaissance-reglages.ts';
 import { texteAEnregistrer, valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
+import { livraisonDeLaPage } from '../../../../lib/livraison-page.ts';
+import { SANS_SUIVI, futurlogDesCommandes, suiviPourReponse } from '../../../../lib/suivi-reponse.ts';
+import type { SuiviReponse } from '../../../../lib/suivi-reponse.ts';
 import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
 import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
@@ -82,7 +85,8 @@ import { intercaler, messagesFuturlogDuFil } from '../../../../lib/fil-futurlog.
 import type { EchangesLus, MessageFuturlogDuFil } from '../../../../lib/fil-futurlog.ts';
 import { EnvoisProgrammes } from './envoi-programme.tsx';
 import { NotesDemande } from './notes.tsx';
-import { LiensDirects } from './liens-directs.tsx';
+import { LiensDirects, ticketsDuDossier } from './liens-directs.tsx';
+import { REPONSE_PREVUE, SUIVI_DIRECT } from '../../../../lib/vocabulaire-repondre.ts';
 import { numerosAffiches, profilCliente } from '../../../../lib/repere-demande.ts';
 import { TeteMessage, dateComplete } from './tete-message.tsx';
 import type { Qui } from './tete-message.tsx';
@@ -412,12 +416,26 @@ async function VuLe({ lecture, boite, demandeur }: { lecture: DonneesDemande['le
 // Shopify, Futurlog gardé), attendues ici sous Suspense ; une lecture en échec laisse la valeur vide, donc visible et bloquante, jamais inventée.
 type LectureGmailPage = Awaited<NonNullable<DonneesDemande['lecture']>> | null;
 type LectureShopifyPage = Awaited<NonNullable<DonneesDemande['shopify']>> | null;
-function valeursLues(x: DonneesDemande, lecture: LectureGmailPage, shopify: LectureShopifyPage): Valeurs {
+// Suivi du colis (réunion du 2026-12-23) : lu en direct dans Shopify, pour les seules commandes de la cliente ; Futurlog gardé complète.
+async function suiviLu(x: DonneesDemande, shopify: LectureShopifyPage): Promise<SuiviReponse & { renvoi?: string }> {
+  const fiches = shopify?.etat === 'ok' ? shopify.valeur.fiches.map((f) => ({ numero: f.numero, commande: f.commande, duClient: f.duClient })) : null;
+  const numeros = numerosLivraisonAffichables(x.verifiees.numeros.filter(commandeAffichable), fiches, x.verifiees.retrouvee);
+  // RENVOI-SUIVI-1223 : une commande renvoyée se suit par le colis de son renvoi (Futurlog), jamais par le premier envoi que Shopify garde.
+  const { lignes: futurlog, renvois } = futurlogDesCommandes(x.verifiees.futurlog, numeros);
+  if (renvois.length > 1) return SANS_SUIVI;
+  const lues = await Promise.all(numeros.filter((n) => renvois.every((r) => r.commande !== n)).map((n) => livraisonDeLaPage(n).catch(() => null)));
+  const suivi = suiviPourReponse(
+    lues.flatMap((l) => (l?.etat === 'ok' && l.valeur !== null ? [l.valeur] : [])), futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis)),
+    renvois.length === 0 ? null : renvois[0]!.expeditions.flatMap((e) => e.colis),
+  );
+  return { ...suivi, ...(renvois[0]?.renvoi === undefined ? {} : { renvoi: renvois[0].renvoi }) };
+}
+async function valeursLues(x: DonneesDemande, lecture: LectureGmailPage, shopify: LectureShopifyPage): Promise<Valeurs> {
   const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
   return valeursDeLaDemande({
     nomShopify: shopify?.etat === 'ok' ? (shopify.valeur.client?.nom ?? null) : null,
     nomGmail: derniere?.de ?? null, emailGmail: derniere?.adresse ?? null, commandes: x.verifiees.numeros,
-    suivis: x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis.map((c) => c.numeroSuivi))),
+    suivis: [], suivi: await suiviLu(x, shopify),
   });
 }
 
@@ -427,7 +445,7 @@ async function EnregistrerLu({ x, texte }: { x: DonneesDemande; texte: string })
     x.lecture === null ? null : x.lecture.catch(() => null),
     x.shopify === null ? null : x.shopify.catch(() => null),
   ]);
-  return <EnregistrerDepuisMessage texte={texte} valeurs={valeursLues(x, lecture, shopify)} />;
+  return <EnregistrerDepuisMessage texte={texte} valeurs={await valeursLues(x, lecture, shopify)} />;
 }
 
 async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
@@ -442,7 +460,7 @@ async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
   // Lot K6 : avec le geste « à confirmer », la réponse tirée de ce que le service sait reste possible quand le proposeur d'avant est coupé.
   const proposition = etatBoutonProposer(avant, geste);
   const colisLivre = x.verifiees.observations.some((o) => o.etat === 90 && x.verifiees.numeros.includes(o.commande));
-  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} colisLivre={colisLivre}
+  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={await valeursLues(x, lecture, shopify)} proposition={proposition} colisLivre={colisLivre}
     langue={await langueDeLaCliente(x, lecture)} traduireAuto={await reponsesDansLaLangue(db).catch(() => false)} />;
 }
 
@@ -464,7 +482,7 @@ export async function ReponseSimuleeLue({ x, fil }: { x: DonneesDemande; fil: st
     x.shopify === null ? null : x.shopify.catch(() => null),
     etatProposition(db, x.maintenant),
   ]);
-  return <ReponseSimulee dossierId={x.d.id} fil={fil} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} />;
+  return <ReponseSimulee dossierId={x.d.id} fil={fil} valeurs={await valeursLues(x, lecture, shopify)} proposition={proposition} />;
 }
 
 // REPONSE-PRETE-1216 : la réponse préparée par le passage (gardée en base, encore valable : aucun message ni envoi depuis) est posée dans le champ,
@@ -479,7 +497,7 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
       x.lecture === null ? null : x.lecture.catch(() => null),
       x.shopify === null ? null : x.shopify.catch(() => null),
     ]);
-    defaut = `${remplir(prete.gabarit, valeursLues(x, lecture, shopify)).texte}${TEXTE_PREREMPLI}`;
+    defaut = `${remplir(prete.gabarit, await valeursLues(x, lecture, shopify)).texte}${TEXTE_PREREMPLI}`;
   }
   const aVerifier = prete === null ? [] : [...new Set(prete.aVerifier.map((a) => a.extrait === null ? (DEMANDE.aVerifierGlobal[a.regle] ?? null) : `« ${a.extrait} »`).filter((t): t is string => t !== null))];
   // GESTES-CONSEILLES-AFFICHES-1219 : les gestes conseillés gardés avec le brouillon, en mots ; un code sans libellé n'est pas montré.
@@ -529,6 +547,7 @@ function Repondre({ x }: { x: DonneesDemande }) {
   const ordre = [...choix].sort((a, b) => (dernierRecu.get(b)?.getTime() ?? 0) - (dernierRecu.get(a)?.getTime() ?? 0));
   const attente = [...bloques.values()].filter((b) => EN_ATTENTE.has(b.statut));
   // Délai annoncé seulement s'il est connu : lancement accepté à l'instant (planifie), tournée (attente_planifie) ; sinon aucun délai.
+  const prevue = chronologie.some((e) => e.genre === 'envoi' && e.statut === 'planifie' && libres.includes(e.filId));
   const manuel = typeof x.recherche.manuel === 'string' ? x.recherche.manuel : null;
   const enAttente = manuel === 'planifie' ? DEMANDE.enAttente : manuel === 'attente_planifie' ? DEMANDE.enAttenteTournee : DEMANDE.enAttenteSansDelai;
   return (
@@ -559,10 +578,13 @@ function Repondre({ x }: { x: DonneesDemande }) {
         <Suspense fallback={<ChampReponse cle={`reponse-demande-${d.id}`} id="reponse-texte" nom="texte" etiquette={DEMANDE.champ} defaut={TEXTE_PREREMPLI} max={5000} decrit="reponse-aide" />}>
           <ChampAvecReponsePrete x={x} />
         </Suspense>
-        {x.verifiees.numeros.length > 0 && <Suspense fallback={null}><DocumentsLus x={x} /></Suspense>}
+        <Suspense fallback={null}><DocumentsLus x={x} /></Suspense>
+        {prevue && <p className="caption marge-nulle" data-reponse-prevue>{REPONSE_PREVUE}</p>}
         <p id="reponse-aide" className="caption secondaire marge-nulle">{DEMANDE.signature}{ouvert ? ` ${jeton ? DEMANDE.departImmediat : DEMANDE.departTournee}` : ''}</p>
         <div className="dm-envoyer">
-          <BoutonAction className="bouton bouton-principal" disabled={!ouvert} decrit={raison === null ? undefined : 'reponse-raison'} attributs={{ 'data-envoyer': '' }}>
+          {/* Ce qui manque au texte et coupe « Envoyer » : posé ici par components/reponses-types.tsx, juste au-dessus du bouton. */}
+          <div id="reponse-manque" role="status" className="dm-statut" />
+          <BoutonAction className="bouton bouton-principal" disabled={!ouvert} decrit={raison === null ? 'reponse-manque-texte' : 'reponse-raison'} attributs={{ 'data-envoyer': '' }}>
             {BOUTONS.envoyer}
           </BoutonAction>
           {raison !== null && <p id="reponse-raison" className="dm-raison marge-nulle" data-raison>{raison}</p>}
@@ -606,7 +628,7 @@ async function FaitsLus({ x }: { x: DonneesDemande }) {
       {numerosLivraisonAffichables(x.verifiees.numeros.filter(commandeAffichable), fiches, x.verifiees.retrouvee).map((n) => (
         <section key={n} className="dm-autres" data-livraison={n} aria-label={`${LIVRAISON.titre}, commande ${n}`}>
           <h3 className="dm-etiquette">{LIVRAISON.titre} · <span className="code">{n}</span></h3>
-          <Suspense fallback={<Squelette lignes={3} hauteur={24} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={n} role="equipe" avecFuturlog={false} /></Suspense>
+          <Suspense fallback={<Squelette lignes={3} hauteur={24} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={n} role="equipe" lectureP={livraisonDeLaPage(n)} avecFuturlog={false} /></Suspense>
         </section>
       ))}
     </>
@@ -619,7 +641,6 @@ function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode
   return (
     <PanneauRepliable resume={<span className="fort">{DEMANDE.verifie}</span>}>
       <div className="dm-panneau" data-verifie>
-        <LiensDirects commandes={x.verifiees.numeros} chronologie={x.chronologie} />
         {enquete}
         {sansCommande ? (enquete === null ? <p className="secondaire marge-nulle">{DEMANDE.sansCommande}</p> : null) : (
           <Suspense fallback={<ListeFaits entrees={{ ...x.verifiees, shopify: null }} shopify={null} maintenant={x.maintenant} />}>
@@ -652,6 +673,30 @@ function ColisRevenus({ x }: { x: DonneesDemande }) {
           <CelluleRetour numero={n} retours={r} />
         </section>
       ))}
+    </div>
+  );
+}
+
+// Réunion du 2026-12-23 : le suivi du colis et les liens vers Shopify et Futurlog en tête de la colonne de droite, hors du panneau replié.
+async function SuiviDirect({ x }: { x: DonneesDemande }) {
+  const s = await suiviLu(x, x.shopify === null ? null : await x.shopify.catch(() => null));
+  if (s.lien === null && s.numero === null) return null;
+  const libelle = [s.renvoi === undefined ? null : `${LIVRAISON.renvoi} ${s.renvoi}`, s.transporteur, s.numero].filter((v) => v !== null).join(' · ');
+  return (
+    <p className="dm-suivi-direct marge-nulle" data-suivi-direct>
+      {s.lien === null ? <span>{SUIVI_DIRECT.titre} : <span className="code">{libelle}</span></span> : (
+        <a href={s.lien} target="_blank" rel="noopener noreferrer" className="bouton bouton-secondaire">{SUIVI_DIRECT.suivre}{libelle === '' ? '' : <> · <strong>{libelle}</strong></>} ↗</a>
+      )}
+    </p>
+  );
+}
+
+function AccesDirects({ x }: { x: DonneesDemande }) {
+  if (x.verifiees.numeros.length === 0 && ticketsDuDossier(x.chronologie).length === 0) return null;
+  return (
+    <div className="dm-panneau" data-acces-directs>
+      <Suspense fallback={null}><SuiviDirect x={x} /></Suspense>
+      <LiensDirects commandes={x.verifiees.numeros} chronologie={x.chronologie} />
     </div>
   );
 }
@@ -808,9 +853,10 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           {demander}
           {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail.
               Sous Répondre (lot UI 5) : c'est l'historique et l'avis, pas le geste du moment ; Répondre arrivait après 1 000 px d'étapes. */}
-          <div className="dm-alerte-detail" data-alerte-detail>{service}</div>
+          <div className="dm-alerte-detail" data-alerte-detail={raison !== null ? 'laissee' : 'traitee'}>{service}</div>
         </div>
         <aside className="dm-cote">
+          <AccesDirects x={x} />
           <ColisRevenus x={x} />
           <Suspense fallback={null}><NotesDemande dossierId={d.id} commandes={x.verifiees.numeros} maintenant={maintenant} /></Suspense>
           <Verifie x={x} enquete={enquete} autres={autres} />

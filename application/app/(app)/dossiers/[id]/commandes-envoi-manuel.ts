@@ -10,6 +10,9 @@ import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts'
 import { causeRefusEnvoi } from '../../../../lib/demandes.ts';
 import { annulerEnvoiManuel, depotEnvoiManuelReel, outilsEnvoiManuelReels, preparerEnvoiManuel } from '../../../../lib/envoi-manuel.ts';
 import type { DocumentJoint } from '../../../../lib/envoi-manuel.ts';
+import { estAttestation, lireAttestation } from '../../../../lib/attestations.ts';
+import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
+import type { CleAttestation } from '../../../../lib/vocabulaire-factures.ts';
 import { TYPES_DOCUMENT } from '../../../../../core/facture.ts';
 import type { ModeFactures, TypeDocument } from '../../../../../core/facture.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
@@ -61,8 +64,11 @@ export async function repondre(f: FormData): Promise<void> {
   // REPONSE-PRETE-1216 : envoi parti de la réponse préparée (telle quelle ou retouchée), recalculé contre son gabarit gardé.
   const origine = base_ !== 'humain' ? base_
     : await origineReponsePrete((id) => gabaritReponsePrete(db, id), champ(f, 'reponse_prete'), dossierId, champ(f, 'texte'), TEXTE_PREREMPLI).catch(() => 'humain' as const);
-  const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
+  const reels = outilsEnvoiManuelReels(process.env);
+  const outils = reels === null ? null : { ...reels, attestationPdf: (cle: CleAttestation) => lireAttestation(cle, DOSSIER_MODELES_APP) };
+  const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outils, {
     auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine, documents: documentsJoints(f, await modeFactures(db).catch((): ModeFactures => 'simple')),
+    attestations: [...new Set(f.getAll('attestations').filter(estAttestation))],
     // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.
     ...(/^\d{1,15}$/.test(champ(f, 'vu')) ? { vu: Number(champ(f, 'vu')) } : {}),
     // SUITE-EQUIPE-1221 : dernier message du fil que la page montrait ; notre réponse déjà partie, le message devient une suite.

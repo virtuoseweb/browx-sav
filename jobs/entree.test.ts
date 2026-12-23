@@ -8,7 +8,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
   SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatSimuleLu, commandeAttendueSimulee, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
-  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
+  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, texteOuObjet, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
   origineDeLaDemande, texteClassifieurAvecOrigine,
 } from './entree.ts';
 import type { EtatStocke, FilAnalyse, LecturesCommande } from './entree.ts';
@@ -423,6 +423,15 @@ describe('commandeLue : valeurs prudentes', () => {
     assert.equal(c.carrierCode, 'CPR_STD');
     assert.equal(c.creeeIlYaJours, 8);
     assert.equal(c.expedieeIlYaJours, 7);
+  });
+
+  it('RENVOI-SUIVI-1223 : expédition d\'un renvoi : ni la livraison ni le suivi du premier colis, jamais « annulée » par l\'état du premier', () => {
+    const l = lectures({ shopify: shopify({ livraisonLe: '2026-11-07T08:00:00Z', suiviShopify: [{ etape: 'livre', le: '2026-11-07T08:00:00Z' }] }) });
+    const premier = commandeLue(l);
+    const renvoi = commandeLue({ ...l, expeditions: l.expeditions!.map((e) => ({ ...e, numero: `${e.numero}BIS` })) });
+    assert.notEqual(premier.livreeLe, null);
+    assert.equal('renvoi' in premier, false);
+    assert.deepEqual([renvoi.renvoi, renvoi.livreeLe, 'suiviTransporteur' in renvoi, renvoi.annulee], [true, null, false, false]);
   });
 
   it('SUIVI-COLIS-1202 : événements Shopify lus : fait « suivi transporteur » du plus récent ; absents ou vides : aucun fait', () => {
@@ -955,6 +964,13 @@ describe('retirerNomsDePieces et entrée de A et B', () => {
     const avec = { ...sans, piecesJointes: 1, objet: 'Re:  Photo colis.jpg  de 15400 ', nomsPieces: ['colis.jpg'] };
     assert.equal(objetClassifieur(avec), 'Re: Photo de 15400');
   });
+  it('texteOuObjet : corps réduit au pied de l\'iPhone et message écrit dans l\'objet : l\'objet est le texte ; « Re: », objet court ou corps écrit : le corps (829, 830)', () => {
+    const o = 'Bonjour, je souhaite recevoir ma commande à mon domicile, pourriez-vous modifier la livraison ?';
+    for (const pied of ['Отправлено с iPhone', 'Надіслано з iPhone', '\n\nОтправлено с  iPad\n', '']) assert.equal(texteOuObjet(retenu(fil(msg({ objet: o, texte: pied })))), o, pied);
+    for (const objet of [`Re: ${o}`, 'Question', 'Ma commande 15400']) assert.equal(texteOuObjet(retenu(fil(msg({ objet, texte: 'Отправлено с iPhone' })))), '', objet);
+    assert.equal(texteOuObjet(retenu(fil(msg({ objet: o, texte: 'Merci de me répondre.' })))), 'Merci de me répondre.');
+    assert.equal(texteOuObjet(retenu(fil(msg({ objet: o, texte: 'Отправлено с работы, где мой заказ?' })))), 'Отправлено с работы, где мой заказ?', 'une phrase n\'est pas un pied');
+  });
   it('texteClassifieur : une image en ligne nommée dans un fil sans pièce jointe laisse le texte tel que le lit le routeur', () => {
     const f = retenu(fil(msg({ texte: 'Bonjour, ma commande 15400 est cassée [image: colis.jpg] merci', piecesJointes: false })));
     const g = { ...f, nomsPieces: ['colis.jpg'] };
@@ -1390,5 +1406,30 @@ describe('texteDuLogisticien', () => {
     assert.equal(texteDuLogisticien(`Entête\n${MARQUEUR_ZENDESK}\n\nLe colis est retrouvé.\nLigne fictive\nAncien message`, 'ligne fictive'), 'Le colis est retrouvé.');
     assert.equal(texteDuLogisticien('sans marqueur', null), '');
     assert.equal(texteDuLogisticien(`${MARQUEUR_ZENDESK}\n${'a'.repeat(2000)}`, null).length, 1501);
+  });
+});
+
+// CASSE-PROCEDURE-1223 : une pièce envoyée plus haut dans la conversation est dite au rédacteur, sans son contenu.
+describe('echangesDuFil', () => {
+  it('message de la cliente avec pièce jointe : mention ajoutée, même sans texte ou coupé ; sans pièce, rien', async () => {
+    const { echangesDuFil } = await import('./entree.ts');
+    const { MENTION_PIECE } = await import('../core/anonymize.ts');
+    const lire = (...m: MessageGmail[]): string | null => echangesDuFil(fil(...m), BOITE, { messageIds: new Set(), gmailIds: new Set() }, Date.parse('2026-11-10T00:00:00Z'), (t) => t);
+    assert.equal(lire(msg({ texte: 'Le flacon est cassé.', piecesJointes: true }), msg({ de: BOITE, texte: 'Merci.' })), `Cliente : Le flacon est cassé.\n${MENTION_PIECE}\n\nÉquipe : Merci.`);
+    assert.equal(lire(msg({ texte: '', piecesJointes: true })), `Cliente : ${MENTION_PIECE}`);
+    assert.ok(lire(msg({ texte: 'a'.repeat(3000), piecesJointes: true }))!.endsWith(`…\n${MENTION_PIECE}`));
+    assert.equal(lire(msg({ texte: 'Bonjour' })), 'Cliente : Bonjour');
+  });
+  // AUTRES-CONVERSATIONS-1223 : huit messages au plus sont remis à la rédaction, deux conversations confondues.
+  it('filsVraimentLus : une conversation coupée par la limite, ou sans réponse de l\'équipe, n\'est pas « lue »', async () => {
+    const { ECHANGES_MAX, filsVraimentLus } = await import('./entree.ts');
+    const le = (h: number) => new Date(Date.parse('2026-11-09T00:00:00Z') + h * 3_600_000).toISOString();
+    const ancien = { id: 'ancien', messages: [msg({ date: le(1) }), msg({ de: BOITE, date: le(2), texte: 'Nous vous remboursons.' })] };
+    const recent = (n: number) => ({ id: 'recent', messages: Array.from({ length: n }, (_, i) => msg({ date: le(10 + i), ...(i === n - 1 ? { de: BOITE, texte: 'Voici le programme.' } : {}) })) });
+    const lus = (...f: { id: string; messages: MessageGmail[] }[]) => filsVraimentLus(f, BOITE, Date.parse(le(100)), (t) => t);
+    assert.deepEqual(lus(ancien, recent(ECHANGES_MAX)), ['recent']);
+    assert.deepEqual(lus(ancien, recent(ECHANGES_MAX - 1)), ['ancien', 'recent']);
+    assert.deepEqual(lus({ id: 'sans', messages: [msg({ date: le(1) })] }), []);
+    assert.deepEqual(filsVraimentLus([ancien], BOITE, Date.parse(le(1.5)), (t) => t), [], 'réponse écrite après le message de la cliente');
   });
 });

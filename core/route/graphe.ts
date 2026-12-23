@@ -84,6 +84,8 @@ export const GRAPHE: readonly Etape[] = [
     diag: ['etat_fil'],
     noeuds: [
       { id: 'adresse-brow-x', condition: 'Message d\'une adresse Brow.X', sorties: [x('adresse_brow_x_reprise_humaine', 'R11 b')] },
+      { id: 'merci-apres-reponse', condition: 'Un simple merci après la réponse de l\'équipe', sorties: [rien('remerciement_apres_reponse', 'R11 a, R2.3')], aussi: 'route du jour réglée : cloture_sur_remerciement à auto' },
+      { id: 'spam-ancien', condition: 'Message sorti du Spam plus de trois jours après son arrivée', sorties: [x('spam_ancien', 'R11 a, SPAM-REMONTE-1223')] },
       { id: 'fil-humain', condition: 'Fil repris par un humain', sorties: [x('fil_humain', 'R11 a')] },
       { id: 'relance-dossier-suivi', condition: 'Relance dans un fil neuf d\'un dossier que l\'équipe suit ailleurs', sorties: [x('relance_dossier_suivi', 'R11 a')] },
       { id: 'fil-clos', condition: 'Fil clos qui se rouvre', sorties: [x('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain')] },
@@ -531,6 +533,7 @@ export const GRAPHE: readonly Etape[] = [
     diag: ['table'],
     noeuds: [
       // Série 5, T66 (lot conversation, D-C4) : réclamation F1, F2 ou F3 ouverte pour la commande, identité confirmée.
+      { id: 'reclamation-renvoi', condition: 'Réclamation ouverte, commande renvoyée depuis', sorties: [x('etat_sans_ligne', 'série 5, T66, commande renvoyée depuis (RENVOI-SUIVI-1223)')] },
       { id: 'reclamation-deja', condition: 'Réclamation ouverte : T66 déjà envoyée', sorties: [x('reclamation_deja_repondue', 'série 5, T66')], gardeFou: 'idempotence' },
       { id: 'reclamation-mail', condition: 'Réclamation ouverte : mail de Futurlog reçu depuis', sorties: [x('reclamation_mail_futurlog_recu', 'série 5, T66')] },
       { id: 'reclamation-faible', condition: 'Réclamation ouverte, n° non ancré', sorties: [x('reclamation_commande_non_ancree', 'série 5, T66')], gardeFou: 'preuve' },
@@ -599,9 +602,14 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t184', condition: 'En transit, mouvement récent, sans lien conforme : T184 (ombre seule)', sorties: [envoi('modele_brow_x', 'T184', 'colis_en_acheminement_sans_lien', '§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-t187', condition: 'En transit, sans mouvement prouvé : T187, pris en charge (ombre seule)', sorties: [envoi('modele_brow_x', 'T187', 'colis_pris_en_charge_sans_mouvement', '§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-preuve', condition: 'Immobile, sans preuve du transporteur', sorties: [x('preuve_transporteur_absente', 'R14 b')], gardeFou: 'preuve', branche: 'suivi_colis' },
-      // SUIVI-COLIS-RECLAMATION (décision 27, 2026-12-02) : immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), ligne C en
-      // ombre seule ; une tentative échouée lue garde le nœud suivi-lu-tentative.
-      { id: 'suivi-lu-c', condition: 'Immobile selon le transporteur : ticket F1 puis T2 (ombre seule)', sorties: [envoi('flux_1_C', 'T2', 'colis_immobile_suivi_lu', '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)')], branche: 'suivi_colis' },
+      // SUIVI-COLIS-RECLAMATION (décision 27, 2026-12-02) : immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), ligne C ; une
+      // tentative échouée lue garde le nœud suivi-lu-tentative. COLIS-IMMOBILE-1223 : réelle quand les tickets Futurlog de la commande sont lus et qu'il n'y en a aucun.
+      { id: 'suivi-mouvement-lu', condition: 'Expédié depuis longtemps chez Futurlog, mouvement récent lu chez le transporteur', sorties: [x('mouvement_recent_cas_b', '§3.1 suivi 40/55/60, mouvement lu chez le transporteur (COLIS-IMMOBILE-1223)')], gardeFou: 'preuve', branche: 'suivi_colis' },
+      { id: 'suivi-ticket-existant', condition: 'Colis immobile, un ticket Futurlog porte déjà la commande', sorties: [x('ticket_futurlog_existant', '§3.1 ligne C, un ticket Futurlog porte déjà la commande (COLIS-IMMOBILE-1223)')], gardeFou: 'doublon', branche: 'suivi_colis' },
+      { id: 'suivi-immobile-renvoi', condition: 'Colis immobile, commande déjà renvoyée', sorties: [x('etat_sans_ligne', '§3.1 ligne C, commande déjà renvoyée (RENVOI-SUIVI-1223)')], branche: 'suivi_colis' },
+      { id: 'suivi-immobile-remboursement', condition: 'Colis immobile, remboursement demandé', sorties: [x('etat_sans_ligne', '§3.1 ligne C, remboursement demandé (COLIS-IMMOBILE-1223)')], branche: 'suivi_colis' },
+      { id: 'suivi-tickets-non-relus', condition: 'Colis immobile, tickets Futurlog non relus depuis une heure', sorties: [x('tickets_futurlog_non_relus', '§3.1 ligne C, relevé des tickets Futurlog trop ancien (COLIS-IMMOBILE-1223)')], gardeFou: 'doublon', branche: 'suivi_colis' },
+      { id: 'suivi-lu-c', condition: 'Immobile selon le transporteur : ticket F1 puis T2', sorties: [envoi('flux_1_C', 'T2', 'colis_immobile_suivi_lu', '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)')], branche: 'suivi_colis' },
       { id: 'suivi-f1-ambigu', condition: 'Ticket F1 déjà tenté, issue ambiguë', sorties: [x('ecriture_futurlog_ambigue', '§6')], gardeFou: 'idempotence', branche: 'suivi_colis' },
       {
         id: 'suivi-c',

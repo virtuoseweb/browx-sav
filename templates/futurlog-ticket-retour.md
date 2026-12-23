@@ -2,14 +2,18 @@
 
 Lot MODELES-MANQUANTS-1202 (2026-12-02), décision 28 de Simon : pour une annulation trop tardive, le service ouvre la réclamation Futurlog de retour. Texte tranché par délégation (H9), sur le modèle de F6 (`templates/futurlog-ticket-annulation.md`) ; aucun ticket de retour dans le corpus.
 
+Texte raccourci le 2026-12-23 (demande de Brow.X : l’essentiel d’abord).
+
 Objet : `{order_number} - Demande de retour`
 
 ```
 Bonjour,
 
-Nous vous contactons concernant la commande n°{order_number}. La cliente a demandé l’annulation de sa commande, déjà colisée ou expédiée. Pourriez-vous, s’il vous plaît, demander le retour du colis à notre entrepôt et nous prévenir dès son arrivée ?
+Commande : {order_number}
 
-Merci d’avance.
+La cliente a annulé sa commande, déjà colisée ou expédiée.
+
+Merci de demander le retour du colis à notre entrepôt et de nous prévenir dès son arrivée.
 
 L’équipe Brow.X Professionnel
 ```

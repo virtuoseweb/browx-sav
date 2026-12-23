@@ -1,5 +1,7 @@
 // Fil Futurlog reconstitué (FIL-FUTURLOG-1218, migration 0094) : messages publics des tickets lus au portail par le relevé du passage, et lecture du fil
-// d'un dossier pour l'application. Texte non fiable, affiché seulement : ni le routeur ni un envoi ne lisent ce module.
+// d'un dossier pour l'application. Texte non fiable : le routeur ne lit pas ce module.
+// Depuis SUITE-PORTAIL-1223 (Simon : « répondre quand on a une réponse »), le passage lit cette table pour écrire une suite à la cliente (store/redaction-envoi.ts ticketsASuivre,
+// core/suite-portail.ts) : trié en code, jamais recopié, jugé avant l'envoi.
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { messagesPortail, ticketsManuels } from './schema-fils.ts';

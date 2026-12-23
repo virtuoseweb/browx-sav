@@ -4,15 +4,20 @@
 // à recaler en ombre. Deux moments : critères de classification (désaccord, preuves invalides) dès la fin de l'exécution des décisions,
 // AVANT les envois dus du passage (controleAvantEnvoi : sinon ils partiraient avant l'ouverture) ; puis tous les critères en fin de
 // passage (clorePuisControler), sur les deux chemins de clôture (réussi ou en échec), car « 2 passages en échec » exige le passage clos.
-//  - A et B en désaccord sur plus de 25 % des décisions classées des 3 derniers jours ;
-//  - preuves invalides (motif preuve_invalide) sur plus de 3 % des décisions qui ont appelé les classifieurs ;
+//  - A et B en désaccord sur plus de 35 % des dossiers classés des 3 derniers jours ;
+//  - preuves invalides (motif preuve_invalide) sur plus de 3 % des dossiers qui ont appelé les classifieurs ;
 //  - 2 passages consécutifs en échec API ou JSON invalide (comptes echec_classifieur_*, panne passagère classification_reportee, ou arrêt
 //    classifieur_api / classifieur_json_invalide).
 // Portée : les deux premiers critères se mesurent globalement (ouverture de TOUS les flux, clé `precision` comprise) et par flux (le flux
 // d'une décision vient de fluxDeDecision, store/db.ts) ; un désaccord ou une preuve invalide sortent le plus souvent en route exception,
 // sans flux : le global est donc le critère qui les voit. Les passages en échec sont toujours globaux. Un flux déjà ouvert n'alerte pas
-// de nouveau. Dénominateur nul : rien ne se déclenche. Plancher de cas depuis le 2026-12-01 : au moins 2 cas (MIN_PREUVES_INVALIDES, MIN_DESACCORDS_AB) ET le taux
-// au-dessus du seuil ; un cas isolé s'écrit en « Alerte sans ouverture » (journal, résumé du passage) sans ouvrir. Les passages en échec ne sont pas un taux.
+// de nouveau. Dénominateur nul : rien ne se déclenche. Les passages en échec ne sont pas un taux.
+// Unité de compte depuis le 2026-12-23 (DISJONCTEUR-1223) : le DOSSIER, jamais le message. Une cliente qui écrit trois fois compte une fois (en désaccord dès
+// qu'un de ses messages l'est). Le 21 décembre, deux messages d'un même dossier sur 3 décisions avaient coupé le flux 1. Planchers : au moins 3 dossiers en
+// cause (MIN_DOSSIERS_EN_CAUSE) et, pour le désaccord global, au moins 10 dossiers classés (MIN_DOSSIERS_GLOBAL). Seuil du désaccord porté de 25 à 35 % : la
+// mesure du 23 novembre au 23 décembre donne 31 dossiers sur 209 (15 %) en régime normal, 33 % au pire sur 3 jours, et 30 des 31 étaient déjà partis à
+// l'équipe. Sous un plancher, un taux au-dessus du seuil s'écrit en « Alerte sans ouverture » (journal, résumé du passage) sans ouvrir. Sauf taux extrême : au-delà de
+// 60 % de désaccord (SEUIL_EXTREME_PCT) avec au moins 3 dossiers en cause, le plancher de 10 dossiers ne protège plus, le disjoncteur s'ouvre.
 // Réouverture : jamais automatique. CLI `node --env-file=.env jobs/disjoncteur.ts --ouvrir N|precision|tous` (arrêt manuel) ou
 // `--fermer N|precision|tous --accord-simon` ; l'accord explicite de Simon est exigé et noté dans l'alerte ; les autres conditions de
 // §8.4 (jeu d'or à 0 erreur d'action, 20 actions consécutives en ombre) restent à vérifier à la main. La fenêtre de mesure repart de la
@@ -28,12 +33,11 @@ import { ecrireResume } from './resume.ts';
 
 const JOUR_MS = 86_400_000;
 export const FENETRE_DISJONCTEUR_JOURS = 3;
-export const SEUIL_DESACCORD_AB_PCT = 25; // strictement au-dessus
+export const SEUIL_DESACCORD_AB_PCT = 35; // strictement au-dessus
 export const SEUIL_PREUVES_INVALIDES_PCT = 3; // strictement au-dessus
-// Minimum de cas (2026-12-01) : un taux ne vaut que si au moins 2 cas l'atteignent ; sans lui, 1 preuve invalide sur 15 décisions (6,7 %) ouvrait tous
-// les flux (production, 2026-11-25). Un cas isolé au-dessus du seuil reste une alerte visible (ligne du résumé et du journal), sans ouvrir.
-export const MIN_PREUVES_INVALIDES = 2;
-export const MIN_DESACCORDS_AB = 2;
+export const MIN_DOSSIERS_EN_CAUSE = 3; // dossiers distincts, désaccord et preuves invalides, portée globale et par flux
+export const MIN_DOSSIERS_GLOBAL = 10; // dossiers classés sous lesquels le désaccord global n'est pas un taux (week-end, jour férié)
+export const SEUIL_EXTREME_PCT = 60; // strictement au-dessus : ouvre même sous MIN_DOSSIERS_GLOBAL, jamais sous MIN_DOSSIERS_EN_CAUSE
 export const PASSAGES_ECHEC_CONSECUTIFS = 2;
 export const MOTIF_PREUVE_INVALIDE = 'preuve_invalide';
 const ECHEC_CLASSIFIEUR = /^echec_classifieur_[AB]_(?:api|json_invalide)$/;
@@ -47,6 +51,7 @@ export interface LigneDecision {
   intentionA: string | null;
   intentionB: string | null;
   tokensEntree: number | null;
+  dossierId: number | null; // null : décision d'avant les dossiers, comptée pour elle-même
 }
 
 export interface PassageLu {
@@ -65,20 +70,28 @@ export interface Declenchement {
   detail: string;
 }
 
-// Entiers seulement (aucune virgule flottante) : n / total > pct %, et au moins `min` cas (jamais un cas isolé sur un petit échantillon).
-export const depasse = (n: number, total: number, pct: number, min = 1): boolean => n >= min && total > 0 && n * 100 > total * pct;
+// Entiers seulement (aucune virgule flottante) : n / total > pct %, au moins `min` dossiers en cause et `minTotal` dossiers mesurés.
+export const depasse = (n: number, total: number, pct: number, min = 1, minTotal = 1): boolean => n >= min && total >= minTotal && n * 100 > total * pct;
 
-// Décisions où A et B ont tous deux répondu : désaccord = intentions différentes.
-// Pièce jointe non demandée : A et B lisent le texte pour la mesure seulement ; leur désaccord ne compte pas pour le service (store/categories.ts).
-export function desaccordAB(lignes: LigneDecision[]): { n: number; total: number } {
-  const classees = lignes.filter((l) => l.intentionA !== null && l.intentionB !== null && l.motif !== MOTIF_PIECE_NON_DEMANDEE);
-  return { n: classees.filter((l) => l.intentionA !== l.intentionB).length, total: classees.length };
+// Dossiers distincts d'une mesure ; `enCause` : au moins une de ses décisions l'est.
+function parDossier(lignes: LigneDecision[], enCause: (l: LigneDecision) => boolean): { n: number; total: number } {
+  const dossiers = new Map<number | string, boolean>();
+  lignes.forEach((l, i) => {
+    const cle = l.dossierId ?? `sans_dossier_${i}`;
+    dossiers.set(cle, (dossiers.get(cle) ?? false) || enCause(l));
+  });
+  return { n: [...dossiers.values()].filter(Boolean).length, total: dossiers.size };
 }
 
-// Décisions qui ont appelé les classifieurs (tokens écrits) : preuve invalide = motif preuve_invalide.
+// Dossiers où A et B ont tous deux répondu : désaccord = intentions différentes.
+// Pièce jointe non demandée : A et B lisent le texte pour la mesure seulement ; leur désaccord ne compte pas pour le service (store/categories.ts).
+export function desaccordAB(lignes: LigneDecision[]): { n: number; total: number } {
+  return parDossier(lignes.filter((l) => l.intentionA !== null && l.intentionB !== null && l.motif !== MOTIF_PIECE_NON_DEMANDEE), (l) => l.intentionA !== l.intentionB);
+}
+
+// Dossiers qui ont appelé les classifieurs (tokens écrits) : preuve invalide = motif preuve_invalide.
 export function preuvesInvalides(lignes: LigneDecision[]): { n: number; total: number } {
-  const appelees = lignes.filter((l) => l.tokensEntree !== null && l.motif !== MOTIF_PIECE_NON_DEMANDEE);
-  return { n: appelees.filter((l) => l.motif === MOTIF_PREUVE_INVALIDE).length, total: appelees.length };
+  return parDossier(lignes.filter((l) => l.tokensEntree !== null && l.motif !== MOTIF_PIECE_NON_DEMANDEE), (l) => l.motif === MOTIF_PREUVE_INVALIDE);
 }
 
 export function passageEnEchecClassifieur(p: Pick<PassageLu, 'comptes' | 'erreur'>): boolean {
@@ -94,23 +107,23 @@ export function echecsConsecutifs(passages: PassageLu[]): boolean {
 
 const fenetreTexte = `sur ${FENETRE_DISJONCTEUR_JOURS} j`;
 
+interface Mesure { critere: 'desaccord_ab' | 'preuves_invalides'; n: number; total: number; pct: number; minTotal: number }
+const mesures = (lignes: LigneDecision[], portee: string): Mesure[] => [
+  { critere: 'desaccord_ab', ...desaccordAB(lignes), pct: SEUIL_DESACCORD_AB_PCT, minTotal: portee === 'global' ? MIN_DOSSIERS_GLOBAL : 1 },
+  { critere: 'preuves_invalides', ...preuvesInvalides(lignes), pct: SEUIL_PREUVES_INVALIDES_PCT, minTotal: 1 },
+];
+
+const ouvreSur = (m: Mesure): boolean => depasse(m.n, m.total, m.pct, MIN_DOSSIERS_EN_CAUSE, m.minTotal) || depasse(m.n, m.total, SEUIL_EXTREME_PCT, MIN_DOSSIERS_EN_CAUSE);
+
 function criteresDeClassification(lignes: LigneDecision[], portee: string): Declenchement[] {
-  const sorties: Declenchement[] = [];
-  const d = desaccordAB(lignes);
-  if (depasse(d.n, d.total, SEUIL_DESACCORD_AB_PCT, MIN_DESACCORDS_AB)) sorties.push({ portee, critere: 'desaccord_ab', detail: `desaccord_ab ${d.n}/${d.total} > ${SEUIL_DESACCORD_AB_PCT} % ${fenetreTexte}` });
-  const p = preuvesInvalides(lignes);
-  if (depasse(p.n, p.total, SEUIL_PREUVES_INVALIDES_PCT, MIN_PREUVES_INVALIDES)) sorties.push({ portee, critere: 'preuves_invalides', detail: `preuves_invalides ${p.n}/${p.total} > ${SEUIL_PREUVES_INVALIDES_PCT} % ${fenetreTexte}` });
-  return sorties;
+  return mesures(lignes, portee).filter(ouvreSur)
+    .map((m) => ({ portee, critere: m.critere, detail: `${m.critere} ${m.n}/${m.total} dossiers > ${m.pct} % ${fenetreTexte}` }));
 }
 
-// Cas isolés : au-dessus du seuil mais sous le minimum de cas (portée globale seule). Alerte visible, aucune ouverture.
+// Au-dessus du seuil mais sous un plancher (portée globale seule). Alerte visible, aucune ouverture.
 export function casIsoles(lignes: LigneDecision[]): string[] {
-  const sorties: string[] = [];
-  const d = desaccordAB(lignes);
-  if (d.n > 0 && d.n < MIN_DESACCORDS_AB && depasse(d.n, d.total, SEUIL_DESACCORD_AB_PCT)) sorties.push(`desaccord_ab ${d.n}/${d.total} : cas isolé (minimum ${MIN_DESACCORDS_AB}), disjoncteur non ouvert`);
-  const p = preuvesInvalides(lignes);
-  if (p.n > 0 && p.n < MIN_PREUVES_INVALIDES && depasse(p.n, p.total, SEUIL_PREUVES_INVALIDES_PCT)) sorties.push(`preuves_invalides ${p.n}/${p.total} : cas isolé (minimum ${MIN_PREUVES_INVALIDES}), disjoncteur non ouvert`);
-  return sorties;
+  return mesures(lignes, 'global').filter((m) => depasse(m.n, m.total, m.pct) && !ouvreSur(m))
+    .map((m) => `${m.critere} ${m.n}/${m.total} dossiers : trop peu de cas (minimum ${MIN_DOSSIERS_EN_CAUSE}${m.minTotal > 1 ? ` sur ${m.minTotal}` : ''}), disjoncteur non ouvert`);
 }
 
 // Critères atteints, sans tenir compte de l'état actuel : globaux d'abord, puis par flux. `parFlux` : les lignes de chaque flux quand leur

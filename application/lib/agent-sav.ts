@@ -31,7 +31,8 @@ import {
 import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../store/agent.ts';
 import { enregistrerAppel } from '../../store/appels-ia.ts';
 import { identiteDuDossier } from '../../store/identite.ts';
-import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
+import { etatsFuturlogDe } from '../../store/etats-futurlog.ts';
+import { decisions, dossiers, dossiersFils, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { CLE_RELEVE_RETOURS, retoursFuturlog } from '../../store/schema-logistique.ts';
 import { derniereLecture } from '../../store/logistique.ts';
 import { etatRetour } from './logistique.ts';
@@ -157,7 +158,7 @@ const STATUT_RECLAMATION: Record<string, string> = { prevu: 'prévue', cree: 'ou
 
 // Textes fixes que l'équipe peut lire (garde des mots interdits, lib/agent-sav.spec.ts).
 export const TEXTES_FIXES_AGENT: readonly string[] = [
-  REPLI, ...Object.values(LIBELLE_SOURCE), ...Object.values(ENQUETE_EQUIPE.etats), ...Object.values(ENQUETE_EQUIPE.actions), ENQUETE_EQUIPE.aConfirmer, ...Object.values(STATUT_RECLAMATION),
+  REPLI, ...Object.values(LIBELLE_SOURCE), ...Object.values(ENQUETE_EQUIPE.etats), ...Object.values(ENQUETE_EQUIPE.actions), ENQUETE_EQUIPE.repondueParIA, ENQUETE_EQUIPE.aConfirmer, ...Object.values(STATUT_RECLAMATION),
   'Voir la commande', 'Voir ce qui vous attend', 'Voir mes chiffres', 'Voir les clientes', 'Voir les demandes',
   SANS_ENQUETE, 'Plusieurs envois pour cette commande', 'Futurlog : ', 'conversation plus ancienne non lue', 'conversations plus anciennes non lues', 'conversation illisible', 'conversations illisibles', 'Aucune commande connue sur cette demande.', 'Pas encore de nouvelle de Futurlog', 'réponse de l’équipe',
   'message de la cliente', 'laissée à l’équipe', 'sans réponse', 'réponse du service', 'Gmail ne répond pas pour l’instant.', 'Shopify ne répond pas pour l’instant.',
@@ -206,7 +207,7 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
         // L'agent répond sur la page de la demande : le même fait que le panneau, qui tait ceux des lignes par commande dès qu'une commande est
         // citée par la demande (même lecture que la page, store/vue-client.ts, dossier).
         const citees = e === null ? 0 : ((await dossierVue(lecteurSql(c.db), c.dossierId))?.dossier.commandes.length ?? 0);
-        const m = e === null ? null : enqueteEnMots(e, { traitee: l.traitee, lignesCommande: citees > 0 });
+        const m = e === null ? null : enqueteEnMots(e, { traitee: l.traitee, lignesCommande: citees > 0, repondueParIA: l.repondueParIA === true });
         if (e === null || m === null) return { source: 'service', luLe: null, donnees: { enquete: null }, lignes: [SANS_ENQUETE] };
         return {
           source: 'service', luLe: e.luLe,
@@ -300,7 +301,7 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
       code: 'etat_futurlog',
       description: 'Dernier état Futurlog gardé pour la commande (état et date de chaque colis) et réclamations Futurlog de la demande.',
       async lire() {
-        const etat = commande === null ? [] : await c.db.select().from(etatsFuturlog).where(eq(etatsFuturlog.commande, commande));
+        const etat = commande === null ? [] : (await etatsFuturlogDe(c.db, [commande])).lignes; // RENVOI-SUIVI-1223 : le renvoi, s'il y en a un
         const recl = await c.db.select({ code: tickets.codeAction, statut: tickets.statut, le: tickets.creeLe }).from(tickets).where(eq(tickets.dossierId, c.dossierId));
         // Transporteur au nom de l'équipe (vocabulaire-equipe.ts), jamais le code Futurlog (MRE_24R) : le modèle et l'équipe lisent le même nom.
         // Chaque expédition garde son état : une expédition sans colis dit son état Futurlog ; plusieurs expéditions = un reliquat, signalé.

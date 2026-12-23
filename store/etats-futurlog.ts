@@ -2,10 +2,11 @@
 // état de chaque commande vue ; l'application le lit d'ici au lieu d'appeler Futurlog à l'affichage (5 à 20 s mesurés).
 // Aucune donnée personnelle : chaque entrée est reconstruite champ par champ (jamais une copie de l'objet du connecteur), sans lien de
 // suivi (il porte souvent le code postal) ni lignes de produits.
-import { asc, inArray, min, sql } from 'drizzle-orm';
+import { asc, inArray, min, or, sql } from 'drizzle-orm';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
+import { clesSuivies } from '../core/renvoi.ts';
 import type { Db } from './db.ts';
-import { etatsFuturlog } from './schema.ts';
+import { etatsFuturlog, observationsColis } from './schema.ts';
 import type { ExpeditionGardee } from './schema.ts';
 
 const LOT = 500; // ≈ 3 700 commandes sur 60 jours : un upsert par lot, comme les observations de colis (jobs/passage.ts)
@@ -24,6 +25,7 @@ export interface LigneEtatFuturlog {
   commande: string;
   expeditions: ExpeditionGardee[];
   vuLe: Date;
+  renvoi?: string; // RENVOI-SUIVI-1223 : référence du renvoi lu à la place de la commande (`19387BIS`) ; absente : la commande elle-même
 }
 
 // Index du passage (indexerParNumero : toutes les entrées d'un n°, dans l'ordre reçu) vers les lignes à garder.
@@ -47,8 +49,31 @@ export async function garderEtatsFuturlog(db: Db, lignes: LigneEtatFuturlog[]): 
 
 // --- Lectures de l'application ---
 
+// Les commandes demandées et leurs renvois (`#19387BIS`, core/renvoi.ts).
+const avecRenvois = (colonne: typeof etatsFuturlog.commande | typeof observationsColis.commande, commandes: string[]) =>
+  or(inArray(colonne, commandes), inArray(sql`regexp_replace(${colonne}, 'BIS[BIS0-9]*$', '')`, commandes));
+
 export function requeteEtatsFuturlog(db: Pick<Db, 'select'>, commandes: string[]) {
-  return db.select().from(etatsFuturlog).where(inArray(etatsFuturlog.commande, commandes)).orderBy(asc(etatsFuturlog.commande));
+  return db.select().from(etatsFuturlog).where(avecRenvois(etatsFuturlog.commande, commandes)).orderBy(asc(etatsFuturlog.commande));
+}
+
+// Une ligne par commande demandée : celle de son dernier renvoi non annulé s'il y en a un, sous le n° de la commande et avec sa référence.
+export function lignesSuivies<L extends { commande: string }>(lignes: readonly L[], commandes: readonly string[], codes: (l: L) => (number | null)[]): (L & { renvoi?: string })[] {
+  const parCle = new Map(lignes.map((l) => [l.commande, l]));
+  const cle = clesSuivies(new Map(lignes.map((l) => [l.commande, codes(l).map((codeEtat) => ({ codeEtat }))])));
+  return [...new Set(commandes)].flatMap((n) => {
+    const l = parCle.get(cle(n));
+    return l === undefined ? [] : [l.commande === n ? l : { ...l, commande: n, renvoi: l.commande.replace(/^#/, '') }];
+  });
+}
+
+export interface ObservationSuivie { commande: string; etat: number; etatDepuis: Date; derniereVue: Date; livreeVue: Date | null }
+export async function observationsSuivies(db: Pick<Db, 'select'>, commandes: string[]): Promise<ObservationSuivie[]> {
+  if (commandes.length === 0) return [];
+  const lues = await db.select({
+    commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue, livreeVue: observationsColis.livreeVueLe,
+  }).from(observationsColis).where(avecRenvois(observationsColis.commande, commandes));
+  return lignesSuivies(lues, commandes, (o) => [o.etat]);
 }
 
 // Premier état gardé (toutes commandes) : depuis quand le service garde l'état. null : rien de gardé encore.
@@ -62,7 +87,7 @@ export interface EtatsFuturlogLus {
 }
 
 export async function etatsFuturlogDe(db: Pick<Db, 'select'>, commandes: string[]): Promise<EtatsFuturlogLus> {
-  const lignes = commandes.length === 0 ? [] : await requeteEtatsFuturlog(db, commandes);
+  const lignes = commandes.length === 0 ? [] : lignesSuivies(await requeteEtatsFuturlog(db, commandes), commandes, (l) => l.expeditions.map((e) => e.codeEtat));
   const [debut] = await requeteDebutDesEtats(db);
   return { lignes, depuis: debut?.le ?? null };
 }

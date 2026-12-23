@@ -40,6 +40,7 @@ export const NAVIGATION = {
   journal: 'Journal du jour',
   colisRevenus: 'Colis revenus', // STOCKS-RETOURS-1202 : retours lus à l'entrepôt
   commandesNonExpediees: 'Non expédiées', // COMMANDES-NON-EXPEDIEES-1219
+  litiges: 'Litiges', // LITIGES-FUTURLOG-1222 et LITIGES-SUIVI-1223
   stocks: 'Stocks', // STOCKS-RETOURS-1202 : stock de chaque produit à l'entrepôt
   parcours: 'Parcours', // éditeur de flux en blocs (2026-12-15) : chaque sujet et ses réponses, construits depuis le code
 } as const;
@@ -465,6 +466,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   classification_absente: LECTURE_EN_ECHEC, preuve_invalide: PAS_COMPRIS,
   // Précision (T9), les cinq motifs de la demande de précision à la cliente.
   precision_divergente: QUESTION, seconde_t9_interdite: QUESTION, t9_pas_premier_envoi: QUESTION, t9_reprise_impossible: QUESTION, t9_precision: QUESTION,
+  // MERCI-APRES-REPONSE-1223 (core/route.ts MOTIF_MERCI).
+  remerciement_apres_reponse: 'La cliente vous remercie : il n’y a rien à répondre.',
   // Brouillon de suivi refusé au passage de 19 h 30 (code `brouillon_t1_a_16h` conservé), hors 11 h.
   brouillon_t1_a_16h: REPORTEE, brouillon_t1_hors_11h: REPORTEE,
   // État logistique inconnu, États incohérents.
@@ -618,6 +621,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande : à lire',
   // RELANCE-NOUVEAU-FIL-1219 (R11 a) : relance dans une conversation neuve, l'équipe a écrit en dernier dans une autre conversation de la cliente.
   relance_dossier_suivi: 'Elle vous relance : vous lui avez déjà écrit dans une autre conversation',
+  // SPAM-REMONTE-1223 : message d'une cliente resté plus de trois jours dans les spams.
+  spam_ancien: 'Message retrouvé dans les spams après plusieurs jours : à lire',
 };
 
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
@@ -639,7 +644,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'e_mail_a_numero_absent', 'numero_absent', 'numero_expediteur_non_verifie', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'colis_en_acheminement_sans_lien', 'colis_au_point_relais_sans_lien', 'colis_indique_livre_sans_lien', 'colis_pris_en_charge_sans_mouvement', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'colis_en_acheminement_sans_lien', 'colis_au_point_relais_sans_lien', 'colis_indique_livre_sans_lien', 'colis_pris_en_charge_sans_mouvement', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente', 'tickets_futurlog_non_relus',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
@@ -713,6 +718,7 @@ export const REFUS_MANUEL = {
   reponse_en_cours_autre_fil: 'Une réponse est déjà en cours pour cette cliente. Attendez qu’elle soit partie.',
   reponse_deja_partie_autre_fil: 'Une réponse est déjà partie pour cette cliente depuis son dernier message.',
   brouillon_equipe_autre_fil: 'Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord.',
+  attestation_indisponible: 'L’attestation n’a pas pu être lue. Rien n’est envoyé, prévenez Simon.',
   facture_indisponible: 'La facture n’a pas pu être préparée : Shopify ne répond pas ou la commande est introuvable. Rien n’est envoyé, réessayez.',
 } as const satisfies Record<CodeRefusManuel, string>;
 
@@ -1133,6 +1139,7 @@ export const DEMANDE = {
   mouvement: (jours: number) => (jours === 0 ? 'Dernier mouvement aujourd’hui' : `Dernier mouvement il y a ${jours} jour${jours > 1 ? 's' : ''}`),
   ticket: (etat: string, jour: string) => `${etat} le ${jour}`,
   futurlogVu: (quand: string) => `Futurlog vérifié ${quand}`,
+  renvoi: (reference: string) => `Commande renvoyée sous le n° ${reference}\u00a0: le suivi ci-dessous est celui du renvoi`,
   livreFuturlog: (jour: string) => `Colis livré selon Futurlog, vu le ${jour}`,
   sourceShopify: 'Shopify, lu à l’instant',
   sourceFuturlog: 'Futurlog',
@@ -1152,6 +1159,7 @@ export const DEMANDE = {
   fait: 'Ce que le service a fait, en résumé',
   lu: 'Le service a lu le message et l’a classé.',
   laisseePourVous: 'Le service n’a pas répondu seul : la demande vous attend.',
+  redigeeParIA: 'Aucune réponse type ne convenait : l’IA a écrit la réponse.',
   laisseePourVousRaison: (raison: string) => `Le service n’a pas répondu seul, la demande vous attend. Pourquoi : ${raison}.`,
   marqueeReglee: 'Votre équipe a cliqué « C’est réglé ».',
   rienFait: 'Rien pour l’instant.',
@@ -1798,6 +1806,8 @@ export const ENQUETE_EQUIPE = {
     reprise_equipe: 'À faire : reprendre la demande vous-même, je n’ai pas pu trancher.',
     aucune: 'Rien à faire pour l’instant.',
   },
+  // RESUME-REPONSE-IA-1222 : l'IA a répondu à la dernière décision ; « reprendre la demande vous-même » ou « répondre à la cliente » serait faux.
+  repondueParIA: 'L’IA a répondu à la cliente. Vérifiez s’il reste un geste à faire : remboursement, échange ou réclamation.',
   // Confiance sous le seuil (lib/enquete-equipe.ts, SEUIL_A_CONFIRMER) : jamais un nombre.
   aConfirmer: 'à confirmer',
   modele: (nom: string) => `Réponse type conseillée : ${nom}`,
@@ -1897,6 +1907,7 @@ export const LIVRAISON = {
   suivreColis: 'Suivre le colis',
   numeroSuivi: 'n° de suivi',
   reexpedition: 'réexpédition de la commande',
+  renvoi: 'Renvoi',
   livreeLe: 'livrée le',
   leDate: 'le',
   pour: 'Pour',
