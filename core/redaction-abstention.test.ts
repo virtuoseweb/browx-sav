@@ -152,7 +152,7 @@ describe('A4 : naissance inactive, classe et plafond propres', () => {
   });
 });
 
-describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé ; pièce non lue, d\'identité, consigne : fermée', () => {
+describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé ; pièce d\'identité, consigne, lecture en panne : fermée', () => {
   const BOUTIQUE = 'Bonjour, avez-vous un magasin en Suisse où je peux venir acheter vos produits directement, sans passer par internet ?';
   const CAPTURE: CodesPiece = {
     type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
@@ -200,9 +200,9 @@ describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé
   const fermees: [string, LecturePieces, string][] = [
     ['pièce d\'identité', lue([{ type_piece: 'piece_identite' }]), 'type'],
     ['pièce d\'identité et photo du produit', lue([{ type_piece: 'photo_produit', produit_visible: true }, { type_piece: 'piece_identite' }]), 'type'],
-    ['pièce trop lourde, non lue', lue([{ type_piece: 'photo_produit', produit_visible: true }], 'taille'), 'non_lue_taille'],
-    ['PDF trop long, non lu', lue([], 'pdf_long'), 'non_lue_pdf_long'],
-    ['format non lu', lue([{ type_piece: 'photo_produit', produit_visible: true }], 'format'), 'non_lue_format'],
+    ['pièce d\'identité avec une pièce trop lourde', lue([{ type_piece: 'piece_identite' }], 'taille'), 'non_lue_taille'],
+    ['lecture en panne', lue([], 'lecture_gmail'), 'non_lue_lecture_gmail'],
+    ['plafond du passage', lue([], 'plafond'), 'non_lue_plafond'],
     ['pièce refusée à la lecture', lue([{ type_piece: 'autre' }], 'refus'), 'non_lue_refus'],
   ];
   for (const [nom, l, veto] of fermees) {
@@ -220,6 +220,19 @@ describe('B1 : pièce non demandée LUE, voie C ouverte en ombre pour un accusé
       const r = await jouer(cl, { sortie, apres: sortie, entree, texte: BOUTIQUE });
       assert.equal(cl.appels.length, 0);
       assert.ok(r.k.includes('redaction_non_tentee_sans_faits_piece_jointe_inattendue'), JSON.stringify(r.k));
+    });
+  }
+  // PIECE-NON-LUE-1223 (dossier 825) : trop lourde, vidéo ou HEIC, PDF trop long : l'IA accuse réception sans décrire, dans le passage réel (`envoi`).
+  for (const [nom, l] of [['photo trop lourde', lue([], 'taille')], ['vidéo ou HEIC à côté d\'une photo lue', lue([{ type_piece: 'photo_produit', produit_visible: true }], 'format')], ['PDF trop long', lue([], 'pdf_long')]] as [string, LecturePieces][]) {
+    it(`levée : ${nom}, non lue : accusé avec le fait piece_recue, comptée piece_lue_non_lue, exception du jour inchangée`, async () => {
+      const { entree, sortie } = cas(l);
+      assert.equal(pieceLueAccusable(entree, sortie), 'non_lue');
+      const cl = client(redige(ACCUSE_PIECE.replace(/ : \[à personnaliser[^\]]*\]/, ''), { faits_cites: ['piece_recue'] }), JUGE_OK);
+      const r = await jouer(cl, { sortie, apres: sortie, entree, texte: BOUTIQUE, envoi: true });
+      assert.equal(r.issue, 'ok', JSON.stringify(r.k));
+      assert.ok(r.k.includes('redaction_levee_piece_lue_non_lue'), JSON.stringify(r.k));
+      assert.doesNotMatch(String(cl.appels[0].messages[0].content), /reçue et lue/);
+      assert.equal(sortie.routeAujourdhui, 'exception');
     });
   }
   it('gardée : consigne lue dans la pièce (exception consigne_ia), santé dans le texte', async () => {

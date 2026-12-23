@@ -91,7 +91,7 @@ export const FAITS_REDACTION = {
   commande_livree: 'la commande identifiée est livrée selon le transporteur',
   commande_annulee: 'la commande identifiée est annulée',
   // VOIEC-PIECE-LUE (ombre) : posé par traiterRedaction seul, quand une pièce non demandée lue a été levée (pieceLueAccusable). Son contenu n'est jamais donné.
-  piece_recue: 'une pièce jointe de la cliente a bien été reçue et lue ; nous la vérifions (son contenu n\'est pas fourni)',
+  piece_recue: 'une pièce jointe de la cliente a bien été reçue ; nous la vérifions (son contenu n\'est pas fourni)',
   // NUMERO-CONNU-1222 : posé par traiterRedaction seul (commandeConnue). Arbitrage 9 : la commande n'est pas retenue, rien n'en est dit ni donné.
   commande_connue: 'la commande de la cliente est déjà connue du service : ne demande jamais son numéro de commande ; n\'affirme rien de cette commande (ni état, ni contenu, ni numéro)',
   // REMBOURSEMENT-ANNONCE-1222 : posé par traiterRedaction seul, quand un message de l'équipe dans les échanges annonce le remboursement (remboursementAnnonce).
@@ -273,7 +273,8 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (typeof sortie.diagnostic.etape !== 'string' || (!ETAPES_REDACTION.has(sortie.diagnostic.etape) && !apresRecours)) return 'etape';
   if (f === undefined) return 'sans_reprise';
   // VOIEC-PIECE-LUE (ombre) : pièce non demandée LUE, fermée par un veto de contradiction, de type ou de défaut : levée pour la voie C seule, comptée
-  // `piece_lue_<veto>` ; le rédacteur reçoit le fait `piece_recue` (traiterRedaction). Une pièce non lue, d'identité ou une consigne lue ferment toujours.
+  // `piece_lue_<veto>` ; le rédacteur reçoit le fait `piece_recue` (traiterRedaction). Une pièce que l'IA ne sait pas ouvrir est accusée sans être décrite (PIECE-NON-LUE-1223) ;
+  // une pièce d'identité ou une consigne lue ferment toujours.
   // exclusionDure rend `pieces_rattachees` avant de lire la santé : la santé est relue plus bas (familles, signaux, texte).
   let pieceLue: string | null = null;
   if (apresRecours) {
