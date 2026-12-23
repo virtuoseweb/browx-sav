@@ -38,6 +38,11 @@ export function sorteReponseFuturlog(texte: string, commande: string | null, non
   return lues.some((x) => NOUVELLE.test(x) && COLIS.test(x) && !INCERTAIN.test(x)) ? 'nouvelle' : 'accuse';
 }
 
+// La suite écrite dit-elle la nouvelle ? Essai du 2026-12-23 sur les 18 vraies nouvelles : trois textes acceptés par le juge ne disaient rien (« nous indique des éléments »,
+// « nous vérifions l'avancement »). Un e-mail sans nouvelle n'a aucune raison de partir : une phrase au moins rapporte au logisticien un fait sur le colis.
+const DITE = /\b(?:va (?:bien )?partir|doit (?:bien )?partir|en entrepot|repart\w*|poursui\w*|retrouve\w*|pris en charge)\b/;
+export const ditUneNouvelle = (gabarit: string): boolean => phrases(gabarit).some((x) => /\blogisticien\b/.test(x) && (NOUVELLE.test(x) || DITE.test(x)));
+
 // Ce qu'une suite peut dire d'un ticket : ses nouvelles dans l'ordre, et la clé de la plus récente (une seule suite par nouvelle). Si le dernier message de Futurlog
 // attend l'équipe ou parle d'argent, rien : une personne répond d'abord, même après une nouvelle.
 export interface MessageDuTicket { id: string; le: Date; texte: string }

@@ -57,7 +57,7 @@ import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts'
 import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi, ticketsASuivre } from '../store/redaction-envoi.ts';
 import type { CibleSuiteFuturlog, TicketASuivre } from '../store/redaction-envoi.ts';
-import { nouvellesDuTicket } from '../core/suite-portail.ts';
+import { ditUneNouvelle, nouvellesDuTicket } from '../core/suite-portail.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -2782,6 +2782,7 @@ export function suiteFuturlogDuPassage(db: Db, v: VoieCDuPassage | undefined, o:
     if (l === null) return c.compter('suite_futurlog_non_redigee');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return c.compter(`suite_futurlog_refuse_${refus}`);
+    if (!ditUneNouvelle(l.gabarit!)) return c.compter('suite_futurlog_refuse_sans_nouvelle');
     if (corpsRedaction(l.gabarit!, null, c.cible.commande, []) === null) return c.compter('suite_futurlog_rendu');
     const id = await planifierLigneRedaction(db, {
       passageId: o.passageId, decisionId: c.cible.decisionId, filId: c.cible.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite),

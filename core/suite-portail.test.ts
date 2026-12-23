@@ -1,7 +1,7 @@
 // SUITE-PORTAIL-1223 : tri en code de ce que Futurlog écrit sur un ticket. Textes synthétiques, sur les tournures relevées au portail (anonymisées) le 2026-12-23.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { nouvellesDuTicket, sansSignatureFuturlog, sorteReponseFuturlog } from './suite-portail.ts';
+import { ditUneNouvelle, nouvellesDuTicket, sansSignatureFuturlog, sorteReponseFuturlog } from './suite-portail.ts';
 
 const SIGNE = '\nBien cordialement,\nEquipe Supply Chain et Support Client\n9h00 – 12h30 | 13h30 – 17h\nT. 0100000000';
 const NUM = '#19541';
@@ -52,4 +52,15 @@ describe('SUITE-PORTAIL-1223 : nouvelles d\'un ticket', () => {
     assert.equal(nouvellesDuTicket([m('1', 12, 'Je fais la demande.')], NUM), 'accuse');
   });
   it('la signature ne compte jamais (« Support Client », « Account Manager »)', () => assert.equal(sansSignatureFuturlog(`Je transmets.${SIGNE}`), 'Je transmets.'));
+});
+
+describe('SUITE-PORTAIL-1223 : la suite écrite dit la nouvelle, sinon elle ne part pas', () => {
+  for (const [t, dit] of [
+    ['Nous comprenons votre attente. Notre logisticien nous indique que votre colis a été déposé en point relais.', true],
+    ['Notre logisticien nous indique que votre commande se trouve en entrepôt et qu\'elle va partir.', true],
+    ['Notre logisticien nous indique que le colis va poursuivre son chemin.', true],
+    ['Notre logisticien nous indique des éléments sur votre commande, que nous prenons en compte.', false],
+    ['Nous vérifions l\'avancement de votre commande pour vous donner la situation de votre colis.', false],
+    ['Nous comprenons que votre colis n\'est toujours pas livré. Nous vérifions la suite donnée à ce dossier.', false],
+  ] as const) it(`${dit ? 'dite' : 'non dite'} : ${t}`, () => assert.equal(ditUneNouvelle(t), dit));
 });
