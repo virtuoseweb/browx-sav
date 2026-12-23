@@ -1,5 +1,12 @@
 # Suivi · Brow.X SAV
 
+## Réunion du 2026-12-23 : demandes de Brow.X (en production le même jour)
+
+- [x] PR 77 (10 h 40) : `RETOURS-REUNION-1223`, `REPONSE-REMPLACEE-1223`, `ACTUALISER-TRAITE-1223`, attestations à joindre, écran « Litiges » en trois onglets, lien direct vers la commande Shopify.
+- [x] PR 78 (11 h 47) : `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`, `RENVOI-SUIVI-1223`, textes Futurlog courts avec SKU, `SPAM-REMONTE-1223`.
+- [ ] `PREMIER-PASSAGE-1223` : contrôler le passage de 19 h 35, premier avec la PR 78 (réglage `portail_futurlog_liste_le` posé, tickets F1 ouverts sans doublon, suites Futurlog justes).
+- [ ] `IMMOBILE-AUTRES-TRANSPORTEURS` : l'immobilité n'est prouvée que pour UPS et Colis Privé. Question à Brow.X : réclamation après 5 jours ouvrés sans changement d'état pour Mondial Relay, Colissimo et Chronopost ?
+
 ## E-mails de clientes tombés dans le Spam (SPAM-REMONTE-1223, demande de Brow.X)
 
 - [x] Remontée au passage, réglage `spam_remonte` (`docs/architecture.md`). En ombre (`mode_cron`), rien n'est déplacé.
