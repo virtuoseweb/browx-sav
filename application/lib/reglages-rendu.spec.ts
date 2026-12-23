@@ -15,7 +15,7 @@ import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
 // Constantes `CLE_…` qui ne nomment pas une clé de `parametres` (groupe de relance, verrous, étiquettes de cache), et l'interrupteur de la route d'ombre :
 // l'application ne le nomme jamais (jobs/ombre-isolement.test.ts), il n'a donc pas de rangée.
-const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes', 'shopify:nonexpedie:liste'];
+const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes', 'shopify:nonexpedie:liste', 'portail_futurlog_liste_le'];
 const ISOLEES = ['ombre_humain_' + 'active'];
 
 const POSE: Record<string, string> = {

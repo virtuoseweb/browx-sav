@@ -31,10 +31,12 @@ function fichiersDuMoteur(racine: string): string[] {
   for (const d of ['jobs', 'core', 'connectors', 'store']) parcourir(d);
   return sortie;
 }
-// TRAITEE-PAR-L-EQUIPE-1223, seule exception : la reprise lit « Traité » pour NE PAS répondre à une demande que l'équipe vient de clore à la main. Le texte
+// TRAITEE-PAR-L-EQUIPE-1223, seules exceptions : la reprise lit « Traité » pour NE PAS répondre à une demande que l'équipe vient de clore à la main. Le texte
 // exact est exigé (un `not exists`, donc jamais une raison d'écrire) et retiré une seule fois : toute autre lecture de ces états reste refusée.
 const LECTURES_FERMANTES = new Map([['store/dernier-auteur.ts',
-  'sql`not exists (select 1 from "exceptions_traitees" "xt" join "decisions" "xm2" on "xm2"."id" = "xt"."decision_id" where "xm2"."fil_id" = ${fils.id} and "xt"."traitee_le" >= ${fils.dernierMessageLe})`']]);
+  'sql`not exists (select 1 from "exceptions_traitees" "xt" join "decisions" "xm2" on "xm2"."id" = "xt"."decision_id" where "xm2"."fil_id" = ${fils.id} and "xt"."traitee_le" >= ${fils.dernierMessageLe})`'],
+  // SUITE-PORTAIL-1223, même règle : une demande marquée « Traité » après la nouvelle de Futurlog ne reçoit pas de suite.
+  ['store/redaction-envoi.ts', 'not exists (select 1 from exceptions_traitees xt join decisions d on d.id = xt.decision_id join dossiers_fils df on df.fil_id = d.fil_id where df.dossier_id = p.dossier_id and xt.traitee_le >= m.le)']]);
 const sansLectureFermante = (chemin: string, texte: string): string => texte.replace(LECTURES_FERMANTES.get(chemin) ?? '', () => '');
 // Fichiers du moteur qui mentionnent un état de vue ; store/ ne compte que ses modules « moteur » : la vue client, les envois manuels, etc. n'y touchent pas non plus.
 export function fautifs(racine: string, lire: (chemin: string) => string = (c) => readFileSync(`${racine}/${c}`, 'utf8')): string[] {

@@ -176,6 +176,8 @@ describe('LivraisonVue', () => {
     assert.match(equipe, /98765/);
     assert.doesNotMatch(equipe, /MRE_24R|ENL_COL|title=/);
     assert.match(rendre({ l: base, role: 'admin', futurlog: { lue: true, ligne } }), /title="code MRE_24R"/);
+    assert.match(rendre({ l: base, role: 'equipe', futurlog: { lue: true, ligne: { ...ligne, renvoi: '15400BIS' } } }), /data-renvoi="15400BIS"[^]*Renvoi 15400BIS/, 'RENVOI-SUIVI-1223');
+    assert.doesNotMatch(equipe, /data-renvoi/);
     assert.match(rendre({ l: base, role: 'equipe', futurlog: { lue: true, ligne: undefined } }), /Futurlog n’a pas encore de colis/);
     assert.match(rendre({ l: base, role: 'equipe', futurlog: { lue: false, ligne: undefined } }), /pas pu lire Futurlog/);
   });
