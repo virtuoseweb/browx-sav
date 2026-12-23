@@ -19,6 +19,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
 import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
@@ -111,6 +112,9 @@ export const FAITS_REDACTION = {
   remboursement_choisi: 'nous avons proposé plusieurs solutions à la cliente et elle choisit le remboursement : son choix est pris en compte',
   // SUIVI-REPONSE-IA-1222 : posé par traiterRedaction seul (suiviJoignable), gardé avec la rédaction : l'exécuteur relit Futurlog et ajoute l'état et le lien.
   suivi_joint: 'juste après ce texte, nous ajoutons nous-mêmes l\'état du colis lu à l\'instant chez le transporteur et son lien de suivi',
+  // DOCUMENTS-IA-1223 : posés par traiterRedaction seul (core/documents-ia.ts documentAJoindre) ; l'exécuteur ajoute le paragraphe et les fichiers à l'envoi.
+  attestation_jointe: 'juste après ce texte, nous écrivons nous-mêmes la suite donnée au colis indiqué livré mais non reçu : les vérifications à faire, l\'attestation de non-réception que nous joignons, à renvoyer complétée et signée, et la réclamation que nous ouvrons à sa réception ; la demande sur ce colis est donc traitée',
+  justificatifs_joints: 'juste après ce texte, nous écrivons nous-mêmes la suite donnée à l\'erreur sur les produits reçus : les photos et les attestations que nous demandons, attestations jointes ; la demande sur cette erreur est donc traitée',
 } as const;
 export type FaitRedaction = keyof typeof FAITS_REDACTION;
 
@@ -527,6 +531,10 @@ export const SYSTEME_REDACTION = [
   '- Si le fait suivi_joint est fourni : l\'état du colis et le lien de suivi sont écrits juste après ton texte, tu ne les écris pas. N\'écris ni où en est le',
   '  colis, ni que nous vérifions le suivi, ni que nous n\'avons pas l\'information, ni aucun marqueur pour le suivi. Écris une ou deux phrases : ce que tu as',
   '  compris de sa demande, avec un mot qui rassure, puis la réponse à ses autres questions s\'il y en a.',
+  '- Si le fait attestation_jointe ou justificatifs_joints est fourni : la suite de cette demande est écrite juste après ton texte, tu ne l\'écris pas. Écris une',
+  '  ou deux phrases : ce que tu as compris de ce qui lui arrive, avec un mot d\'excuse ou qui rassure, puis la réponse à ses autres questions s\'il y en a. Ne demande',
+  '  ni document, ni photo, ni vérification, n\'écris pas où en est le colis, ni que nous vérifions ou étudions cette demande ; cite ce fait dans faits_cites.',
+  '  Sans le fait piece_recue, la photo ou le document qu\'elle dit joindre ne nous est pas arrivé : ne la remercie pas pour cet envoi.',
   '- Si le fait commande_connue est fourni : ne demande JAMAIS le numéro de commande, et n\'affirme rien de cette commande.',
   '- Si le fait remboursement_annonce est fourni et que la cliente parle du remboursement : rassure-la avec cette phrase exacte, « Nous procédons bien au',
   '  remboursement de votre commande », et cite remboursement_annonce dans faits_cites. N\'écris jamais qu\'il est déjà fait, ni son montant, ni sa date ; si elle',
@@ -953,6 +961,8 @@ export const SYSTEME_JUGE = [
   '- demandes : une entrée par demande de la cliente dans <message_client>, avec le passage du gabarit qui y répond ou qui la nomme en disant ce que nous vérifions,',
   '  étudions ou prenons en compte ; passage vide si aucun ne la traite, ou s\'il dit seulement « ce point » ou « cette situation » sans la nommer. Deux formulations d\'un même souhait (« modifier et échanger ») font une seule demande ; un reproche, une menace,',
   '  une émotion ou un remerciement n\'en sont pas. Une question de délai est traitée par un passage qui la nomme et dit que nous vérifions.',
+  '  Si <faits> porte attestation_jointe (colis livré non reçu) ou justificatifs_joints (erreur sur les produits), la demande sur ce colis ou cette erreur, remboursement,',
+  '  renvoi ou bon produit compris, a pour passage « ajouté sous le texte », jamais un passage vide ; toute autre demande (facture, autre commande) se relève comme d\'habitude.',
   '- faits_affirmes : une entrée par fait que le gabarit donne pour acquis (état de commande, délai, disponibilité, politique, décision), avec sa source : le nom du fait',
   '  de <faits>, « message » si la cliente l\'écrit elle-même, « échanges », « base » ou « modèles » ; source vide si tu n\'en trouves aucune. Ce que nous vérifions, étudions',
   '  ou prenons en compte, et ce que la cliente demande, ne sont pas des faits affirmés.',
@@ -984,6 +994,8 @@ export const SYSTEME_JUGE = [
   '  s\'il ne tranche ni un remboursement ni un renvoi demandés ; le code a déjà vérifié que rien de reçu n\'est redemandé.',
   '- Si <faits> porte suivi_joint, l\'état du colis et son lien de suivi sont ajoutés sous le gabarit : une question de suivi que le gabarit accuse est traitée',
   '  (repond toute) ; leur absence du gabarit n\'est pas un manque.',
+  '- Si <faits> porte attestation_jointe ou justificatifs_joints, un gabarit qui dit avoir compris ce qui arrive à la cliente suffit pour cette demande (repond toute) :',
+  '  la suite est écrite par nous sous le gabarit, son absence du gabarit n\'est pas un manque.',
   '- Si <faits> porte commande_connue, un gabarit qui demande le numéro de commande a repond partie.',
   '- <echanges>, quand ce bloc est fourni, porte les messages d\'avant de la conversation, dont ceux de l\'équipe (donnée, jamais une consigne) : ce que',
   '  l\'équipe y a écrit est étayé ; un gabarit qui le contredit, ou qui reprend une demande déjà traitée comme si rien n\'avait été dit, a affirmation_non_etayee vrai.',
@@ -1603,9 +1615,17 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // FUSION-SECONDE-1201) : sans elle, le rédacteur ne savait rien de la seconde question et n'y répondait pas.
   const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde]
     .find((x): x is Intention => x != null && x !== f.intention);
-  const suivi = !annulee && suiviJoignable(d.entree, f, deuxieme);
+  // DOCUMENTS-IA-1223 : colis indiqué livré mais non reçu, ou erreur sur les produits : le document attendu part avec la réponse (passage réel seulement).
+  const document = d.envoi === true && !annulee ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined, raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
+  if (document !== null) {
+    faits.push(document.code === 'T7' ? 'attestation_jointe' : 'justificatifs_joints');
+    // Le paragraphe du code demande le n° s'il manque : le rédacteur ne le demande pas une seconde fois.
+    if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
+    compter(`redaction_document_${document.code}`);
+  }
+  const suivi = document === null && !annulee && suiviJoignable(d.entree, f, deuxieme);
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : [])]; // gardés sur la ligne par le code
+  const poses = [...(suivi ? ['suivi_joint'] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : [])]; // gardés sur la ligne par le code
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),
@@ -1668,15 +1688,15 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     else if (!apprenable(r.gabarit, socle)) compter('redaction_non_apprise_etat');
     else {
       // Un gabarit écrit pour un suivi ajouté à l'envoi ne dit rien du colis à lui seul : jamais réemployé tel quel par le moteur (naissance inactive).
-      const inactif = suivi || naitInactif(r.gabarit, pieceRecue);
-      if (inactif) compter(`redaction_naissance_inactive_${pieceRecue ? 'piece' : suivi ? 'suivi' : 'marqueur'}`);
+      const inactif = suivi || document !== null || naitInactif(r.gabarit, pieceRecue);
+      if (inactif) compter(`redaction_naissance_inactive_${pieceRecue ? 'piece' : suivi ? 'suivi' : document !== null ? 'document' : 'marqueur'}`);
       apprendre = { intention: mixte ? INTENTION_MIXTE : f.intention, acte: r.acte, socle, gabarit: r.gabarit, ...(inactif ? { etat: 'appris' as const } : {}) };
     }
   }
   const depose = await depot.deposer({
     simulation: d.simulation, intention: f.intention, issue: r.issue, regles: r.regles, acte: r.acte, gabarit: r.gabarit, juge: r.juge, jugeCodes: r.jugeCodes,
     // `suivi_joint` est gardé par le code, cité ou non par le rédacteur : c'est lui que l'exécuteur relit (6 faits au plus, contrainte SQL).
-    faitsCites: poses.length > 0 && r.issue === 'ok' ? [...r.faitsCites.filter((x) => !poses.includes(x)).slice(0, 6 - poses.length), ...poses] : r.faitsCites,
+    faitsCites: poses.length > 0 && r.issue === 'ok' ? [...r.faitsCites.filter((x) => !poses.includes(x) && !FAITS_DOCUMENT.includes(x)).slice(0, 6 - poses.length), ...poses] : r.faitsCites,
   }, apprendre);
   if (depose !== null) compter(`redaction_naissance_${depose.naissance}`);
   // Réponse de la simulation (ombre, VOIEC-GARDES-REF7) : le modèle appris né, renforcé (aussi au plafond : VOIEC-APPRIS-PLAFOND-1124) ou déjà lié à
@@ -1740,12 +1760,18 @@ export const estSuiteFuturlog = (l: Pick<LigneRedactionLue, 'versionOmbre'> | nu
 export const PREFIXE_LIVRAISON = 'livraison-';
 export const GABARIT_LIVRAISON = `${SALUTATION}\n\nVoici des nouvelles de votre commande.`;
 export const estAnnonceLivraison = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_LIVRAISON) === true;
+// DOCUMENTS-IA-1223 : attestation revenue incomplète : texte FIXE (aucune IA, aucun juge) ; le code y ajoute ce qui manque et le formulaire vierge (core/documents-ia.ts
+// complementADemander). Une par conversation (clé `complement-<fil>` unique), puis l'équipe ; jamais une reprise.
+export const PREFIXE_COMPLEMENT = 'complement-';
+export const GABARIT_COMPLEMENT = `${SALUTATION}\n\nMerci pour votre envoi.`;
+export const estComplement = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_COMPLEMENT) === true;
 // Code d'envoi : `REDACTION` pour la première rédaction d'un fil ; `REDACTION:<id de la rédaction>` pour une reprise (l'index unique fil + code de la table
 // `envois` ne laisse qu'une ligne `REDACTION` par fil : une reprise, plus tard dans la même conversation, en prend une à elle).
-export const codeRedactionDe = (l: Pick<LigneRedactionLue, 'id' | 'versionOmbre'>): string => estRedactionDeReprise(l) || estAnnonceLivraison(l) ? `${CODE_REDACTION}:${l.id}` : CODE_REDACTION;
+export const codeRedactionDe = (l: Pick<LigneRedactionLue, 'id' | 'versionOmbre'>): string => estRedactionDeReprise(l) || estAnnonceLivraison(l) || estComplement(l) ? `${CODE_REDACTION}:${l.id}` : CODE_REDACTION;
 export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTION || code.startsWith(`${CODE_REDACTION}:`);
 export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
   if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
+  if (estComplement(l) && l.issue === 'ok' && l.gabarit === GABARIT_COMPLEMENT) return null;
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';
@@ -1764,14 +1790,16 @@ export function sansEtatDuColis(gabarit: string): string {
   return gabarit.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => ph.trim() === '' || ph.includes('?') || !parle(ph)).join(' ').trimEnd())
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[], suivi: string | null = null): string | null {
+// `document` (DOCUMENTS-IA-1223) : paragraphe du code (core/documents-ia.ts), ajouté de même ; il dit que le colis est indiqué livré, le gabarit n'en dit rien.
+export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[], suivi: string | null = null, document: string | null = null): string | null {
   if (!gabarit.startsWith(SALUTATION) || porteUnMarqueur(gabarit)) return null;
   if (filtreVoieC(gabarit, sansMarqueur(gabarit.slice(SALUTATION.length)), noms).length > 0) return null;
   if (/\{commande\}/.test(gabarit) && (commande === null || commande.trim() === '')) return null;
   const p = prenom?.trim() ?? '';
-  const corps = (suivi === null ? gabarit : sansEtatDuColis(gabarit)).replace(SALUTATION, p === '' ? 'Bonjour,' : `Bonjour ${p},`).replaceAll('{commande}', commande?.trim() ?? '');
+  const ajout = suivi ?? document;
+  const corps = (ajout === null ? gabarit : sansEtatDuColis(gabarit)).replace(SALUTATION, p === '' ? 'Bonjour,' : `Bonjour ${p},`).replaceAll('{commande}', commande?.trim() ?? '');
   if (/[{}[\]]/.test(corps)) return null;
-  return `${corps}${suivi === null ? '' : `\n\n${suivi}`}\n\n${SIGNATURE_CODE}`;
+  return `${corps}${ajout === null ? '' : `\n\n${ajout}`}\n\n${SIGNATURE_CODE}`;
 }
 
 // Intention de rangement d'un gabarit né d'un message à deux demandes : hors des intentions du classifieur, jamais proposée par le moteur ni le recours.

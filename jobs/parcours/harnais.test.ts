@@ -5,6 +5,8 @@
 // avec les vrais dépôts de la base. Seuls les connecteurs sont faux (Gmail, Shopify, Futurlog, Claude), et stricts : un appel non permis est
 // inscrit dans `violations` puis lève. Une écriture permise relit d'abord sa réservation par une SECONDE connexion (ligne validée en base).
 // Aucun état n'est posé en SQL : les réglages passent par changerReglage (store/reglages.ts), en rôle admin, avec le panneau.
+import { REGLE_F3_PIECES_LUES } from '../../core/documents-ia.ts';
+import { AUTEUR_SERVICE } from '../../store/validations.ts';
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -839,7 +841,7 @@ export interface Photo {
 export async function photo(h: BaseHarnais): Promise<Photo> {
   const aTraiter = (await requeteExceptions(h.db, null, null, 500, 'a_traiter')) as unknown as { id: number; motif: string; filId: string }[];
   return {
-    decisions: [...await h.sql`select id, passage_id, fil_id, message_gmail, route, code_message, actions, motif, dossier_id, decide_le from decisions order by id`],
+    decisions: [...await h.sql`select id, passage_id, fil_id, message_gmail, route, code_message, actions, motif, regle, dossier_id, decide_le from decisions order by id`],
     envois: [...await h.sql`select id, fil_id, message_gmail, code_message, message_id, statut, dossier_id, cree_le, empreinte, modele_empreinte from envois order by id`],
     envoisManuels: [...await h.sql`select id, fil_id, message_id, statut from envois_manuels order by id`],
     tickets: [...await h.sql`select id, passage_id, commande, code_action, statut, ticket_futurlog from tickets order by id`],
@@ -847,7 +849,7 @@ export async function photo(h: BaseHarnais): Promise<Photo> {
     aTraiter: aTraiter.map((l) => ({ id: l.id, motif: l.motif, filId: l.filId })),
     etapes: [...await h.sql`select id, dossier_id, sujet, code_modele, issue from etapes_conversation order by id`],
     conversations: [...await h.sql`select dossier_id, relances from conversations order by dossier_id`],
-    validations: [...await h.sql`select id, fil_id, auteur, statut, code_action from validations_dossier order by id`],
+    validations: [...await h.sql`select id, fil_id, auteur, statut, code_action, message_vu from validations_dossier order by id`],
   };
 }
 
@@ -910,12 +912,14 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   const traitees = new Set((await h.sql`select decision_id from exceptions_traitees`).map((r) => r.decision_id as number));
   for (const d of f.decisions) if (d.route === 'exception' && !aTraiter.has(d.id as number) && !suites.has(d.id as number) && !traitees.has(d.id as number)) k.push(`exception_muette:${d.id}`);
   k.push(...relecturesManquantes(m, { strict: true }));
-  // 11. Le service ne juge jamais une photo seul : chaque validation porte l'adresse d'une personne qui a cliqué dans le monde, sans exception (D3-b : aucune photo
-  // n'est jugée par le service ; la clé `validation_preuves` et la variante « fiche validée par le service » n'existent plus, revue de la vague 3).
+  // 11. Le service ne juge jamais une photo seul : chaque validation porte l'adresse d'une personne qui a cliqué dans le monde (D3-b, revue de la vague 3). Seule
+  // exception (DOCUMENTS-IA-1223, Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions ») : l'attestation de non-réception que le service a
+  // demandée, lue remplie et signée (F3, décision du même message portant la règle des pièces lues conformes). Une photo de produit (F2) reste à une personne.
   // Validations des fils de ce monde seulement : la base est partagée entre les mondes d'un fichier, une validation cliquée dans un autre monde y a son auteur.
   for (const v of f.validations.filter((x) => m.fils.has(String(x.fil_id)))) {
     const a = String(v.auteur ?? '');
-    if (!m.auteurs.has(a)) k.push(`photo_jugee_seule:${v.id}`);
+    const attestationLue = a === AUTEUR_SERVICE && v.code_action === 'F3' && f.decisions.some((d) => d.fil_id === v.fil_id && d.message_gmail === v.message_vu && d.regle === REGLE_F3_PIECES_LUES);
+    if (!m.auteurs.has(a) && !attestationLue) k.push(`photo_jugee_seule:${v.id}`);
   }
   return k;
 }

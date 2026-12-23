@@ -12,6 +12,8 @@ import { FLUX, cleMarche, fluxDeDecision, marcheDeValeur } from '../core/flux.ts
 import { MESSAGES_ATTENTE, ROUTES, VARIANTE_MOTEUR } from '../core/route/types.ts';
 import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ticketSansReponseSql } from './conversations.ts';
+import type { CodeDocument } from '../core/documents-ia.ts';
+import { documentDeLEnvoi, documentDeLaQuestion } from './document-redaction.ts';
 import { marketingDestinataires } from './schema-marketing.ts';
 import { emailsAutoEnvois } from './schema-emails-auto.ts';
 import {
@@ -614,12 +616,16 @@ export interface EnvoiLu {
   intention?: string | null; // intention A de la décision de l'envoi (R4, doublon avant envoi) ; un nombre de codes, jamais un texte
   messageId?: string; // Message-ID choisi par nous (lu pour reconnaître nos envois dans le fil)
   gmailMessageId?: string | null; // id Gmail rendu à l'envoi (Gmail peut ne pas garder notre Message-ID, routage §10 question 16)
+  document?: CodeDocument | null; // DOCUMENTS-IA-1223 : réponse de l'IA à laquelle le code a joint ce document ; elle vaut l'envoi de T7 ou de T4
   attente?: boolean; // ATTENTE-IA-1222 : l'exécuteur a écrit l'exception `attente:<Message-ID>` avec cet envoi (T15, ou réponse de l'IA qui fait attendre)
 }
 
+// Code lu par le routeur : celui de la question que l'envoi vaut (T7, T4), sinon le sien.
+export const codeLu = (l: Pick<EnvoiLu, 'codeMessage' | 'document'>): string => l.document ?? l.codeMessage;
+
 export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
   return db.select({
-    codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, messageId: envois.messageId, gmailMessageId: envois.gmailMessageId,
+    codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, messageId: envois.messageId, gmailMessageId: envois.gmailMessageId, document: documentDeLEnvoi,
     attente: sqlBrut<boolean>`exists (select 1 from "decisions" "dat" where "dat"."message_gmail" = 'attente:' || "envois"."message_id")`,
   }).from(envois)
     .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_LUS])))
@@ -658,7 +664,7 @@ export interface EnvoisDuFil {
 // question : attente, garde T16, t6Envoye). `tente` et `nos` la comptent comme tout envoi.
 export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
   return {
-    dernierEnvoye: lignes.find((l) => l.statut === 'envoye' && !estCodeRelance(l.codeMessage))?.codeMessage ?? null,
+    dernierEnvoye: lignes.filter((l) => l.statut === 'envoye' && !estCodeRelance(l.codeMessage)).map(codeLu)[0] ?? null,
     tente: lignes.some((l) => l.statut !== 'envoye'),
     nos: {
       messageIds: lignes.flatMap((l) => (l.messageId ? [l.messageId] : [])),
@@ -727,7 +733,7 @@ export function requeteEnvoisRecents(db: Pick<Db, 'select'>, hache: string | nul
     citees.length === 0 ? undefined : or(isNull(envois.commande), inArray(envois.commande, citees)),
     filId === undefined ? undefined : ne(envois.filId, filId),
   )];
-  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, intention: decisions.intentionA, commande: envois.commande, filId: envois.filId })
+  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, intention: decisions.intentionA, commande: envois.commande, filId: envois.filId, document: documentDeLEnvoi })
     .from(envois).leftJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(or(and(or(...memeCommande), inArray(envois.statut, [...ENVOIS_LUS])), ...planifiees), or(
       gt(envois.envoyeLe, depuis), and(isNull(envois.envoyeLe), gt(envois.creeLe, depuis)), // coalesce, avec l'encodeur des colonnes
@@ -841,6 +847,7 @@ export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
     reponseBaseId: envois.reponseBaseId, dossierId: envois.dossierId, // K8 : ligne `BASE` relue par son id, dossier comparé (jobs/actions.ts rendreBase)
     redactionId: envois.redactionId, // REDACTION-ENVOI-1220 : ligne `REDACTION` relue par son id (jobs/actions.ts rendreRedaction)
     codeDecision: decisions.codeMessage, // lot L4 : code de la décision source ; une relance (T24, T27) prend le flux de sa question (lot L5)
+    documentQuestion: documentDeLaQuestion, // DOCUMENTS-IA-1223 : question posée par une réponse de l'IA (décision sans code) : document demandé, donc flux de la relance
     moteur: sqlBrut<boolean>`coalesce(${decisions.variante} = ${sqlBrut.raw(`'${VARIANTE_MOTEUR}'`)}, false)`, // littéral (constante du code) : aucun paramètre, les $n de la requête ne bougent pas // lot V4 : décision choisie par le moteur (core/moteur.ts), relue à l'envoi (moteur_envoi)
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(eq(envois.statut, 'planifie'), lte(envois.auPlusTot, maintenant)));

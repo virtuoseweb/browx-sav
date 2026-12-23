@@ -4,6 +4,7 @@
 // (liste b) la sortie d'avant (pieces_rattachees, fiche de validation humaine), jamais un envoi, un ticket ni une clôture. Une pièce non demandée
 // (G4, 2026-11-16) n'est lue que si le texte mène à un code ouvrable, et ne fait que maintenir le veto ou laisser passer la route du texte
 // (vetoPieceNonDemandee). Le contrôle des faits (formulaire attendu selon le transporteur) est fait ici, par le code.
+import { accompagnementSeul } from '../accompagnement.ts';
 import type { CodeAction, CodeMessage, Entree, PieceIgnoreeOmbre, Route } from './types.ts';
 
 // Interrupteur (Réglages, « Lecture des pièces jointes par l'IA ») : absente ou `oui` : ouverte ; toute autre valeur (`non`, valeur inconnue) :
@@ -35,6 +36,11 @@ export interface CodesPiece {
   attestation_remplie: EtatLu;
   attestation_signee: EtatLu;
   nom_concordant: EtatLu;
+  // DOCUMENTS-IA-1223 : date de l'attestation, et n° de commande ou de colis attendu écrit dessus. Absents (lecture d'avant) : rien n'est prouvé, une personne valide.
+  attestation_datee?: EtatLu;
+  numero_concordant?: EtatLu;
+  // Une pièce d'identité dans le même fichier que l'attestation : jamais transmise à Futurlog sans une personne.
+  identite_visible?: boolean;
 }
 
 // Une pièce de l'unité, décrite par la lecture du fil (connectors/gmail.ts, PieceJointe) : jamais son nom (donnée de la cliente, inutile ici).
@@ -69,6 +75,8 @@ export type RaisonNonLue = (typeof RAISONS_NON_LUE)[number];
 export interface LecturePieces {
   lues: PieceLue[];
   nonLue: RaisonNonLue | null;
+  // DOCUMENTS-IA-1223 : aucun fichier du message ne s'ouvre (format ou taille). Absent avec une raison `format` ou `taille` : un autre fichier, non lu, est peut-être le bon.
+  aucuneLisible?: true;
   // PIECES-RECOURS-OUVERTES (2026-11-24, ombre seule) : vrai quand la lecture demandée pour le recours (REGLE_LECTURE_RECOURS) a aussi lu les images
   // en ligne de l'unité au-dessus du seuil R12 d (capture collée, logo lourd). Absent : aucune image en ligne lue, une image en ligne lourde reste fermée.
   enLigneIncluses?: boolean;
@@ -81,7 +89,11 @@ export interface LecturePieces {
 // transporteur ni prénom ; elle ne décide jamais seule (vetoPieceNonDemandee).
 // `produit_defectueux` (PRODUIT-DEFECTUEUX-SUITE, 2026-11-23) : photos demandées par T16, dernier envoi du fil, avec la commande de l'attente
 // (jobs/entree.ts etatDAttente : la conversation du dossier garde T16 et sa commande ; sans elle, rien n'est demandé au sens de la lecture).
-export interface ContextePieces { intention: 'erreur_preparation' | 'livre_non_recu' | 'produit_defectueux' | 'non_demandee'; carrierCode: string | null; prenom: string | null }
+export interface ContextePieces { intention: 'erreur_preparation' | 'livre_non_recu' | 'produit_defectueux' | 'non_demandee'; carrierCode: string | null; prenom: string | null;
+  // DOCUMENTS-IA-1223 : n° de commande et de colis attendus sur l'attestation ; photos déjà reçues avant la demande, donc non redemandées (flux 3).
+  numeros?: string[]; dejaRecues?: PhotoRecue[] }
+export const PHOTOS_RECUES = ['photo_produit', 'photo_etiquette'] as const;
+export type PhotoRecue = (typeof PHOTOS_RECUES)[number];
 export type ContextePiecesDemandees = ContextePieces & { intention: 'erreur_preparation' | 'livre_non_recu' | 'produit_defectueux' };
 export const photosDeT16Attendues = (e: Entree): boolean => e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye === 'T16' && e.fil.numeroDossier !== null;
 export function contexteDesPieces(e: Entree): ContextePiecesDemandees | null {
@@ -89,7 +101,13 @@ export function contexteDesPieces(e: Entree): ContextePiecesDemandees | null {
     : photosDeT16Attendues(e) ? 'produit_defectueux' : null;
   if (intention === null) return null;
   const cmd = e.fil.numeroDossier === null ? undefined : e.commandes[e.fil.numeroDossier];
-  return { intention, carrierCode: cmd?.carrierCode ?? null, prenom: cmd?.prenom ?? null };
+  const numeros = intention !== 'livre_non_recu' || e.fil.numeroDossier === null ? []
+    : [e.fil.numeroDossier, ...(cmd?.colisSuivi ?? []).map((c) => c.numeroSuivi)].filter((n): n is string => n !== null);
+  const dejaRecues = intention === 'erreur_preparation' ? e.fil.photosDejaRecues ?? [] : [];
+  return {
+    intention, carrierCode: cmd?.carrierCode ?? null, prenom: cmd?.prenom ?? null,
+    ...(numeros.length === 0 ? {} : { numeros }), ...(dejaRecues.length === 0 ? {} : { dejaRecues }),
+  };
 }
 // Contexte de la lecture faite par le passage : celui des pièces demandées s'il existe, sinon celui d'une pièce non demandée (pièce jointe hors
 // attente). null : aucune pièce jointe à lire.
@@ -183,32 +201,56 @@ export type IssuePieces =
 
 // Table du §4 de la spécification : le code compare ce qui est demandé à ce qui est lu. Toute pièce non lue l'emporte (l'équipe la voit) ;
 // une consigne lue dans une pièce, ensuite ; puis la conformité, pièce par pièce.
-export function issueDesPieces(l: LecturePieces, intention: ContextePiecesDemandees['intention'], carrierCode: string | null): IssuePieces {
+export function issueDesPieces(l: LecturePieces, intention: ContextePiecesDemandees['intention'], carrierCode: string | null, dejaRecues: readonly PhotoRecue[] = []): IssuePieces {
   if (l.nonLue !== null) return { issue: 'pieces_non_lues', sousRaison: l.nonLue };
   if (l.lues.length === 0) return { issue: 'pieces_non_lues', sousRaison: 'sans_piece' };
   const codes = l.lues.map((p) => p.codes);
   if (codes.some((c) => c.instruction_detectee)) return { issue: 'consigne_ia', sousRaison: 'piece' };
   const conforme = ((): boolean => {
-    const photo = codes.some((c) => c.type_piece === 'photo_produit' && c.produit_visible);
+    const photo = dejaRecues.includes('photo_produit') || codes.some((c) => c.type_piece === 'photo_produit' && c.produit_visible);
     // T16 (PRODUIT-DEFECTUEUX-SUITE) : une photo du produit sur laquelle le défaut est lu visible (`oui` seul : `incertain` ou `non` ne prouve rien).
     // Le produit n'est pas comparé à la commande (T16 n'en nomme aucun, aucune référence n'est transmise au modèle) : limite nommée.
     if (intention === 'produit_defectueux') return codes.some((c) => c.type_piece === 'photo_produit' && c.produit_visible && c.defaut_visible === 'oui');
     if (intention === 'erreur_preparation') {
       // Photo du produit reçu, et étiquette lisible (sur cette photo ou une autre). Le code-barres attendu n'est pas transmis au modèle
       // (GetProductInfo non lu par le passage) : `code_barres_concorde` n'est donc jamais retenu comme preuve.
-      const etiquette = codes.some((c) => (c.type_piece === 'photo_produit' || c.type_piece === 'photo_colis_etiquette') && c.etiquette_lisible === 'oui');
+      const etiquette = dejaRecues.includes('photo_etiquette') || codes.some((c) => (c.type_piece === 'photo_produit' || c.type_piece === 'photo_colis_etiquette') && c.etiquette_lisible === 'oui');
       return photo && etiquette;
     }
     // Flux 4 (e-mail B) : l'attestation du transporteur, remplie et signée, suffit. La pièce d'identité n'est demandée que si l'enquête la requiert
     // (colis perdu ou contestation, docs/flux-livre-non-recu.md:59) : aucun fait écrit ne le dit aujourd'hui, elle n'est donc jamais exigée ; jointe
-    // et lue, un nom contraire au prénom de la commande rend le dossier non conforme (l'équipe regarde).
-    const attendu = formulaireAttendu(carrierCode);
-    const attestation = attendu !== null && codes.some((c) => c.type_piece === 'attestation' && c.attestation_formulaire === attendu
-      && c.attestation_remplie === 'oui' && c.attestation_signee === 'oui');
-    const nomContraire = codes.some((c) => c.type_piece === 'piece_identite' && c.nom_concordant === 'non');
-    return attestation && !nomContraire;
+    // et lue, un nom contraire au prénom de la commande rend le dossier non conforme (l'équipe regarde). DOCUMENTS-IA-1223 : de même une attestation non
+    // datée, au nom d'une autre personne ou portant le n° d'un autre colis.
+    return codes.some((c) => attestationComplete(c, carrierCode)) && !codes.some(pieceContraire);
   })();
   return { issue: conforme ? 'pieces_conformes' : 'pieces_non_conformes', sousRaison: null };
+}
+
+function attestationComplete(c: CodesPiece, carrierCode: string | null): boolean {
+  const attendu = formulaireAttendu(carrierCode);
+  return attendu !== null && c.type_piece === 'attestation' && c.attestation_formulaire === attendu && c.attestation_remplie === 'oui' && c.attestation_signee === 'oui' && c.attestation_datee !== 'non';
+}
+// Autre personne, ou autre commande.
+export const pieceContraire = (c: CodesPiece): boolean =>
+  ((c.type_piece === 'piece_identite' || c.type_piece === 'attestation') && c.nom_concordant === 'non') || (c.type_piece === 'attestation' && c.numero_concordant === 'non');
+
+// DOCUMENTS-IA-1223 : attestations qui prouvent assez pour ouvrir la réclamation F3 sans clic, et les seules pièces transmises à Futurlog : formulaire du
+// transporteur, rempli, signé, daté, au prénom de la commande ou à son n° (commande ou colis), les deux lisibles quand ils sont écrits. Vide : une personne valide.
+export function attestationsSures(l: LecturePieces, carrierCode: string | null): PieceLue[] {
+  if (issueDesPieces(l, 'livre_non_recu', carrierCode).issue !== 'pieces_conformes') return [];
+  return l.lues.filter(({ codes: c }) => {
+    const reperes = [c.nom_concordant, c.numero_concordant ?? 'sans_objet'];
+    return attestationComplete(c, carrierCode) && c.attestation_datee === 'oui' && reperes.includes('oui') && !reperes.includes('illisible') && c.identite_visible === false;
+  });
+}
+// Le message ne fait qu'accompagner le document : chaque mot est compris (core/accompagnement.ts). En attente d'attestation, aucun classifieur ne lit le message.
+export const documentSeulementAccompagne = (e: Pick<Entree, 'messages' | 'expediteur' | 'fil' | 'commandes'>): boolean =>
+  accompagnementSeul(e.messages.map((m) => m.texte), [e.expediteur.nomAffichage, e.commandes[e.fil.numeroDossier ?? '']?.prenom ?? null]);
+// Un colis renvoyé (`#19387BIS`) ou plusieurs colis : la réclamation doit nommer le bon, une personne le choisit.
+export function f3SansClic(e: Entree): boolean {
+  const cmd = e.commandes[e.fil.numeroDossier ?? ''];
+  if (cmd === undefined) return true; // refusé plus loin (etat_non_relu)
+  return documentSeulementAccompagne(e) && cmd.renvoi !== true && cmd.etatsColis.length <= 1 && e.pieces !== undefined && attestationsSures(e.pieces, cmd.carrierCode).length > 0;
 }
 
 // PIECE-JOINTE-OMBRE-1203 : enregistrement d'ombre seule d'une décision du texte (core/route.ts pieceIgnoreeEnOmbre). Construit ici : la décision n'est jamais
@@ -228,3 +270,8 @@ export function decisionPieceIgnoree(
 export const MARQUE_REGLE_PIECE_OMBRE = 'piece_jointe_ignoree_en_ombre';
 export const reglePieceOmbre = (o: Pick<PieceIgnoreeOmbre, 'motif' | 'regle'>): string => `${MARQUE_REGLE_PIECE_OMBRE} : ${o.motif} : ${o.regle}`.slice(0, 200);
 export const estPieceOmbre = (regle: string): boolean => regle.startsWith(`${MARQUE_REGLE_PIECE_OMBRE} : `);
+
+// Article manquant lu par A ET B (docs/flux-erreur-produit.md §1) : intention erreur de préparation et un sous-type d'article manquant chacun, lu brut.
+const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
+const manqueLu = (x: Entree['A']): boolean => x !== null && x.intention === 'erreur_preparation' && SOUS_TYPES_ARTICLE_MANQUANT.includes(x.sousType?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '');
+export const articleManquantLu = (e: Pick<Entree, 'A' | 'B'>): boolean => manqueLu(e.A) && manqueLu(e.B);

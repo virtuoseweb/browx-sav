@@ -13,6 +13,8 @@ export type { CodeValidation, PieceValidee };
 
 export const PIECE_VALIDEE_MAX_OCTETS = 5 * 1024 * 1024; // plafond de CreateSupportRequest, le même que core/lecture-pieces.ts
 export const SIGNATURES_LIVRAISON = ['avec signature', 'sans signature'] as const;
+// DOCUMENTS-IA-1223 : validation écrite par le service lui-même (pièces demandées, lues conformes) ; jamais un nom de l'équipe.
+export const AUTEUR_SERVICE = 'service';
 export const FLUX_DU_TICKET: Readonly<Record<CodeValidation, 'flux_3' | 'flux_4'>> = { F2: 'flux_3', F3: 'flux_4' };
 
 // --- Saisie de l'équipe (fonction pure) ---
@@ -110,6 +112,19 @@ export async function reserverValidation(db: Db, l: LigneValidation): Promise<Is
     const [r] = await requeteReserverValidation(tx, l);
     return r === undefined ? { ok: false, code: 'deja_validee' } as const : { ok: true, id: r.id } as const;
   });
+}
+
+// DOCUMENTS-IA-1223 : validation F3 du service (attestation sûre), dans la transaction de la réservation du ticket : jamais l'une sans l'autre. Refusée si l'équipe a déjà
+// touché ce dossier (validation en cours ou annulée : son geste prime) ou si un ticket (commande, code) existe. Rend true si la ligne est écrite.
+export async function ecrireValidationDuService(db: Pick<Db, 'select' | 'insert'>, decisionId: number, l: Omit<LigneValidation, 'dossierId' | 'auteur'>): Promise<boolean> {
+  const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
+  if (d === undefined || d.dossierId === null) return false;
+  const deja = await db.select({ id: validationsDossier.id }).from(validationsDossier).where(eq(validationsDossier.dossierId, d.dossierId)).limit(1);
+  if (deja.length > 0) return false;
+  const ticket = await db.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.commande, l.commande), eq(tickets.codeAction, l.codeAction), ne(tickets.statut, 'echec'))).limit(1);
+  if (ticket.length > 0) return false;
+  // Jamais l'upsert de l'équipe : une validation qu'elle vient d'annuler ne se réactive pas.
+  return (await db.insert(validationsDossier).values({ ...l, dossierId: d.dossierId, auteur: AUTEUR_SERVICE, statut: 'validee' }).onConflictDoNothing().returning({ id: validationsDossier.id })).length === 1;
 }
 
 export function requeteReserverValidation(db: Pick<Db, 'insert'>, l: LigneValidation) {

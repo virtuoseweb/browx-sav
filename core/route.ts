@@ -41,7 +41,7 @@ import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -340,8 +340,7 @@ const sousTypeLu = (st: string | null): string | null => {
 
 // Sous-types du flux 3 d'erreur de produit où le colis reçu n'a pas tout son contenu (docs/flux-erreur-produit.md §1) : le routeur ne les lit pas
 // (SOUS_TYPES_LUS), seul le signal `colis_recu_sans_contenu` les lit, et seulement quand A et B en écrivent chacun un (2026-12-01).
-const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
-const sousTypeBrut = (st: string | null | undefined): string | null => st?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? null;
+// Même règle pour les documents joints par le code (core/documents-ia.ts) : `articleManquantLu`, core/route/pieces.ts.
 
 // Libellés de la même liste dans les langues de la boutique (es, en, it, de), relevés sur la page contact le 2026-11-10.
 const TRADUCTIONS: Record<keyof typeof COMPATIBLES, readonly string[]> = {
@@ -1346,12 +1345,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
     diag.etape = 'piece_jointe';
     if (e.fil.etat === 'JUSTIFICATIFS_DEMANDES' || e.fil.etat === 'ATTESTATION_ATTENDUE') {
       const autresNumeros = numerosStricts(parties.join('\n\n')).filter((n) => formaterNumero(n) !== e.fil.numeroDossier);
+      // Attestation attendue, message compris mot à mot (core/accompagnement.ts) : « je n'ai toujours pas reçu mon colis, voici l'attestation » n'est rien d'autre à lire.
       const texteALire =
-        L.resolution ||
-        famillesActives.length > 0 ||
-        L.signaux.size > 0 ||
         autresNumeros.length > 0 ||
-        L.familles.annulMod;
+        ((L.resolution || famillesActives.length > 0 || L.signaux.size > 0 || L.familles.annulMod) &&
+          !(e.fil.etat === 'ATTESTATION_ATTENDUE' && documentSeulementAccompagne(e)));
       if (texteALire) {
         // Étape suite : un texte qui ne fait que décrire les pièces (réponse attendue, lue par le classifieur de suite) laisse la lecture des pièces
         // continuer ; jamais un autre n°, une résolution, ni la santé (R9).
@@ -1366,7 +1364,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       const demande = e.lecturePieces === true && e.piecesJointes > 0 ? contexteDesPieces(e) : null;
       if (demande !== null) {
         if (e.pieces === undefined) return exception('pieces_a_lire', 'R2.2 lecture des pièces demandées');
-        const issue = issueDesPieces(e.pieces, demande.intention, demande.carrierCode);
+        const issue = issueDesPieces(e.pieces, demande.intention, demande.carrierCode, demande.dejaRecues);
         if (issue.issue === 'consigne_ia') {
           diag.sousRaisonPieces = 'piece';
           return exception('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce');
@@ -1379,8 +1377,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
         diag.sousRaisonPieces = 'lues_conformes';
         // Point C (Simon, 2026-11-22) : pièces lues conformes, réglage ouvert, dossier du même flux que l'attente : la suite complète, sans fiche.
         const fluxAttente = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4';
-        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente)
+        // Un doute sur l'attestation (n° ou nom non lu, date illisible) ou sur le message (un mot de plus que l'envoi du document : « c'est bon, j'ai mon colis »),
+        // un colis renvoyé ou plusieurs colis : la fiche de validation, comme avant.
+        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente && (fluxAttente === 'flux_3' || f3SansClic(e))) {
+          // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : attestation demandée, lue remplie,
+          // datée et signée, avec un mot d'accompagnement : la réclamation F3 (aucun e-mail) n'attend pas `suite_envoi`. Seule cette sortie quitte l'ombre de la suite.
+          if (fluxAttente === 'flux_4') parSuite = false;
           return suiteDuDossier(fluxAttente, true);
+        }
       }
       diag.numeroRetenu = e.fil.numeroDossier; // la fiche de validation exige la commande du dossier (store/validations.ts)
       return fin({
@@ -2143,8 +2147,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // du signal (« dans le colis », « pas dedans ») en est le vocabulaire (précédent : T16 retire `defaut`). Le signal ne bloque plus quand A et B écrivent
   // chacun un sous-type d'article manquant (`produit_manquant`, `article_manquant`, `quantite` : les vrais modèles écrivent l'un ou l'autre, mesure r185 ; lu brut : `sousType` ne garde que les sous-types de veto ; divergent ou absent chez l'un : exception d'avant) ; compté en concordance. Tout autre signal,
   // `colis_vide` et `article_en_trop` (sous_type_*) et un sous-type absent restent des exceptions ; T3, T6 et T7 gardent le signal bloquant.
-  const sansContenuEstLaDemande = flux === 'T4' && signaux.has('colis_recu_sans_contenu') && e.A !== null && e.B !== null && e.A.intention === 'erreur_preparation' && e.B.intention === 'erreur_preparation' &&
-    SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.A.sousType) ?? '') && SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.B.sousType) ?? '');
+  const sansContenuEstLaDemande = flux === 'T4' && signaux.has('colis_recu_sans_contenu') && articleManquantLu(e);
   if (sansContenuEstLaDemande) {
     concordance.push('signal_colis_sans_contenu_est_la_demande');
     diag.concordance = [...concordance];
@@ -2784,8 +2787,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f) && !proprePar.includes(f));
     // Décision de Simon du 2026-11-22 : deux motifs pour mesurer les deux origines de veto_t9 (familles ou signaux ici, vocabulaire fermé plus bas).
     // Même condition que `sansContenuEstLaDemande` (A et B erreur_preparation, un sous-type d'article manquant chacun), recalculée ici : T9 peut être appelée avant sa définition.
-    const articleManquantAB = e.A !== null && e.B !== null && e.A.intention === 'erreur_preparation' && e.B.intention === 'erreur_preparation' &&
-      SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.A.sousType) ?? '') && SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.B.sousType) ?? '');
+    const articleManquantAB = articleManquantLu(e);
     const signauxT9 = [...signauxEffectifs()].filter((sg) => !(parNumero && ((intention === 'produit_defectueux' && sg === 'defaut') ||
       (articleManquantAB && sg === 'colis_recu_sans_contenu'))));
     if (bloquantes.length > 0 || famillesActives.filter((f) => !proprePar.includes(f)).length > 1 || livreNonRecu || signauxT9.length > 0)
@@ -2892,7 +2894,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
         regle: '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)',
         actions: ['F1'],
         // Tickets non lus (rejeu), ou colis jamais pris en charge (T2 le dirait « bloqué en cours d'acheminement ») : en ombre seule, comme avant COLIS-IMMOBILE-1223.
-        ombreSeule: tickets !== 'aucun' || (numeroRetenu !== null && e.commandes[numeroRetenu]?.suiviTransporteur?.etape === 'preparation'),
+        ombreSeule: (tickets !== 'aucun' && tickets !== 'ancien') || (numeroRetenu !== null && e.commandes[numeroRetenu]?.suiviTransporteur?.etape === 'preparation'),
       });
     }
     return avecEnvoi({

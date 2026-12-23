@@ -113,6 +113,8 @@ describe('fiche de validation', () => {
     assert.ok(attente.includes('Réclamation (erreur de préparation) validée par membre@exemple.test, le 13 novembre'));
     assert.ok(attente.includes('data-relancer-validation="5"') && attente.includes('data-annuler-validation="5"'));
     assert.match(rendre({ ...base, validations: [v()] }), /data-sort="gardee"/);
+    // DOCUMENTS-IA-1223 : une réclamation ouverte par le service ne se lit pas comme le clic d'une personne.
+    assert.ok(rendre({ ...base, validations: [v({ auteur: 'service' })] }).includes('Réclamation (erreur de préparation) ouverte par le service après lecture des documents, le 13 novembre'));
     const envoyee = rendre({ ...base, validations: [v({ ticket: { statut: 'cree', numero: '106700' } })] });
     assert.ok(envoyee.includes('Réclamation envoyée à Futurlog, n° 106700'));
     assert.ok(!envoyee.includes('data-annuler-validation') && !envoyee.includes('data-relancer-validation'));

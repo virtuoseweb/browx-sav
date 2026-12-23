@@ -148,6 +148,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   une suite à la cliente, jamais une démarche annoncée, une question à l'équipe ni une affaire d'argent (`docs/decisions-delegation.md`).
   Amendé le 2026-12-23 (Brow.X, #19387, `RENVOI-SUIVI-1223`) : un colis renvoyé (`#19387BIS` chez Futurlog) est suivi à la place du premier, par le service et dans l'application (`core/renvoi.ts`) ; un message sorti du Spam après
   trois jours revient à l'équipe, réponse préparée (`spam_ancien`).
+  Amendé le 2026-12-23 (Simon : « pourquoi le système lui-même n'utilise pas les documents […] et vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie », `DOCUMENTS-IA-1223`) :
+  colis livré non reçu ou erreur de produit : le CODE joint à la réponse de la voie C l'attestation ou les justificatifs (jamais choisis par l'IA) ; le document rendu est lu ; incomplet, une seule nouvelle demande ;
+  attestation remplie, signée, datée, nom ou n° concordant, message qui ne dit rien d'autre (`core/accompagnement.ts`) : la réclamation F3 s'ouvre sans clic, jamais si la commande a déjà eu un ticket Futurlog. F2 (SKU, quantités) garde le clic de l'équipe (`docs/decisions-delegation.md`).
 
 ## Secrets
 

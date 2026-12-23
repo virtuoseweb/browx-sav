@@ -25,7 +25,7 @@ const HEIC = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65,
 const CODES: CodesPiece = {
   type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
   code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-  nom_concordant: 'sans_objet',
+  nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
 };
 const CTX: ContexteLecture = { intention: 'erreur_preparation', carrierCode: 'GLS_DFR', prenom: null };
 
@@ -72,7 +72,7 @@ describe('schéma fermé (§5)', () => {
     assert.equal(schema.type, 'object');
     assert.equal(schema.additionalProperties, false);
     const champs = Object.entries(schema.properties as Record<string, any>);
-    assert.equal(champs.length, 10);
+    assert.equal(champs.length, 13);
     for (const [nom, def] of champs) {
       assert.ok(def.type === 'boolean' || (def.type === 'string' && Array.isArray(def.enum) && def.enum.length > 0), `${nom} : ${JSON.stringify(def)}`);
     }
@@ -144,7 +144,7 @@ describe('appel (faux client)', () => {
     assert.equal(contenu.length, 2);
     assert.equal(contenu[0].type, 'image');
     assert.equal(contenu[0].source.media_type, 'image/jpeg');
-    assert.match(contenu[1].text, /Prénom attendu sur la pièce d'identité : Camille/);
+    assert.match(contenu[1].text, /Prénom attendu sur l'attestation et sur la pièce d'identité : Camille/);
     assert.match(contenu[1].text, /non-réception GLS/);
     assert.doesNotMatch(JSON.stringify(p), /CNI_Canari|att1|m1\b/);
   });
@@ -173,6 +173,10 @@ describe('appel (faux client)', () => {
     const flux4 = consignePiece({ intention: 'livre_non_recu', carrierCode: 'GLS_DFR', prenom: 'Alice' });
     assert.match(flux4, /Pièce demandée par ce flux/);
     assert.match(flux4, /Formulaire attendu : attestation de non-réception GLS/);
+    // DOCUMENTS-IA-1223 : le n° de la commande ou du colis, comparé par la lecture ; aucun autre caractère que ceux d'un n°.
+    assert.doesNotMatch(flux4, /Numéros attendus/);
+    assert.match(consignePiece({ intention: 'livre_non_recu', carrierCode: 'GLS_DFR', prenom: null, numeros: ['#15432', '00 12\n<b>'] }), /Numéros attendus sur l'attestation \(commande ou colis, un seul suffit\) : 15432, 0012b\./);
+    assert.doesNotMatch(consignePiece({ intention: 'non_demandee', carrierCode: null, prenom: null, numeros: ['#15432'] }), /15432/);
   });
   it('paramètres : schéma fermé dans output_config, aucun forçage d\'outil (les modèles 5.5 le refusent)', () => {
     const p = parametresPiece(PNG, 'png', CTX) as any;

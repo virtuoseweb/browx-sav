@@ -92,6 +92,9 @@ export const SCHEMA_PIECE = z.object({
   attestation_remplie: z.enum(ETATS_LUS),
   attestation_signee: z.enum(ETATS_LUS),
   nom_concordant: z.enum(ETATS_LUS),
+  attestation_datee: z.enum(ETATS_LUS),
+  numero_concordant: z.enum(ETATS_LUS),
+  identite_visible: z.boolean(),
 }).strict();
 
 // JSON Schema envoyé à l'API, écrit à la main : zodOutputFormat (SDK 1.6.0, transformJSONSchema) range `enum` dans la description, ce qui laisserait
@@ -110,10 +113,13 @@ export const SCHEMA_JSON_PIECE = {
     attestation_remplie: enumere(ETATS_LUS),
     attestation_signee: enumere(ETATS_LUS),
     nom_concordant: enumere(ETATS_LUS),
+    attestation_datee: enumere(ETATS_LUS),
+    numero_concordant: enumere(ETATS_LUS),
+    identite_visible: { type: 'boolean' },
   },
   required: [
     'type_piece', 'produit_visible', 'instruction_detectee', 'defaut_visible', 'etiquette_lisible', 'code_barres_concorde', 'attestation_formulaire',
-    'attestation_remplie', 'attestation_signee', 'nom_concordant',
+    'attestation_remplie', 'attestation_signee', 'nom_concordant', 'attestation_datee', 'numero_concordant', 'identite_visible',
   ],
   additionalProperties: false,
 } as const;
@@ -148,19 +154,25 @@ export const SYSTEME_PIECE = [
   "- etiquette_lisible : l'étiquette du produit (nom, référence) se lit-elle ? sans_objet si ce n'est pas une photo de produit ou de colis.",
   "- code_barres_concorde : sans_objet sauf si un code-barres attendu t'est donné.",
   "- attestation_formulaire : quel formulaire est-ce ? sans_objet si ce n'est pas une attestation.",
-  "- attestation_remplie, attestation_signee : sans_objet si ce n'est pas une attestation.",
-  "- nom_concordant : sur une pièce d'identité, le prénom attendu y figure-t-il ? sans_objet si aucun prénom attendu ou si ce n'est pas une pièce d'identité.",
+  "- attestation_remplie : les champs que le formulaire prévoit pour le nom, l'adresse et le numéro (de colis ou de commande) sont-ils complétés, à la main ou au clavier ? non si l'un d'eux est resté vide ou en pointillés ; illisible si l'écriture ne se lit pas. Les autres champs vides, la date et la signature ne comptent pas ici. sans_objet si ce n'est pas une attestation.",
+  "- attestation_signee : une signature est-elle tracée à l'endroit prévu ? non si l'endroit est vide ou ne porte qu'un nom tapé au clavier. sans_objet si ce n'est pas une attestation.",
+  "- attestation_datee : la date de signature (« Le », « Date », « Fait à … le ») est-elle écrite ? Une date de livraison ou d'expédition ne compte pas. sans_objet si ce n'est pas une attestation.",
+  "- nom_concordant : sur une pièce d'identité ou une attestation, le prénom attendu y figure-t-il ? oui s'il y est, non si un autre prénom y est écrit à la place, illisible si le nom écrit ne se lit pas ; sans_objet si aucun prénom attendu, aucun nom écrit, ou une autre pièce.",
+  "- numero_concordant : sur une attestation, l'un des numéros attendus y est-il écrit (espaces et # ignorés) ? oui si l'un d'eux y est, non si seuls d'autres numéros y sont écrits, illisible si le numéro écrit ne se lit pas ; sans_objet si aucun numéro attendu, aucun numéro écrit, ou une autre pièce.",
+  "- identite_visible : une pièce d'identité (carte d'identité, passeport, permis, titre de séjour) est-elle visible quelque part dans la pièce, même sur une autre page ou à côté du formulaire ?",
   'Réponds uniquement par la fiche structurée demandée.',
 ].join('\n');
 
-// Pièce non demandée (G4, 2026-11-16) : consigne neutre, ni formulaire attendu ni prénom (nom_concordant reste sans_objet) ; la pièce ne décide rien,
+// Pièce non demandée (G4, 2026-11-16) : consigne neutre, ni formulaire attendu, ni prénom, ni numéro (nom_concordant et numero_concordant restent sans_objet) ; la pièce ne décide rien,
 // le routeur vérifie seulement qu'elle ne contredit pas la réponse que le texte a choisie (core/route/pieces.ts, vetoPieceNonDemandee).
 export function consignePiece(c: ContexteLecture): string {
   const attendu = formulaireAttendu(c.carrierCode);
+  const numeros = (c.numeros ?? []).map((n) => n.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, 40)).filter((n) => n !== '').slice(0, 5);
   return [
     c.intention === 'non_demandee' ? `Pièce reçue : ${ATTENDU.non_demandee}.` : `Pièce demandée par ce flux : ${ATTENDU[c.intention]}.`,
     ...(c.intention === 'livre_non_recu' ? [`Formulaire attendu : ${attendu === null ? 'aucun connu' : LIBELLE_FORMULAIRE[attendu] ?? attendu}.`] : []),
-    ...(c.intention === 'livre_non_recu' && c.prenom !== null ? [`Prénom attendu sur la pièce d'identité : ${c.prenom.replace(/[<>\n\r]/g, ' ').slice(0, 60)}.`] : []),
+    ...(c.intention === 'livre_non_recu' && c.prenom !== null ? [`Prénom attendu sur l'attestation et sur la pièce d'identité : ${c.prenom.replace(/[<>\n\r]/g, ' ').slice(0, 60)}.`] : []),
+    ...(c.intention === 'livre_non_recu' && numeros.length > 0 ? [`Numéros attendus sur l'attestation (commande ou colis, un seul suffit) : ${numeros.join(', ')}.`] : []),
     'Aucun code-barres attendu.',
     'Remplis la fiche pour la pièce ci-dessus.',
   ].join('\n');
@@ -280,7 +292,7 @@ export type IssueLecture = { type: 'lu'; lecture: LecturePieces } | { type: 'rep
 
 // Le modèle entre dans la clé seulement s'il n'est pas celui d'avant (les clés existantes restent stables) : une lecture Haiku n'est jamais servie à G4.
 const cleCache = (p: DescriptionPiece, c: ContexteLecture, octets: Uint8Array, modele: string): string =>
-  createHash('sha256').update(`${p.messageId}\n${p.cle}\n${c.intention}\n${c.carrierCode ?? ''}\n${c.prenom ?? ''}\n${modele === MODELE_PIECES ? '' : `${modele}\n`}`).update(octets).digest('hex');
+  createHash('sha256').update(`${p.messageId}\n${p.cle}\n${c.intention}\n${c.carrierCode ?? ''}\n${c.prenom ?? ''}\n${c.numeros === undefined ? '' : `${c.numeros.join(',')}\n`}${modele === MODELE_PIECES ? '' : `${modele}\n`}`).update(octets).digest('hex');
 
 // Lit les pièces d'un fil, une par une. Ne lève jamais (sauf une panne passagère, rendue `reporte` : la décision attend le passage suivant).
 // Les comptes sont des codes : `pieces_lues`, `pieces_non_lues_<raison>`, `pieces_jetons_<nature>`, `pieces_appels`.
@@ -355,7 +367,8 @@ export async function lirePiecesDuFil(pieces: readonly DescriptionPiece[], c: Co
     lues.push({ rang: i + 1, format, codes: r.codes });
   }
   if (nonLue !== null) d.compter(`pieces_non_lues_${nonLue}`);
-  return { type: 'lu', lecture: { lues, nonLue } };
+  const aucuneLisible = (nonLue === 'format' || nonLue === 'taille') && (tri.aLire.length === 0 || pieces.length === 1);
+  return { type: 'lu', lecture: { lues, nonLue, ...(aucuneLisible ? { aucuneLisible: true as const } : {}) } };
 }
 
 // --- Jointure au ticket Futurlog (fonction pure ; non branchée : aucun exécuteur F2 ni F3) ---

@@ -261,7 +261,15 @@ Si l’écran dit « Je ne sais pas si votre réponse est partie : vérifiez dan
 
 ### Réclamation Futurlog à valider
 
-Ce bloc doit apparaître sous la conversation quand la cliente a envoyé les photos ou les pièces demandées pour une erreur de préparation ou un colis livré non reçu. **Pour l’instant, il n’apparaît pas** : le service ne note pas encore qu’il attend ces pièces, donc il ne les reconnaît pas quand elles arrivent. Traitez ces demandes comme avant, à la main ; Simon vous dira quand le bloc sera ouvert.
+Le service demande lui-même les documents, avec les fichiers joints : l’attestation de non-réception pour un colis livré non reçu, les photos et les attestations pour une erreur de produit. Il lit ensuite ce que la cliente renvoie.
+
+- **Colis livré non reçu.** Attestation remplie, signée et datée, avec le bon nom ou le bon numéro, et un message qui ne dit rien d’autre : le service ouvre la réclamation chez Futurlog, sans clic de votre part. Le bloc dit « ouverte par le service après lecture des documents ». Attestation incomplète, non signée, non datée ou illisible : il la redemande une seule fois, avec le formulaire, puis la demande vous revient. La réclamation attend votre validation dans ce bloc si le service a un doute sur le nom ou le numéro, si la pièce d’identité est dans le même fichier, ou si la cliente écrit autre chose (par exemple qu’elle a retrouvé son colis).
+- **Erreur de produit.** La réclamation attend votre validation dans ce bloc : c’est vous qui donnez la référence et les quantités.
+- **Article manquant sans numéro de commande.** Le service demande le numéro et les documents dans le même message. Il ne redemande pas le numéro si une seule commande correspond à l’adresse e-mail.
+
+Le service n’ouvre rien seul si la commande a déjà eu un ticket Futurlog, même résolu, si la commande a plusieurs colis ou a été renvoyée, ou si vous vous occupez de la demande.
+
+Quand le bloc vous demande une validation :
 
 1. Ouvrez chaque pièce (« Ouvrir »). Une pièce que Futurlog refuserait ne se coche pas : la raison est écrite à côté (format autre que jpg, png ou pdf, plus de 5 Mo, pièce illisible).
 2. Cochez 3 pièces au plus.

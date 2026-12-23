@@ -39,7 +39,7 @@ describe('tickets Futurlog d\'une commande sur Postgres', { skip: URL_BASE ? fal
     await portail('#102', 'resolu', 2);
     await portail('#103', 'resolu', 30);
     await requeteEcrireParametre(base.db, CLE_LISTE_PORTAIL, maintenant.toISOString());
-    assert.deepEqual(await etats('#101', '#102', '#103', '#104', '#104'), { '#101': 'ouvert', '#102': 'recent', '#103': 'aucun', '#104': 'aucun' });
+    assert.deepEqual(await etats('#101', '#102', '#103', '#104', '#104'), { '#101': 'ouvert', '#102': 'recent', '#103': 'ancien', '#104': 'aucun' });
   });
   it('nouveau ticket écrit depuis l\'application : compte avant même le relevé, issue inconnue comprise ; échec, annulé ou réponse à un ticket : non', async () => {
     await ecrit('#201', 'planifie', null);

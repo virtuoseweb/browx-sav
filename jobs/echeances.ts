@@ -18,7 +18,7 @@
 // Sans `o.passage` (aujourd'hui : jobs/passage.ts echeancesDuPassage ne le transmet pas encore, lot L5) : ombre seule, comme avant. Une relance d'ombre
 // n'écrit rien dans `conversations` (ECHEANCE-OMBRE-ETAT) : elle reste due jusqu'à une réponse ailleurs, un fil HUMAIN ou la seconde échéance qu'elle
 // aurait ouverte, où l'équipe reprend (clé `echeance:<date>:fin`, jamais de clôture après une relance jamais partie).
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { cleEvenement, echeance, finApresRelanceSimulee, sujetEnvoi, VERSION_CONVERSATION } from '../core/conversation.ts';
 import type { Delais, FaitsEcheance } from '../core/conversation.ts';
 import { CLE_RELANCE_CLIENTE, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
@@ -28,6 +28,7 @@ import { MODELES } from '../core/route/types.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
 import type { Db } from '../store/db.ts';
+import { documentDeLEnvoi } from '../store/document-redaction.ts';
 import { ligneDecision, requetePlanifierRelance } from '../store/db.ts';
 import { faitsEcheanceEnBase, journaliserEtape, lireConversation, lireDelais, echeancesDues, poserConversation } from '../store/conversations.ts';
 import type { ConversationLue } from '../store/conversations.ts';
@@ -54,7 +55,7 @@ async function questionEnvoyee(tx: Lecteur, c: ConversationLue) {
   const [q] = await tx.select({
     decisionId: envois.decisionId, filId: envois.filId, messageGmail: envois.messageGmail, commande: envois.commande, demandeurHache: envois.demandeurHache,
     prenomHache: envois.prenomHache,
-  }).from(envois).where(and(eq(envois.dossierId, c.dossierId), eq(envois.codeMessage, c.etat.modeleAttendu as CodeMessage), eq(envois.statut, 'envoye')))
+  }).from(envois).where(and(eq(envois.dossierId, c.dossierId), or(eq(envois.codeMessage, c.etat.modeleAttendu as CodeMessage), sql`${documentDeLEnvoi} = ${c.etat.modeleAttendu}`), eq(envois.statut, 'envoye')))
     .orderBy(desc(envois.envoyeLe), desc(envois.id)).limit(1);
   return q;
 }

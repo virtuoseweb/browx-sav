@@ -5,6 +5,9 @@ transmise le 2026-10-29 avec le modèle d'attestation. Troisième flux dans l'or
 Mêmes garde-fous que `flux-ou-est-mon-colis.md` §8. La procédure décrit un humain (« Simon ») ; cette spec dit, étape par étape,
 ce que le service fait seul et ce qui reste en exceptions.
 
+**Documents par la voie C (`DOCUMENTS-IA-1223`, Simon, 2026-12-23)** : quand T4 ne s'applique pas et que l'IA répond, le code joint les mêmes attestations, demande les photos qui manquent et pose la même attente. Article manquant sans n° de commande : le n° et les justificatifs dans un seul message (T183). La réclamation F2 garde
+la validation de l'équipe : référence, quantités et produit reçu ne se lisent pas sûrement sur une photo (`docs/decisions-delegation.md`).
+
 ## 1. Périmètre
 
 | Sous-type | Exemple | Dans ce flux |

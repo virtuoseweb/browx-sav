@@ -17,12 +17,15 @@
 // transmet jamais CLOS) ; un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos au
 // rattachement suivant (cloreInactifs). Un fil qui reprend après la clôture de son dossier en ouvre un autre.
 import type { CheminIdentite } from './schema.ts';
-import { and, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { EtatFil } from '../core/route/types.ts';
 import { ecrireEtatFilRequete, fluxDeDecision, ligneDecision, requeteDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
-import { decisions, dossiers, dossiersFils, fils } from './schema.ts';
+import { documentDeLEnvoi, faitsDeLEnvoi } from './document-redaction.ts';
+import { photosDejaRecues } from '../core/documents-ia.ts';
+import type { PhotoRecue } from '../core/route/pieces.ts';
+import { decisions, dossiers, dossiersFils, envois, fils } from './schema.ts';
 import { conversations } from './schema-conversations.ts';
 import { ETAPES, auReposPourFormule, rattacherTardif } from '../core/conversation.ts';
 import { ETATS_OUVERTS_GESTE } from '../core/gestes.ts';
@@ -259,7 +262,7 @@ export function depotDossiers(db: Ex): DepotDossiers {
 // lot L5). Dossier courant : le seul dossier non clos du fil (closEnSql) ; aucun, plusieurs (lecture ambiguë) ou aucune conversation : null.
 // `attente` : conversation non gelée qui attend la cliente, avec le modèle attendu et la commande du dossier. `auRepos` : rien en cours, au sens de
 // core/conversation.ts auReposPourFormule, ET aucune réclamation Futurlog ni fiche de remboursement ouverte sur le dossier.
-export async function conversationDuFil(db: Pick<Db, 'select'>, filId: string, maintenant: Date): Promise<{ attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null> {
+export async function conversationDuFil(db: Pick<Db, 'select'>, filId: string, maintenant: Date): Promise<{ attente: { modele: string; commande: string | null; photosDejaRecues?: PhotoRecue[] } | null; auRepos: boolean } | null> {
   const ouverts = await db.select({ id: dossiers.id, commande: dossiers.commande, reclamation: attenteFuturlogSql, fiche: ficheOuverteSql })
     .from(dossiersFils).innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId))
     .where(and(eq(dossiersFils.filId, filId), sqlBrut`not ${closEnSql(maintenant)}`));
@@ -268,10 +271,21 @@ export async function conversationDuFil(db: Pick<Db, 'select'>, filId: string, m
   const c = await lireConversation(db, d.id);
   if (c === null) return null;
   const e = c.etat;
+  const attend = !e.gelee && e.attenteDe === 'cliente' ? e.modeleAttendu : null;
   return {
-    attente: !e.gelee && e.attenteDe === 'cliente' && e.modeleAttendu !== null ? { modele: e.modeleAttendu, commande: d.commande } : null,
+    attente: attend === null ? null : { modele: attend, ...(await questionPosee(db, d, attend)) },
     auRepos: auReposPourFormule(e) && d.reclamation !== true && d.fiche !== true,
   };
+}
+
+// DOCUMENTS-IA-1223 : commande du document joint à une réponse de l'IA (celle de l'envoi, posée sur le dossier sans commande quand il part : store/conversations.ts
+// produireEnvoi). Dossier d'une autre commande : null, aucune attente (une personne regarde). Avec elle, les photos déjà reçues, que cette réponse n'a pas redemandées.
+async function questionPosee(db: Pick<Db, 'select'>, d: { id: number; commande: string | null }, modele: string): Promise<{ commande: string | null; photosDejaRecues?: PhotoRecue[] }> {
+  const [q] = await db.select({ commande: envois.commande, faits: faitsDeLEnvoi }).from(envois)
+    .where(and(eq(envois.dossierId, d.id), eq(envois.statut, 'envoye'), sqlBrut`${documentDeLEnvoi} = ${modele}`)).orderBy(desc(envois.envoyeLe), desc(envois.id)).limit(1);
+  if (q === undefined) return { commande: d.commande };
+  const photos = photosDejaRecues(q.faits);
+  return { commande: q.commande === d.commande ? d.commande : null, ...(photos.length === 0 ? {} : { photosDejaRecues: photos }) };
 }
 
 export interface ContexteRattachement {

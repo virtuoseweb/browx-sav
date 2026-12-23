@@ -25,6 +25,7 @@ describe('voie C : rien ne part', () => {
       'redactionEnvoi = redactionEnvoi === undefined ? undefined : (c) => {', // REMBOURSEMENT-PREPARE-1222 : relève l'annonce, puis la même fonction
       'redactionEnvoi(c);',
       'redactionEnvoi: rediger,',
+      'voieC === undefined ? undefined : (c) => deposerComplement(base.db, { ...c, passageId }),', // DOCUMENTS-IA-1223 : attestation incomplète, texte fixe, même porte
       'suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),',
       'voieC !== undefined && filCible === null) {', // LIVRAISON-APRES-REPONSE-1222 : annonce de livraison, passage planifié en envoi seulement
     ]);

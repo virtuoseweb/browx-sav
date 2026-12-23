@@ -690,7 +690,7 @@ describe('ombre : lecture des pièces', () => {
   const conforme = {
     type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
     code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-    nom_concordant: 'sans_objet',
+    nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
   };
   const avecPiece = (id: string, n = 1): FilGmail => ({ id, messages: [{
     ...client(`${id}-c1`), texte: 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400 (75001 Paris), voici la photo du produit reçu.',
@@ -2304,7 +2304,7 @@ describe('ombre : pièce non demandée lue pour le recours (PIECES-RECOURS-OUVER
   const codes = (p: Record<string, unknown> = {}) => ({
     type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
     code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
-    nom_concordant: 'sans_objet', ...p,
+    nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false, ...p,
   });
   type Piece = NonNullable<MessageGmail['pieces']>[number];
   const JOINTE: Piece = { cle: '2', nom: 'Capture_Canari.png', type: 'image/png', taille: 90_000, attachmentId: 'ANGjdJ_jointe', enLigne: false, emailJoint: false };
@@ -2867,7 +2867,7 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
   const JUGE = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
   const ACCUSE = 'Nous avons bien reçu votre message. L’équipe vérifie votre demande ; pour la retrouver plus vite, merci de nous indiquer le numéro de commande.';
   const codesPiece = { type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
-    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' };
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false };
   type Piece = NonNullable<MessageGmail['pieces']>[number];
   const JOINTE: Piece = { cle: '2', nom: 'Capture_Canari.png', type: 'image/png', taille: 90_000, attachmentId: 'ANGjdJ_jointe', enLigne: false, emailJoint: false };
   function jouer(o: {

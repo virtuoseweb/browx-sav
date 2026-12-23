@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { lire } from './route/lexiques.ts';
 import { INTENTIONS, router, sousRaisons } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
-import { CODES_OUVRABLES_PIECE, contexteDesPieces, contexteLecture, estCodeOuvrablePiece, formulaireAttendu, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
+import { CODES_OUVRABLES_PIECE, attestationsSures, contexteDesPieces, contexteLecture, estCodeOuvrablePiece, formulaireAttendu, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import type { CodesPiece, LecturePieces } from './route/pieces.ts';
 
 const NUMERO = '#15432';
@@ -82,7 +82,7 @@ const codes = (p: Partial<CodesPiece>): CodesPiece => ({
 });
 const lues = (...c: CodesPiece[]): LecturePieces => ({ lues: c.map((x, i) => ({ rang: i + 1, format: 'jpeg', codes: x })), nonLue: null });
 const photo = (p: Partial<CodesPiece> = {}) => codes({ etiquette_lisible: 'oui', ...p });
-const attestation = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'attestation', produit_visible: false, attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', ...p });
+const attestation = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'attestation', produit_visible: false, attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'oui', attestation_datee: 'oui', numero_concordant: 'oui', identite_visible: false, ...p });
 const identite = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'piece_identite', produit_visible: false, nom_concordant: 'oui', ...p });
 
 const exception = (s: Sortie, motif: string): void => {
@@ -220,6 +220,31 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
     exception(flux4(lues(attestation({ attestation_formulaire: 'non_reception_generique' })), { carrierCode: 'ENL_COL' }), 'pieces_non_conformes'); // aucun formulaire connu
     exception(router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation()), commande: null })), 'pieces_non_conformes'); // commande absente
   });
+  it('DOCUMENTS-IA-1223 : non datée, au nom d\'une autre personne ou d\'un autre colis : non conforme', () => {
+    const flux4 = (l: LecturePieces) => router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: l }));
+    for (const p of [{ attestation_datee: 'non' }, { nom_concordant: 'non' }, { numero_concordant: 'non' }] as Partial<CodesPiece>[]) exception(flux4(lues(attestation(p))), 'pieces_non_conformes');
+  });
+  it('DOCUMENTS-IA-1223 : attestation sûre seulement datée, avec le nom ou le n° attendu lu, rien d\'illisible ; les ratées ne partent pas', () => {
+    const sures = (...c: CodesPiece[]) => attestationsSures(lues(...c), 'GLS_DFR').map((x) => x.rang);
+    assert.deepEqual(sures(attestation()), [1]);
+    assert.deepEqual(sures(attestation({ nom_concordant: 'sans_objet' })), [1]);
+    assert.deepEqual(sures(attestation({ numero_concordant: 'sans_objet' })), [1]);
+    for (const p of [{ attestation_datee: 'illisible' }, { nom_concordant: 'illisible' }, { numero_concordant: 'illisible' }, { nom_concordant: 'sans_objet', numero_concordant: 'sans_objet' },
+      { attestation_datee: undefined }, { identite_visible: true }, { identite_visible: undefined }] as Partial<CodesPiece>[]) assert.deepEqual(sures(attestation(p)), [], JSON.stringify(p));
+    assert.deepEqual(sures(attestation({ attestation_remplie: 'non', attestation_signee: 'non', attestation_datee: 'non', nom_concordant: 'sans_objet', numero_concordant: 'sans_objet' }), attestation(), identite()), [2], 'ni la vierge ni la pièce d\'identité');
+    assert.deepEqual(sures(attestation(), attestation({ numero_concordant: 'non' })), [], 'deux attestations qui se contredisent');
+  });
+  it('DOCUMENTS-IA-1223 : photos reçues avant la demande de justificatifs, jamais exigées une seconde fois', () => {
+    const documents = lues(codes({ type_piece: 'attestation', produit_visible: false, attestation_formulaire: 'non_detention' }), codes({ type_piece: 'attestation', produit_visible: false, attestation_formulaire: 'non_conformite' }));
+    const s = (deja?: ('photo_produit' | 'photo_etiquette')[]) => {
+      const e = attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: documents });
+      if (deja !== undefined) e.fil.photosDejaRecues = deja;
+      return router(e);
+    };
+    exception(s(), 'pieces_non_conformes');
+    exception(s(['photo_produit']), 'pieces_non_conformes');
+    assert.equal(s(['photo_produit', 'photo_etiquette']).motif, 'pieces_rattachees');
+  });
   it('pièce non lue : pieces_non_lues avec sa sous-raison, même si une autre pièce est conforme', () => {
     for (const raison of ['format', 'taille', 'nombre', 'plafond', 'echec_modele', 'arret'] as const) {
       const e = attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: { ...lues(photo()), nonLue: raison } });
@@ -266,7 +291,7 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
   it('contexte de lecture : intention du flux et transporteur de la commande du dossier, jamais des classifieurs', () => {
     assert.deepEqual(contexteDesPieces(attente('JUSTIFICATIFS_DEMANDES', { lecture: true })), { intention: 'erreur_preparation', carrierCode: 'GLS_DFR', prenom: null });
     assert.deepEqual(contexteDesPieces(attente('ATTESTATION_ATTENDUE', { lecture: true, commande: { carrierCode: 'DPD_FR', prenom: 'Alice' } })),
-      { intention: 'livre_non_recu', carrierCode: 'DPD_FR', prenom: 'Alice' });
+      { intention: 'livre_non_recu', carrierCode: 'DPD_FR', prenom: 'Alice', numeros: ['#15432'] });
     assert.equal(contexteDesPieces(entree({ lecture: true })), null);
   });
 });
@@ -639,7 +664,7 @@ describe('règles pures de la pièce non demandée (core/route/pieces.ts)', () =
     assert.equal(vetoPieceNonDemandee(lues(capture({ defaut_visible: 'incertain' })), 'T11'), 'defaut');
   });
   it('contexte de lecture : celui du flux qui attend, sinon neutre (sans transporteur ni prénom) ; aucune pièce jointe : null', () => {
-    assert.deepEqual(contexteLecture(attente('ATTESTATION_ATTENDUE', { commande: { carrierCode: 'DPD_FR', prenom: 'Alice' } })), { intention: 'livre_non_recu', carrierCode: 'DPD_FR', prenom: 'Alice' });
+    assert.deepEqual(contexteLecture(attente('ATTESTATION_ATTENDUE', { commande: { carrierCode: 'DPD_FR', prenom: 'Alice' } })), { intention: 'livre_non_recu', carrierCode: 'DPD_FR', prenom: 'Alice', numeros: ['#15432'] });
     assert.deepEqual(contexteLecture(entree({ commande: { prenom: 'Alice' } })), { intention: 'non_demandee', carrierCode: null, prenom: null });
     assert.equal(contexteLecture(entree({ piecesJointes: 0 })), null);
   });
@@ -656,6 +681,21 @@ describe('point C : pièces lues conformes, suite complète sans fiche de valida
     const s4 = router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation()), entree: suite() }));
     assert.deepEqual([s4.route, s4.codeMessage, s4.motif, s4.regle, s4.actions], ['flux_4', null, 'dossier_valide_f3_t8', 'R2.2, flux 4 étape 7 (pièces lues conformes, 2026-11-22)', ['F3']]);
     assert.notEqual(s4.envoiAuPlusTot, null);
+  });
+  it('DOCUMENTS-IA-1223 : attestation conforme mais pas sûre, colis renvoyé ou plusieurs colis : la fiche, une personne valide', () => {
+    const s = (p: Partial<CodesPiece>, commande: Partial<CommandeLue> = {}) => router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation(p)), commande, entree: suite() }));
+    for (const x of [s({ attestation_datee: 'illisible' }), s({ numero_concordant: 'illisible' }), s({ nom_concordant: 'sans_objet', numero_concordant: 'sans_objet' }), s({}, { renvoi: true }), s({}, { etatsColis: [90, 90] })]) {
+      assert.deepEqual([x.motif, x.actions], ['pieces_rattachees', ['rattachement_pieces', 'fiche_validation_humaine']]);
+    }
+    assert.deepEqual(s({}).actions, ['F3']);
+  });
+  it('DOCUMENTS-IA-1223 : le message dit autre chose que l\'envoi du document : jamais F3 sans une personne ; « je n\'ai toujours pas reçu mon colis » n\'empêche rien', () => {
+    const s = (texte: string) => router(attente('ATTESTATION_ATTENDUE', { texte, lecture: true, pieces: lues(attestation()), entree: suite() }));
+    for (const texte of ['Bonjour, c\'est bon j\'ai mon colis, je vous envoie quand même l\'attestation.', 'Le livreur est repassé ce matin et m\'a remis le colis. Attestation jointe.',
+      'Voici l\'attestation. Pouvez-vous m\'appeler avant ?', 'Voici l\'attestation, mais je préfère être remboursée.'])
+      assert.ok(!s(texte).actions.includes('F3'), texte);
+    for (const texte of ['Bonjour, je n\'ai toujours pas reçu mon colis, voici l\'attestation. Merci d\'avance.', 'Comme demandé, ci-joint l\'attestation de non réception complétée et signée. Cordialement'])
+      assert.deepEqual(s(texte).actions, ['F3'], texte);
   });
   it('mêmes gardes que le dossier validé : ticket déjà ouvert, commande déjà traitée, non livrée (F3)', () => {
     exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()), entree: suite({ entree: (e) => { e.fil.dossierDejaTicket = true; } }) })), 'dossier_deja_ticket');

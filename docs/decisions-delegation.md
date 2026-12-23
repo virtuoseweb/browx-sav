@@ -1753,3 +1753,32 @@ n° (`#19387BIS`, 88 en base le 2026-12-23) et laisse la commande d'origine annu
 - Restent fermés : tout texte masqué dans le message de la cliente, dans l'en-tête, dans une signature sous la citation, dans la citation d'un tiers, ou sans place connue ; la route du jour (exception) et le dernier recours.
 - `SUFFIXE_REPRISE` passe à `+reprise4` : les demandes encore sans réponse sont relues une fois après la fusion.
 - Le relevé (`scripts/ameliorer/releve.ts`) dit « Futurlog a répondu » quand la demande n'attend plus que la lecture d'un ticket : 207, 214, 429 et 469 passaient pour des demandes de cliente sans réponse.
+
+## Documents envoyés, contrôlés et transmis par le service (Simon, 2026-12-23, `DOCUMENTS-IA-1223`, garde assouplie : la fusion vaut accord de Simon)
+
+Demande, mot pour mot : « pourquoi le système lui meme n'utilise pas les document quand il faut les envoyer et (demander) au client avec les fichiers en pièce jointe) et vérifier (qu'il soit complété) avant de faire les actions
+je veux plus d'autonomie normalement c se que sont censé faire les flux ».
+
+- Constat (production, du 2026-12-20 au 2026-12-23) : aucune T4 ni T7 n'est partie. Les demandes « livré non reçu » et « erreur de produit » ne passaient pas toutes les conditions des flux 3 et 4 (pièce jointe non demandée, commande
+  hors de la fenêtre de 60 jours, lectures en désaccord) ; la voie C répondait à leur place, sans document et sans attendre de pièce. Une attestation renvoyée avec un mot d'accompagnement restait aussi à l'équipe (`suite_envoi` fermé).
+- Document joint (`core/documents-ia.ts documentAJoindre`) : le CODE choisit, d'après les faits lus, jamais l'IA. Conditions : commande sûre, tous les colis livrés depuis 30 jours au plus (au moment de la demande, pas au retour du document), ni annulation, ni remboursement, ni retour, ni
+  renvoi, aucun ticket Futurlog, même résolu (équipe comprise ; relevé illisible : rien), aucune pièce déjà demandée, aucune attestation ni pièce d'identité reçue, et la cliente ne parle pas déjà de l'attestation (`document_cite`).
+  Livré non reçu : l'attestation du transporteur (T7), pour un seul colis. Erreur de produit : les photos et les attestations de T4, sans redemander une photo déjà reçue. Article manquant sans n° de commande : le n° et les
+  justificatifs dans UN message (T183, décision 47 du 2026-12-02), sans jamais retenir une commande par l'adresse ; le n° n'est pas redemandé si l'adresse ne porte qu'une commande. Le paragraphe est écrit par le code sous le texte de l'IA. Faits relus à l'envoi : un seul a changé, la demande revient à l'équipe.
+- Refus comptés au passage : `redaction_sans_document_<cause>`, pour savoir ce qui retient un document.
+- Attente : l'envoi pose la même attente que T7 ou T4 (`store/document-redaction.ts`). La relance unique T24 suit ses réglages (`echeances_actives`, `relance_cliente`), fermés en production au 2026-12-23.
+- Contrôle au retour : bon formulaire, rempli, signé, daté, et le nom ou le n° (commande, colis) concorde (`core/route/pieces.ts attestationsSures`). Attestation absente, incomplète, non signée, non datée ou illisible : UNE nouvelle
+  demande à texte fixe, qui nomme ce qui manque et rejoint le formulaire (`store/complement-document.ts`, une par conversation) ; encore incomplète : l'équipe (`complement_document_deja_demande`). Nom ou n° contraire, consigne glissée
+  ou autre formulaire rempli : l'équipe tout de suite. Attestation complète dont ni le nom ni le n° ne se vérifie : fiche de validation, comme avant.
+- Message qui accompagne le document (`core/accompagnement.ts`, relecture indépendante du 2026-12-23) : aucun classifieur ne lit un message en attente d'attestation, et « c'est bon, j'ai mon colis, voici quand même l'attestation »
+  ouvrait la réclamation. Chaque mot doit donc être compris (liste fermée : envoi du document, politesses, « toujours rien reçu », voisins interrogés, signature connue). Un mot de plus, une question, une autre langue : fiche de validation, et
+  aucune nouvelle demande automatique. Mesure sur 64 vraies réponses avec pièce : 27 comprises, toutes relues justes ; les autres disent autre chose et vont à l'équipe.
+- Garde assouplie (D3-b, « une réclamation porte toujours le clic d'une personne »), pour F3 seulement : attestation demandée et contrôlée comme ci-dessus, la réclamation s'ouvre au nom du service (validation et ticket dans la même
+  transaction). L'écran dit « ouverte par le service après lecture des documents ». Seules les attestations partent chez Futurlog, jamais une pièce d'identité ; si elle est dans le même fichier que l'attestation, une personne valide ; date de livraison et signature absentes du
+  suivi : dites « non communiquée par le suivi », jamais inventées.
+- Restent à l'équipe : F2 (référence, quantités, produit reçu), toute commande qui a déjà eu un ticket Futurlog, même résolu depuis longtemps, plusieurs colis ou plusieurs transporteurs, colis renvoyé, livraison de plus de 30 jours, conversation reprise par l'équipe (aucun document : personne ne suivrait le retour).
+- Mesure de la lecture (2026-12-23, Haiku 5.5, attestations fictives GLS, DPD et générique ; non signée, non datée, vierge, autre n°, autre prénom, sans adresse, floue, inclinée, pièce d'identité dans le même fichier) : 72 lectures, aucune
+  réclamation ouverte à tort, aucune bonne attestation refusée.
+- Répétition sans envoi (2026-12-23, code final) sur huit demandes réelles : le code retient un document pour cinq ; quatre réponses partent avec les documents, la cinquième est refusée par le juge et revient à l'équipe ; deux viennent d'une cliente qui cite déjà l'attestation ; une n'a pas de commande sûre.
+- Juge (`SYSTEME_JUGE` modifié : la suite ajoutée sous le texte n'est pas un manque) : `eval/juge-redaction-run.ts --essais 6`, 280 justes sur 288, aucun texte fautif accepté (2026-12-23) ; quatre cas ajoutés, 24 sur 24.
+- Non mesuré en réel : `CreateSupportRequest` avec `Attachments` n'a jamais été appelé. Le premier F3 ouvert par le service sera ce premier appel ; une issue incertaine n'est jamais rejouée et revient à l'équipe.
