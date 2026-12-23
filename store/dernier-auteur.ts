@@ -79,7 +79,7 @@ export const REPRISE_MAX = 10;
 export const SUFFIXE_REPRISE = '+reprise3';
 // Demandes laissées à l'équipe à la première lecture (fil NOUVEAU, dernière décision sur ce message : exception), jamais rejouées jusqu'ici. Fermées : la
 // réponse suspendue par un disjoncteur (elle attend Simon, l'IA ne le contourne pas) et un rebond de notre envoi.
-export const MOTIFS_SANS_REPRISE = ['envoi_annule_reports_disjoncteur', 'rebond_apres_envoi'] as const;
+export const MOTIFS_SANS_REPRISE = ['envoi_annule_reports_disjoncteur', 'rebond_apres_envoi', 'spam_ancien'] as const;
 // ACTUALISER-TRAITE-1223 : `demande` = une personne a cliqué « Actualiser » sur ces conversations : une demande déjà rejouée, ou arrêtée par un disjoncteur
 // rouvert depuis, se rejoue (les données ont pu changer) ; toutes les autres gardes (déjà répondu, traitée, close, plus récente ailleurs) tiennent.
 export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite: number, maintenant: Date, demande?: readonly string[]): Promise<string[]> {

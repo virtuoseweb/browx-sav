@@ -27,6 +27,9 @@ describe('SUITE-PORTAIL-1223 : une vraie nouvelle du colis', () => {
 
 describe('SUITE-PORTAIL-1223 : jamais dit à la cliente sans une personne', () => {
   for (const t of ['Le colis a été retrouvé, est-ce que vous voulez que nous le renvoyions ?', 'merci de me donner la commande de renvoi', 'Le colis est en retour expéditeur, nous vous conseillons d\'envoyer une commande de renvoi.',
+    // Relecture du 2026-12-23 : signature coupée trop tôt, nouvelle niée, colis remis à quelqu'un d'autre.
+    'Bloqué en agence. Le transporteur est responsable du colis perdu.', 'Bloqué en agence. Une personne chargée du dossier est absente, souhaitez-vous le renvoyer ?', 'Le colis n\'a pas été retrouvé.',
+    'Le colis a été livré à une mauvaise adresse.', 'Le colis a été livré chez un autre client par erreur.', 'Le colis est introuvable, il n\'est plus localisé.', 'Le colis n\'est plus localisé en agence.',
     'La commande est bien annulée.', 'Mondial Relay ne reconnait pas la contestation de livraison.', 'Le colis est perdu.', 'La commande 19666 a été livrée.', 'J\'attends vos instructions.'])
     it(t, () => assert.equal(sorte(t), 'equipe'));
   for (const t of ['Le litige a été validé par notre partenaire. Le remboursement est en cours et l\'avoir apparaîtra sur la facture du mois en cours.', 'le colis a été retourné, nous vous avons remboursé les frais de transport.',

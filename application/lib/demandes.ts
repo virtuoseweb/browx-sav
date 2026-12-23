@@ -310,7 +310,7 @@ export interface EntreesVerifiees {
   numeros: string[];
   // null : Shopify non lu (indisponible, ou demande sans cliente identifiée) ; la page le dit à part.
   shopify: { numero: string; commande: { creeeLe: string; annuleeLe: string | null; statutExpedition: string } | null; duClient: boolean }[] | null;
-  futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date }[];
+  futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date; renvoi?: string }[]; // renvoi : store/etats-futurlog.ts
   observations: { commande: string; etat: number; etatDepuis: Date; derniereVue: Date; livreeVue?: Date | null }[];
   tickets: { commande: string; statut: string; le: Date }[];
   // Lot « identité de la cliente » : les n° ne sont pas cités, ils ont été retrouvés (decisions.commandes_retrouvees) par l'adresse e-mail de la
@@ -344,6 +344,7 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
     }
     const f = e.futurlog.find((x) => x.commande === numero);
     const dates: number[] = [];
+    if (f?.renvoi !== undefined) faits.push({ texte: DEMANDE.renvoi(f.renvoi), source: 'futurlog' });
     if (f !== undefined) {
       const vues = new Set<string>();
       for (const c of f.expeditions.flatMap((x) => x.colis)) {

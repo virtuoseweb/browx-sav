@@ -30,5 +30,14 @@ describe('suiviPourReponse', () => {
   it('Shopify sans suivi : le n° gardé de Futurlog, sans lien', () => {
     const s = suiviPourReponse([], [{ numeroSuivi: 'F1', transporteur: null } as unknown as ColisGarde]);
     assert.deepEqual([s.numero, s.lien], ['F1', null]);
+    const connu = suiviPourReponse([], [{ numeroSuivi: '8R12345678901', transporteur: 'COL_DOM' } as unknown as ColisGarde]);
+    assert.deepEqual([connu.numero, connu.lien], ['8R12345678901', lien('8R12345678901')], 'transporteur connu : le lien est reconstruit');
+  });
+  it('commande renvoyée : le colis du renvoi remplace le premier ; pas encore parti, rien ; une autre commande partie, rien', () => {
+    const renvoi = [{ numeroSuivi: '8R12345678901', transporteur: 'COL_DOM' } as unknown as ColisGarde];
+    const s = suiviPourReponse([], [], renvoi);
+    assert.deepEqual([s.numero, s.lien], ['8R12345678901', lien('8R12345678901')]);
+    assert.deepEqual(suiviPourReponse([], [], []), SANS_SUIVI);
+    assert.deepEqual(suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z'))], [], renvoi), SANS_SUIVI);
   });
 });

@@ -1301,6 +1301,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if ((e.fil.etat === 'HUMAIN' || relanceSuivie) && !e.fil.validationHumaine && merciApresReponse(e)) {
     return fin({ route: 'aucune_action', routeAujourdhui: e.contexte.merciFermeActif === true ? 'aucune_action' : 'exception', motif: MOTIF_MERCI, regle: 'R11 a, R2.3' });
   }
+  if (e.contexte.spamAncien === true) return exception('spam_ancien', 'R11 a, SPAM-REMONTE-1223');
   if (e.fil.etat === 'HUMAIN') return exception('fil_humain', 'R11 a');
   // RELANCE-NOUVEAU-FIL-1219 : relance écrite dans un fil neuf sous la citation d'un message de la boutique, par une cliente à qui l'équipe a écrit en
   // dernier dans un autre fil (mesure du 2026-12-19 : 15 fils sur 1 110, dont 7 recevaient un modèle en simulation). Le dossier est suivi par une personne.
@@ -2872,6 +2873,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
   function ligneC(parSuivi = false): Sortie {
     // F1 ouvre un ticket Futurlog : une erreur de commande y coûte davantage, R6 garde le veto plein (docs/routage.md R6, 2026-11-16).
     if (r6PourF1EtT1) return exception('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)', { lecture: false });
+    // Un remboursement demandé avec le colis bloqué : T2 n'en dirait pas un mot. L'IA répond à toute la demande, l'équipe tranche l'argent et la réclamation.
+    // RENVOI-SUIVI-1223 : le colis renvoyé est lui aussi bloqué. Une réclamation a déjà eu lieu : une personne décide de la suite, l'IA peut répondre.
+    if (numeroRetenu !== null && e.commandes[numeroRetenu]?.renvoi === true) return exception('etat_sans_ligne', '§3.1 ligne C, commande déjà renvoyée (RENVOI-SUIVI-1223)');
+    if (L.remboursement && e.contexte.ticketsFuturlog !== undefined) return exception('etat_sans_ligne', '§3.1 ligne C, remboursement demandé (COLIS-IMMOBILE-1223)');
     if (e.contexte.ticketF1 === 'ambigu') return exception('ecriture_futurlog_ambigue', '§6');
     // COLIS-IMMOBILE-1223 : jamais un second ticket pour la même commande, y compris quand le premier vient de l'équipe.
     const tickets = numeroRetenu === null ? undefined : e.contexte.ticketsFuturlog?.[numeroRetenu];
@@ -2884,7 +2889,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
         motif: 'colis_immobile_suivi_lu',
         regle: '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)',
         actions: ['F1'],
-        ombreSeule: tickets !== 'aucun', // tickets de la commande non lus (rejeu) : en ombre seule, comme avant COLIS-IMMOBILE-1223
+        // Tickets non lus (rejeu), ou colis jamais pris en charge (T2 le dirait « bloqué en cours d'acheminement ») : en ombre seule, comme avant COLIS-IMMOBILE-1223.
+        ombreSeule: tickets !== 'aucun' || (numeroRetenu !== null && e.commandes[numeroRetenu]?.suiviTransporteur?.etape === 'preparation'),
       });
     }
     return avecEnvoi({

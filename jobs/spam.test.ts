@@ -13,7 +13,7 @@ import type { DecisionEntree } from '../store/db.ts';
 import type { PaireObservation } from './entree.ts';
 import { executerPassage } from './passage.ts';
 import type { Sources, Stockage } from './passage.ts';
-import { FILS_SPAM_MAX, REQUETE_SPAM, remonterSpam } from './spam.ts';
+import { FILS_SPAM_MAX, REQUETE_SPAM, SPAM_REPONSE_MAX_MS, remonterSpam } from './spam.ts';
 import type { DepotSpam, GmailSpam, MemoireSpam } from './spam.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -314,8 +314,14 @@ describe('SPAM-REMONTE-1223 : dans executerPassage', () => {
     assert.equal(bilan.comptes.spam_remontes, 1);
     assert.equal(bilan.curseur, MAINTENANT.toISOString());
   });
+  it('plus de trois jours dans le Spam : sorti, à l\'équipe sans classification ni réponse qui parte seule', async () => {
+    const x = un(msg({ date: MAINTENANT.getTime() - SPAM_REPONSE_MAX_MS - 60_000 }));
+    const { enregistres } = await passage(x);
+    assert.deepEqual(x.etat.sorties, ['m1']);
+    assert.deepEqual(enregistres.map((d) => [d.sortie.route, d.sortie.motif]), [['exception', 'spam_ancien']]);
+  });
   it('classification reportée : le fil reste à lire au passage suivant', async () => {
-    const x = monde();
+    const x = un(msg({ date: MAINTENANT.getTime() - 86_400_000 }));
     await passage(x, { reportee: true });
     assert.equal(x.etat.memoire.m1!.e, 'r');
     const { enregistres } = await passage(x);

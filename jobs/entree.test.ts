@@ -425,6 +425,15 @@ describe('commandeLue : valeurs prudentes', () => {
     assert.equal(c.expedieeIlYaJours, 7);
   });
 
+  it('RENVOI-SUIVI-1223 : expédition d\'un renvoi : ni la livraison ni le suivi du premier colis, jamais « annulée » par l\'état du premier', () => {
+    const l = lectures({ shopify: shopify({ livraisonLe: '2026-11-07T08:00:00Z', suiviShopify: [{ etape: 'livre', le: '2026-11-07T08:00:00Z' }] }) });
+    const premier = commandeLue(l);
+    const renvoi = commandeLue({ ...l, expeditions: l.expeditions!.map((e) => ({ ...e, numero: `${e.numero}BIS` })) });
+    assert.notEqual(premier.livreeLe, null);
+    assert.equal('renvoi' in premier, false);
+    assert.deepEqual([renvoi.renvoi, renvoi.livreeLe, 'suiviTransporteur' in renvoi, renvoi.annulee], [true, null, false, false]);
+  });
+
   it('SUIVI-COLIS-1202 : événements Shopify lus : fait « suivi transporteur » du plus récent ; absents ou vides : aucun fait', () => {
     const c = commandeLue(lectures({ shopify: shopify({ suiviShopify: [{ etape: 'en_livraison', le: '2026-11-09T08:00:00Z' }, { etape: 'en_transit', le: '2026-11-08T08:00:00Z' }] }) }));
     assert.deepEqual(c.suiviTransporteur, { source: 'shopify', etape: 'en_livraison', dernierEvenementLe: '2026-11-09T08:00:00Z', livreLe: null });

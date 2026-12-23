@@ -19,6 +19,8 @@ import { analyserFil, estAdresseBrowX } from './entree.ts';
 
 export const FENETRE_JOURS_SPAM = 14;
 export const REQUETE_SPAM = `in:spam newer_than:${FENETRE_JOURS_SPAM}d`;
+// Au-delà, un message sorti du Spam va à l'équipe (jobs/passage.ts, `spam_ancien`) : aucune réponse ne part seule avec des jours de retard.
+export const SPAM_REPONSE_MAX_MS = 3 * 86_400_000;
 export const PAGES_SPAM = 2;
 export const PAR_PAGE_SPAM = 500; // même coût par page quel que soit le nombre
 export const FILS_SPAM_MAX = 20; // fils lus en entier par passage (threads.get format=full : 120 unités chacun)

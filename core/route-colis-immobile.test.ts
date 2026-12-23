@@ -99,6 +99,17 @@ describe('COLIS-IMMOBILE-1223 : ce qui n\'ouvre pas de réclamation', () => {
       assert.notDeepEqual(decider({ signaux: [], commande: { etatsColis, immobileJO: 4 } }).actions, ['F1']);
     }
   });
+  it('RENVOI-SUIVI-1223 : commande déjà renvoyée, son colis bloqué lui aussi : jamais une réclamation seule', () => {
+    sansTicket(decider({ commande: { renvoi: true } }), 'etat_sans_ligne');
+    sansTicket(decider({ signaux: [], commande: { renvoi: true, etat: 40, etatsColis: [40], immobileJO: 4, suiviTransporteur: null } }), 'etat_sans_ligne');
+  });
+  it('remboursement demandé en même temps : une personne (l\'IA peut répondre), jamais « une réclamation est ouverte » seul', () => {
+    sansTicket(decider({ texte: `${TEXTE} Je demande le remboursement.` }), 'etat_sans_ligne');
+  });
+  it('colis pas encore enlevé par le transporteur : à l\'essai seulement', () => {
+    const s = decider({ signaux: [], commande: { etat: 40, etatsColis: [40], immobileJO: 4, suiviTransporteur: { ...SUIVI, etape: 'preparation' } } });
+    assert.equal(s.routeAujourdhui, 'exception', cle(s));
+  });
   it('autre commande ou santé avec le signal : l\'exception d\'avant', () => {
     assert.equal(decider({ signaux: ['evenement_transporteur', 'autre_commande'] }).routeAujourdhui, 'exception');
     assert.equal(decider({ signaux: ['evenement_transporteur', 'sante'] }).routeAujourdhui, 'exception');

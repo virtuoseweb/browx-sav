@@ -106,6 +106,7 @@ import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
+import { clesSuivies } from '../core/renvoi.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, montantsDeCommande, obtenirJeton } from '../connectors/shopify.ts';
@@ -3724,7 +3725,8 @@ export function lecteurSuivi(lire: () => Promise<ExpeditionFuturlog[]>): (comman
       expeditions = null;
       throw e;
     });
-    return suiviDe((await expeditions).get(commande));
+    const index = await expeditions;
+    return suiviDe(index.get(clesSuivies(index)(commande))); // RENVOI-SUIVI-1223 : même colis que la décision
   };
 }
 

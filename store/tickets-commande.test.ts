@@ -1,9 +1,9 @@
 // COLIS-IMMOBILE-1223 : tickets Futurlog d'une commande, ceux de l'équipe compris, sur base jetable locale (SAV_TEST_DATABASE_URL). Données fictives seulement.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { ouvrir } from './db.ts';
+import { ouvrir, requeteEcrireParametre } from './db.ts';
 import type { Base } from './db.ts';
-import { ticketsDesCommandes } from './tickets-commande.ts';
+import { CLE_LISTE_PORTAIL, ticketsDesCommandes } from './tickets-commande.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -25,7 +25,8 @@ describe('tickets Futurlog d\'une commande sur Postgres', { skip: URL_BASE ? fal
     await base.sql`truncate tickets_portail, tickets_manuels restart identity cascade`;
   });
   after(async () => {
-    await base.sql`truncate tickets_portail, tickets_manuels restart identity cascade`;
+    await base.sql`truncate tickets_portail, tickets_manuels, messages_portail restart identity cascade`;
+    await base.sql`delete from parametres where cle = ${CLE_LISTE_PORTAIL}`;
     await base.fermer();
   });
 
@@ -37,6 +38,7 @@ describe('tickets Futurlog d\'une commande sur Postgres', { skip: URL_BASE ? fal
     await portail('#101', 'attente_futurlog', 20);
     await portail('#102', 'resolu', 2);
     await portail('#103', 'resolu', 30);
+    await requeteEcrireParametre(base.db, CLE_LISTE_PORTAIL, maintenant.toISOString());
     assert.deepEqual(await etats('#101', '#102', '#103', '#104', '#104'), { '#101': 'ouvert', '#102': 'recent', '#103': 'aucun', '#104': 'aucun' });
   });
   it('nouveau ticket écrit depuis l\'application : compte avant même le relevé, issue inconnue comprise ; échec, annulé ou réponse à un ticket : non', async () => {
@@ -47,8 +49,17 @@ describe('tickets Futurlog d\'une commande sur Postgres', { skip: URL_BASE ? fal
     await ecrit('#205', 'envoye', '112977');
     assert.deepEqual(await etats('#201', '#202', '#203', '#204', '#205'), { '#201': 'ouvert', '#202': 'ouvert', '#203': 'aucun', '#204': 'aucun', '#205': 'aucun' });
   });
-  it('dernier relevé de plus de 3 heures : un ticket connu reste ouvert, une commande sans ticket devient « inconnu »', async () => {
-    await base.sql`update tickets_portail set releve_le = ${il(0.2)}`;
+  it('ticket sur le renvoi, ou sans commande unique mais dont un message la cite : compte pour la commande', async () => {
+    await portail('#301BIS', 'en_cours', 1);
+    await portail('#302BIS2', 'resolu', 1);
+    await base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('990001', 'en_cours', 'x', null, ${il(1)}, ${il(1)}, 1, ${il(0)})`;
+    await base.sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values ('990001', '1', ${il(1)}, 'marchand', 'Bonjour, commandes 30301 et #30302BIS, merci. Réf 303035')`;
+    assert.deepEqual(await etats('#301', '#302', '#30301', '#30302', '#30303', '#0303'), { '#301': 'ouvert', '#302': 'recent', '#30301': 'ouvert', '#30302': 'ouvert', '#30303': 'aucun', '#0303': 'aucun' });
+  });
+  it('dernière liste de plus d\'une heure, ou jamais lue en entier : un ticket connu reste ouvert, une commande sans ticket devient « inconnu »', async () => {
+    await requeteEcrireParametre(base.db, CLE_LISTE_PORTAIL, il(0.05));
+    assert.deepEqual(await etats('#101', '#104'), { '#101': 'ouvert', '#104': 'inconnu' });
+    await base.sql`delete from parametres where cle = ${CLE_LISTE_PORTAIL}`;
     assert.deepEqual(await etats('#101', '#104'), { '#101': 'ouvert', '#104': 'inconnu' });
   });
 });

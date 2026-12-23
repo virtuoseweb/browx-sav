@@ -1521,6 +1521,10 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
 export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null> } = {}): Promise<IssueRedaction | null> {
+  if (d.entree.contexte.spamAncien === true) { // SPAM-REMONTE-1223 : à l'équipe, réponse préparée ; rien ne part seul
+    compter('redaction_non_tentee_spam_ancien');
+    return null;
+  }
   const code = d.sortie.codeMessage ?? '';
   if (d.sortie.diagnostic.etape === 'moteur_choix' && estCodeAppris(code)) {
     compter((await depot.reemploi(Number(code.slice(1)))) ? 'redaction_reemploi' : 'redaction_reemploi_non_ecrit');

@@ -2819,12 +2819,12 @@ describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', 
     OrderNumber: '15400', State: 'En préparation', StateCode: 25,
     OrderLines: [{ ProductCode: 'LL0000001', InitialQuantity: 1, ShippedBatchesReturn: [] }], Parcels: [],
   };
-  function lecteur() {
+  function lecteur(expeditions: unknown[] = [expedition]) {
     const etat = { appels: 0, echec: false };
     const f = (async () => {
       etat.appels++;
       if (etat.echec) throw new TypeError('réseau coupé (simulé)');
-      return new Response(JSON.stringify([expedition]), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(expeditions), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
     const config = { baseUrl: 'https://jws.exemple.test/', merchantCode: 'BRW', login: 'login.fictif@exemple.test', apiKey: 'cle-fictive', fetch: f };
     return { etat, suivi: lecteurSuivi(() => lireExpeditions(config, new Date('2026-09-17T00:00:00Z'))) };
@@ -2841,6 +2841,12 @@ describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', 
     assert.equal(inconnue, null);
     assert.deepEqual(suiviPermis('T10', inconnue), { ok: false, motif: 'etat_change' });
     assert.equal(etat.appels, 1, 'GetShipments lu une seule fois pour le passage');
+  });
+
+  it('RENVOI-SUIVI-1223 : commande renvoyée, l\'état relu avant l\'envoi est celui du renvoi', async () => {
+    reessaisFuturlog.attenteBaseMs = 0;
+    const { suivi } = lecteur([{ ...expedition, State: 'Annulée', StateCode: 6 }, { ...expedition, OrderNumber: '15400BIS' }]);
+    assert.deepEqual((await suivi('#15400'))?.etats, [25]);
   });
 
   it('une lecture en échec est oubliée : l\'appel suivant relit Futurlog', async () => {

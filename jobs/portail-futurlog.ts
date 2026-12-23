@@ -12,9 +12,10 @@
 import { ErreurPortail, URL_PORTAIL_DEFAUT, decouvrirMarchand, lireTicket, listerTickets, ouvrirSession } from '../connectors/futurlog-portail.ts';
 import type { ConfigPortail, DernierMessagePortail } from '../connectors/futurlog-portail.ts';
 import { garderMessagesPortail, ticketsARattraper } from '../store/messages-portail.ts';
-import { requeteParametre } from '../store/db.ts';
+import { requeteEcrireParametre, requeteParametre } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
+import { CLE_LISTE_PORTAIL, listePortailLue } from '../store/tickets-commande.ts';
 import { alerterPortail, detailsLus, ecrireListe, marquerReleves, rattachementDuTicket, rattachementsDesTickets, relevesStables, requeteEcrireReleve } from '../store/tickets-portail.ts';
 
 // 60 pages de 10 : le portail rend au moins 500 tickets (mesure du 2026-11-23, TotalRequests en annonçait 49). Les détails restent plafonnés par passage.
@@ -108,7 +109,8 @@ export async function releverPortail(
     const inchanges: string[] = [];
     let msDetails = 0;
     const compterRattachement = (r: { dossierId: number | null }): void => compter(r.dossierId === null ? 'portail_futurlog_non_rattaches' : 'portail_futurlog_rattaches');
-    // ACTUALISATION-1223 : sans détail à lire (rien de neuf, ou au-delà de la borne), les tickets s'écrivent ensemble, et d'abord : un détail en panne ne les retient plus.
+    // ACTUALISATION-1223 : toute la liste s'écrit ensemble, et d'abord : un détail en panne ne retient plus aucun ticket (relecture du 2026-12-23 : un ticket ouvert le matin
+    // par l'équipe, non écrit après une coupure, laissait le service en ouvrir un second). `detail_maj_le` ne change qu'avec le détail : il reste à relire.
     // Mesure en production (22 et 23 décembre 2026) : environ 520 tickets sans demande rattachée, écrits un par un, prenaient de 264 à 345 s par passage.
     const aLire: typeof ordre = [];
     const sansDetail: typeof ordre = [];
@@ -125,8 +127,14 @@ export async function releverPortail(
         sansDetail.push(t);
       }
     }
-    const rattachements = await rattachementsDesTickets(db, sansDetail, maintenant);
-    await ecrireListe(db, sansDetail, rattachements, maintenant);
+    const rattachements = await rattachementsDesTickets(db, [...sansDetail, ...aLire], maintenant);
+    await ecrireListe(db, [...sansDetail, ...aLire], rattachements, maintenant);
+    // La liste fait foi (store/tickets-commande.ts) si aucune page n'a manqué, ou si les pages lues remontent avant la liste précédente (tickets créés depuis tous vus :
+    // le portail rend les plus récents d'abord).
+    const precedente = await listePortailLue(db);
+    if (liste.pageEnPanne === null || (precedente !== null && liste.tickets.some((t) => t.creeLe.getTime() < precedente.getTime()))) {
+      await requeteEcrireParametre(db, CLE_LISTE_PORTAIL, maintenant.toISOString());
+    }
     for (const t of sansDetail) compterRattachement(rattachements.get(t.ticket)!);
     let pannesDeSuite = 0;
     for (const t of aLire) {

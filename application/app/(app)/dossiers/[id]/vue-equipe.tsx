@@ -40,7 +40,7 @@ import { lirePositionGeste } from '../../../../../store/connaissance.ts';
 import type { PositionGeste } from '../../../../../store/connaissance-reglages.ts';
 import { texteAEnregistrer, valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
 import { livraisonDeLaPage } from '../../../../lib/livraison-page.ts';
-import { suiviPourReponse } from '../../../../lib/suivi-reponse.ts';
+import { SANS_SUIVI, suiviPourReponse } from '../../../../lib/suivi-reponse.ts';
 import type { SuiviReponse } from '../../../../lib/suivi-reponse.ts';
 import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
@@ -420,8 +420,14 @@ type LectureShopifyPage = Awaited<NonNullable<DonneesDemande['shopify']>> | null
 async function suiviLu(x: DonneesDemande, shopify: LectureShopifyPage): Promise<SuiviReponse> {
   const fiches = shopify?.etat === 'ok' ? shopify.valeur.fiches.map((f) => ({ numero: f.numero, commande: f.commande, duClient: f.duClient })) : null;
   const numeros = numerosLivraisonAffichables(x.verifiees.numeros.filter(commandeAffichable), fiches, x.verifiees.retrouvee);
-  const lues = await Promise.all(numeros.map((n) => livraisonDeLaPage(n).catch(() => null)));
-  return suiviPourReponse(lues.flatMap((l) => (l?.etat === 'ok' && l.valeur !== null ? [l.valeur] : [])), x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis)));
+  // RENVOI-SUIVI-1223 : une commande renvoyée se suit par le colis de son renvoi (Futurlog), jamais par le premier envoi que Shopify garde.
+  const renvois = x.verifiees.futurlog.filter((l) => l.renvoi !== undefined && numeros.includes(l.commande));
+  if (renvois.length > 1) return SANS_SUIVI;
+  const lues = await Promise.all(numeros.filter((n) => renvois.every((r) => r.commande !== n)).map((n) => livraisonDeLaPage(n).catch(() => null)));
+  return suiviPourReponse(
+    lues.flatMap((l) => (l?.etat === 'ok' && l.valeur !== null ? [l.valeur] : [])), x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis)),
+    renvois.length === 0 ? null : renvois[0]!.expeditions.flatMap((e) => e.colis),
+  );
 }
 async function valeursLues(x: DonneesDemande, lecture: LectureGmailPage, shopify: LectureShopifyPage): Promise<Valeurs> {
   const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
@@ -674,7 +680,8 @@ function ColisRevenus({ x }: { x: DonneesDemande }) {
 async function SuiviDirect({ x }: { x: DonneesDemande }) {
   const s = await suiviLu(x, x.shopify === null ? null : await x.shopify.catch(() => null));
   if (s.lien === null && s.numero === null) return null;
-  const libelle = [s.transporteur, s.numero].filter((v) => v !== null).join(' · ');
+  const renvoi = x.verifiees.futurlog.find((l) => l.renvoi !== undefined)?.renvoi;
+  const libelle = [renvoi === undefined ? null : `${LIVRAISON.renvoi} ${renvoi}`, s.transporteur, s.numero].filter((v) => v !== null).join(' · ');
   return (
     <p className="dm-suivi-direct marge-nulle" data-suivi-direct>
       {s.lien === null ? <span>{SUIVI_DIRECT.titre} : <span className="code">{libelle}</span></span> : (

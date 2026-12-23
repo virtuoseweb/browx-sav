@@ -148,7 +148,9 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     await base.sql`truncate tickets_portail, messages_portail, alertes restart identity cascade`;
     const panne = fauxPortail({ liste, details, reponse: (chemin) => (chemin === '/api/SupportRequest/GetById' ? new Response('', { status: 500 }) : null) });
     const c3 = await releverPortail(base.db, configDe(panne.fetch), T, muet);
-    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 2], 'deux tickets écrits par la liste, arrêt au troisième détail en panne');
+    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 3], 'toute la liste est écrite avant le premier détail, arrêt au troisième détail en panne');
+    assert.ok((await lignes()).every((l) => l.detail_maj_le === null), 'chaque détail reste à relire');
+    assert.equal((await base.sql`select valeur from parametres where cle = 'portail_futurlog_liste_le'`)[0]?.valeur, T.toISOString(), 'la liste, elle, fait foi');
     assert.equal(panne.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetById')).length, 9, 'trois essais de trois détails de suite, puis arrêt');
   });
   // PORTAIL-PAGE-EN-PANNE-1223 (production, 23 décembre 2026) : le premier détail en HTTP 500 arrêtait les 29 suivants, la page 53 de la liste perdait les 52 lues.

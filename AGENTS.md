@@ -146,6 +146,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-12-23 (Brow.X, #19541 ; Simon : « on attend la vrai réponse puis on réenvoi un email même si entre temps la cliente n'a pas répondu », `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`) : immobilité prouvée
   par la date du transporteur et aucun ticket Futurlog sur la commande (équipe comprise) : F1 puis T2 en réel ; une vraie nouvelle de Futurlog lue au portail (tri en code, `core/suite-portail.ts`) fait écrire
   une suite à la cliente, jamais une démarche annoncée, une question à l'équipe ni une affaire d'argent (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-23 (Brow.X, #19387, `RENVOI-SUIVI-1223`) : un colis renvoyé (`#19387BIS` chez Futurlog) est suivi à la place du premier, par le service et dans l'application (`core/renvoi.ts`) ; un message sorti du Spam après
+  trois jours revient à l'équipe, réponse préparée (`spam_ancien`).
 
 ## Secrets
 

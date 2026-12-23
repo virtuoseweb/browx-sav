@@ -5,7 +5,7 @@ import postgres from 'postgres';
 import { indexerParNumero, normaliserNumero } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { formaterNumero } from '../core/route/numero.ts';
-import { entreeGardee, joursDepuis, lignesEtatsFuturlog, requeteDebutDesEtats, requeteEtatsFuturlog, requeteGarderEtats } from './etats-futurlog.ts';
+import { entreeGardee, joursDepuis, lignesEtatsFuturlog, lignesSuivies, requeteDebutDesEtats, requeteEtatsFuturlog, requeteGarderEtats } from './etats-futurlog.ts';
 
 // postgres() est paresseux : aucune socket ne s'ouvre sans requête (le SQL est joué sur une base locale jetable, hors suite).
 const db = drizzle({ client: postgres('postgres://x@127.0.0.1:1/x') });
@@ -44,9 +44,18 @@ describe('état Futurlog gardé', () => {
 
   it('lectures : par n° exacts ; début des états gardés', () => {
     const q = requeteEtatsFuturlog(db, ['#15400', '#15401']).toSQL();
-    assert.match(q.sql, /from "etats_futurlog" where "etats_futurlog"\."commande" in \(\$1, \$2\)/);
-    assert.deepEqual(q.params, ['#15400', '#15401']);
+    assert.match(q.sql, /from "etats_futurlog" where \("etats_futurlog"\."commande" in \(\$1, \$2\) or regexp_replace\("etats_futurlog"\."commande", 'BIS\[BIS0-9\]\*\$', ''\) in \(\$3, \$4\)\)/);
+    assert.deepEqual(q.params, ['#15400', '#15401', '#15400', '#15401']);
     assert.match(requeteDebutDesEtats(db).toSQL().sql, /^select min\("vu_le"\) from "etats_futurlog"$/);
+  });
+
+  it('RENVOI-SUIVI-1223 : la commande renvoyée rend la ligne de son dernier renvoi non annulé, sous son n° et avec sa référence', () => {
+    const l = (commande: string, codeEtat: number) => ({ commande, codeEtat });
+    const lus = (...x: ReturnType<typeof l>[]) => lignesSuivies(x, ['#19387'], (y) => [y.codeEtat]).map((y) => [y.commande, y.codeEtat, y.renvoi]);
+    assert.deepEqual(lus(l('#19387', 6), l('#19387BIS', 50)), [['#19387', 50, '19387BIS']]);
+    assert.deepEqual(lus(l('#19387', 6), l('#19387BIS', 6)), [['#19387', 6, undefined]], 'renvoi annulé : la commande');
+    assert.deepEqual(lus(l('#19387BIS', 90), l('#19387BISBIS', 30)), [['#19387', 30, '19387BISBIS']]);
+    assert.deepEqual(lus(l('#19387', 40)), [['#19387', 40, undefined]]);
   });
 
   it('jours écoulés : entiers, 0 le jour même, jamais négatif', () => {

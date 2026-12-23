@@ -228,7 +228,7 @@ Le service peut avoir déjà écrit une réponse dans « Votre réponse » (voir
 2. Écrivez dans « Votre réponse ». La signature « Belle journée à vous, L’équipe Brow.X Professionnel ✨ » est déjà écrite en bas. Vous pouvez la modifier dans ce message. La changer pour toutes les réponses, c’est Simon.
 3. Cliquez « Envoyer ».
 
-**Le suivi du colis.** Dans une réponse type, le lien de suivi, le n° de colis et le transporteur se remplissent seuls quand Shopify les a. Ce qui manque a une case : écrivez la valeur, puis « Remplir le texte ». Vous pouvez aussi l’écrire directement dans « Votre réponse ».
+**Le suivi du colis.** Dans une réponse type, le lien de suivi, le n° de colis et le transporteur se remplissent seuls quand Shopify les a. Ce qui manque a une case : écrivez la valeur, puis « Remplir le texte ». Vous pouvez aussi l’écrire directement dans « Votre réponse ». Si la commande a été renvoyée (« 19387BIS » chez Futurlog), c’est le suivi du renvoi qui est posé.
 **Les pièces jointes.** « Joindre une facture, une attestation ou un document » : cochez, puis « Voir » pour relire. Les cinq attestations de Brow.X sont là, même sans n° de commande.
 **Une réponse du service est prévue.** L’écran le dit. Si vous envoyez la vôtre, elle la remplace : la cliente ne reçoit que la vôtre.
 

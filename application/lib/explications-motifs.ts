@@ -47,6 +47,11 @@ const ECRITES: Record<string, Explication> = {
     'Rien ne manque : son dossier est déjà suivi par une personne, qui a le contexte.',
     VOULU,
   ),
+  spam_ancien: e(
+    'Ce message d’une cliente était dans les spams depuis plusieurs jours. Le service l’en a sorti, mais n’y répond pas seul avec un tel retard : elle a pu vous réécrire ailleurs depuis.',
+    'Savoir si sa demande est encore en attente.',
+    'Relire la réponse préparée, puis l’envoyer si la demande attend toujours. Les messages de moins de trois jours sont traités seuls.',
+  ),
   fil_clos_rouvert: e(
     'Ce fil était clos et la cliente vient d’y réécrire.',
     'Une règle qui dise quoi faire quand une cliente réécrit dans un fil clos.',

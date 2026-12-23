@@ -292,6 +292,7 @@ export interface Contexte {
   // neuf cite un message envoyé d'une adresse de la boutique (jobs/entree.ts citeUnMessageDeLaBoutique) ET l'équipe est la dernière autrice d'un AUTRE
   // fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs). Posé par le passage, jamais en rejeu. Absent : routeur d'avant.
   relanceDossierSuivi?: boolean;
+  spamAncien?: boolean; // SPAM-REMONTE-1223 : sorti du Spam plus de trois jours après son arrivée : à l'équipe. Absent : routeur d'avant.
   reponseReclamationActive?: boolean; // réglage `reponse_reclamation_en_cours` à `auto` : la route du jour T66 passe
   // Réglage `cloture_sur_remerciement` à `auto` ET conversation du dossier du fil au repos (D-C8) : un « Merci » seul n'a ni réponse ni exception.
   clotureFormuleActive?: boolean;
@@ -373,6 +374,7 @@ export interface ReclamationLue {
 }
 
 export interface CommandeLue {
+  renvoi?: boolean; // RENVOI-SUIVI-1223 : état, colis et suivi sont ceux du dernier renvoi (« BIS ») ; absent : commande d'origine
   numero: string; // '#15400'
   etat: number; // état minimal des colis : 1, 25, 30, 40, 55, 60, 70, 90 ; 6 = annulée
   etatsColis: number[];

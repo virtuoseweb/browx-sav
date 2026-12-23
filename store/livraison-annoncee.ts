@@ -17,11 +17,12 @@ export interface LivraisonAAnnoncer { envoiId: number; decisionId: number; filId
 
 // Réponses de suivi parties (T1, T2, T10, T11, ou rédaction de l'IA à une question de suivi), commande livrée depuis, rien d'autre sur le fil depuis.
 export async function livraisonsAAnnoncer(db: Pick<Db, 'execute'>, maintenant: Date): Promise<LivraisonAAnnoncer[]> {
-  return await db.execute(sql`select e.id as "envoiId", e.decision_id as "decisionId", e.fil_id as "filId", e.message_gmail as "messageGmail", e.demandeur_hache as "demandeurHache", e.commande as commande
+  return await db.execute(sql`select distinct on (e.id) e.id as "envoiId", e.decision_id as "decisionId", e.fil_id as "filId", e.message_gmail as "messageGmail", e.demandeur_hache as "demandeurHache", e.commande as commande
     from envois e
     join decisions d on d.id = e.decision_id
     join fils f on f.id = e.fil_id
-    join observations_colis o on o.commande = e.commande
+    -- RENVOI-SUIVI-1223 : la commande, ou l'un de ses renvois (« #19387BIS ») ; l'envoi relit l'état du dernier renvoi et s'annule s'il n'est pas livré.
+    join observations_colis o on o.commande = e.commande or regexp_replace(o.commande, 'BIS[BIS0-9]*$', '') = e.commande
     left join redactions r on r.id = e.redaction_id
     where e.statut = 'envoye' and e.demandeur_hache is not null and f.etat <> 'HUMAIN'
       and o.etat = 90 and o.livree_vue_le > e.envoye_le

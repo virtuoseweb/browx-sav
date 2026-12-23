@@ -39,6 +39,23 @@ function hoteAutorise(url: string): boolean {
   return (u.protocol === 'http:' || u.protocol === 'https:') && u.username === '' && u.password === '' && HOTES_SUIVI.includes(u.hostname);
 }
 
+// Lien de suivi reconstruit pour un colis dont seul le n° est gardé (RENVOI-SUIVI-1223 : `etats_futurlog` ne garde jamais le lien). Formes exactes des liens que
+// Futurlog donne pour ces transporteurs (relevé du 2026-12-23, 60 jours). Colis Privé exige le code postal : aucun lien. Transporteur inconnu : aucun lien.
+const FORMES_LIEN: readonly [string, (n: string) => string][] = [
+  ['MRE_', (n) => `http://www.mondialrelay.com/public/permanent/tracking.aspx?ens=F3HOUTCH&exp=${n}`],
+  ['CHR_', (n) => `http://www.chronopost.fr/expedier/inputLTNumbersNoJahia.do?listeNumeros=${n}`],
+  ['COL_', (n) => `https://www.laposte.fr/outils/suivre-vos-envois?code=${n}`],
+  ['UPS_', (n) => `http://wwwapps.ups.com/WebTracking/processInputRequest?HTMLVersion=5.0&loc=fr_FR&Requester=UPSHome&tracknum=${n}`],
+  ['DHL_', (n) => `https://www.dhl.com/fr-fr/home/suivi.html?tracking-id=${n}&submit=1`],
+  ['GLS_', (n) => `https://gls-group.eu/FR/fr/suivi-colis?match=${n}`],
+];
+export function lienSuiviReconstruit(transporteur: string | null, numeroSuivi: string | null): string | null {
+  const n = numeroSuivi?.trim() ?? '';
+  const code = transporteur?.trim().toUpperCase() ?? '';
+  const forme = FORMES_LIEN.find(([prefixe]) => code.startsWith(prefixe));
+  return forme === undefined || !/^[A-Za-z0-9]{6,40}$/.test(n) ? null : forme[1](n);
+}
+
 // `colis` absent ou vide : aucun lien. Un colis sans lien, parmi d'autres : absent (jamais un lien partiel).
 export function lienSuiviConforme(colis: readonly ColisSuivi[] | undefined): LienSuivi {
   if (colis === undefined || colis.length === 0 || colis.some((c) => c.url === null || c.url.trim() === '')) {

@@ -20,7 +20,8 @@ const QUESTION = `Bonjour,\nLe colis a été retrouvé, souhaitez-vous que nous 
 const CORPS = 'Notre logisticien nous indique que votre colis a été retrouvé et qu\'il est de nouveau en cours de livraison.';
 const JUGE_OK = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
 const marque = (systeme: string) => systeme.slice(0, 50);
-const CLES = ['suivie', 'question', 'equipe', 'double'] as const;
+const LIVRE = `Bonjour,\nLe colis est livré depuis ce matin.${SIGNE}`;
+const CLES = ['suivie', 'question', 'equipe', 'double', 'autrui', 'jamaisrecu'] as const;
 
 interface Course { cle: (typeof CLES)[number]; fil: string; numero: string; cliente: string; ticket: string }
 
@@ -36,12 +37,12 @@ describe('parcours de la suite depuis le portail Futurlog (base jetable)', { ski
 
   let n = 100;
   // Ce que le relevé du portail écrit (jobs/portail-futurlog.ts) : le ticket rattaché au dossier, puis un message public de Futurlog.
-  async function messagePortail(c: Course, texte: string): Promise<void> {
+  async function messagePortail(c: Course, texte: string, commandeDuTicket = `#${c.numero}`): Promise<void> {
     n += 1;
     const le = new Date().toISOString();
     const [d] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.fil}`;
     await h.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le, dossier_id)
-      values (${c.ticket}, 'attente_nous', 'pending', ${`#${c.numero}`}, ${le}, ${le}, 1, ${le}, ${d!.dossier_id as number})
+      values (${c.ticket}, 'attente_nous', 'pending', ${commandeDuTicket}, ${le}, ${le}, 1, ${le}, ${d!.dossier_id as number})
       on conflict (ticket_futurlog) do update set maj_le = excluded.maj_le, messages = tickets_portail.messages + 1`;
     await h.sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values (${c.ticket}, ${String(n)}, ${le}, 'futurlog', ${texte})`;
   }
@@ -69,7 +70,7 @@ describe('parcours de la suite depuis le portail Futurlog (base jetable)', { ski
     const p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'claude'], claude: repondre }));
     const courses: Course[] = cles.map((cle, i) => ({ cle, fil: `${ph}d00000000000${String(i).padStart(2, '0')}`, numero: `6${ph.slice(1)}${String(100 + i)}`, cliente: `sp-${ph}-${i}@exemple.test`, ticket: '' }));
     for (const c of courses) {
-      const texte = `Bonjour, où est ma commande ${c.numero} ? Merci`;
+      const texte = c.cle === 'jamaisrecu' ? `Bonjour, où est ma commande ${c.numero} ? Je n'ai rien reçu. Merci` : `Bonjour, où est ma commande ${c.numero} ? Merci`;
       poser(p.m, { fil: c.fil, cliente: c.cliente, id: `s${ph}${c.numero}`, texte, sortie: classement({ intention: 'suivi_colis', numero: c.numero, passages: [texte] }),
         commande: commande(`#${c.numero}`, c.cliente), expedition: expedition(`#${c.numero}`, 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }) });
     }
@@ -90,11 +91,15 @@ describe('parcours de la suite depuis le portail Futurlog (base jetable)', { ski
     const de = (cle: Course['cle']) => r.courses.find((x) => x.cle === cle)!;
     before(async () => {
       r = await preparer('c1', CLES, 'envoi', requetes);
-      for (const c of r.courses) await messagePortail(c, ACCUSE);
+      // Ticket ouvert par l'équipe, rattaché à ce dossier par un n° cité par erreur : la commande est celle d'une autre cliente.
+      const autrui = de('autrui');
+      autrui.ticket = '99887766';
+      r.p.m.commandes.set('#69999', commande('#69999', 'une-autre@exemple.test'));
+      for (const c of r.courses) await messagePortail(c, ACCUSE, c.cle === 'autrui' ? '#69999' : undefined);
       mailFuturlog(r.p.m, de('double'), 'yc1a', null);
       accuse = await comptes((await r.p.passer(19)).passageId);
       assert.equal(requetes.length, 0);
-      for (const c of r.courses) await messagePortail(c, c.cle === 'question' ? QUESTION : NOUVELLE);
+      for (const c of r.courses) await messagePortail(c, c.cle === 'question' ? QUESTION : c.cle === 'jamaisrecu' ? LIVRE : NOUVELLE, c.cle === 'autrui' ? '#69999' : undefined);
       mailFuturlog(r.p.m, de('double'), 'yc1b', 'Le colis a été retrouvé, il est de nouveau en cours de livraison.');
       await h.horloge.aller(new Date(Date.now() + 60_000));
       r.p.m.ecrireMessage(de('equipe').fil, {
@@ -105,7 +110,7 @@ describe('parcours de la suite depuis le portail Futurlog (base jetable)', { ski
     });
     it('invariants de chaque passage', () => assert.deepEqual(r.p.manquements, []));
     it('« je fais la demande » : aucune suite, aucun appel à l\'IA', () => {
-      assert.equal(accuse.suite_portail_accuse, 4, JSON.stringify(accuse));
+      assert.equal(accuse.suite_portail_accuse, 6, JSON.stringify(accuse));
       assert.equal(accuse.suite_portail_nouvelle, undefined);
     });
     it('nouvelle du colis : une suite part, écrite avec la réponse du logisticien sans sa signature', async () => {
@@ -120,6 +125,12 @@ describe('parcours de la suite depuis le portail Futurlog (base jetable)', { ski
       assert.deepEqual(await suites(de('equipe')), []);
       assert.deepEqual(await suites(de('double')), ['envoye'], JSON.stringify(nouvelle));
       assert.equal(nouvelle.suite_portail_equipe, 1, JSON.stringify(nouvelle));
+    });
+    it('commande d\'une autre cliente, ou « livré » à qui dit n\'avoir rien reçu : rien ne part', async () => {
+      assert.deepEqual(await suites(de('autrui')), []);
+      assert.deepEqual(await suites(de('jamaisrecu')), []);
+      assert.equal(nouvelle.suite_futurlog_identite_non_confirmee, 1, JSON.stringify(nouvelle));
+      assert.equal(nouvelle.suite_futurlog_livre_non_recu ?? nouvelle.suite_portail_livre_non_recu, 1, JSON.stringify(nouvelle));
     });
     it('passages suivants : jamais une seconde suite pour la même nouvelle, ni pour « je vous tiens au courant »', async () => {
       const avant = requetes.length;

@@ -89,27 +89,31 @@ export async function cibleSuiteFuturlog(db: Pick<Db, 'execute'>, messageGmailMa
 // SUITE-PORTAIL-1223 (Simon, 2026-12-23, 9 h 34 : « on attend la vrai réponse puis on réenvoi un email même si entre temps la cliente n'a pas répondu pour la tenir
 // informé ») : les réponses de Futurlog n'arrivent presque jamais par e-mail (deux lignes dans `mails_futurlog` le 2026-12-23) ; elles se lisent au portail. Par ticket
 // rattaché à un dossier ouvert : les messages de Futurlog plus récents que tout ce qui s'est écrit avec la cliente (elle, l'équipe, le service, toutes ses
-// conversations), jamais avant la mise en service (aucun rattrapage) ni au-delà de trois jours. Le tri du texte est fait par core/suite-portail.ts.
+// conversations ; un envoi encore en attente compte aussi) ni marqué « Traité » depuis, jamais avant la mise en service (aucun rattrapage) ni au-delà de trois jours. Le tri du texte est fait par core/suite-portail.ts.
 export const SUITE_PORTAIL_DEPUIS = new Date('2026-12-23T11:00:00Z');
 const SUITE_PORTAIL_JOURS = 3;
-export interface TicketASuivre { ticket: string; commande: string | null; flux: string | null; filId: string; demandeurHache: string | null; decisionId: number; messages: { id: string; le: Date; texte: string }[] }
+// `ticketService` : ticket ouvert par le service (F1, identité confirmée avant) ; sinon l'identité se relit dans Shopify (jobs/passage.ts). `nonRecu` : la demande dit
+// un colis indiqué livré et jamais reçu, quelle que soit la route (une exception n'a pas de flux).
+export interface TicketASuivre { ticket: string; commande: string | null; ticketService: boolean; nonRecu: boolean; filId: string; demandeurHache: string | null; decisionId: number; messages: { id: string; le: Date; texte: string }[] }
 export async function ticketsASuivre(db: Pick<Db, 'execute'>, maintenant: Date): Promise<TicketASuivre[]> {
   const depuis = new Date(Math.max(SUITE_PORTAIL_DEPUIS.getTime(), maintenant.getTime() - SUITE_PORTAIL_JOURS * 24 * 3600_000));
-  const lignes = await db.execute(sql`select p.ticket_futurlog as ticket, p.commande as commande, ${dossiers.flux} as flux, ${dossiers.demandeurHache} as "demandeurHache", f.id as "filId",
-      (select max(d.id) from decisions d where d.fil_id = f.id) as "decisionId", m.message_id as id, m.le as le, m.texte as texte
+  const lignes = await db.execute(sql`select p.ticket_futurlog as ticket, p.commande as commande, p.ticket_id is not null as "ticketService", ${dossiers.demandeurHache} as "demandeurHache", f.id as "filId",
+      (select max(d.id) from decisions d where d.fil_id = f.id) as "decisionId",
+      (coalesce(${dossiers.flux}, '') = 'flux_4' or exists (select 1 from decisions d join dossiers_fils df on df.fil_id = d.fil_id where df.dossier_id = p.dossier_id and 'livre_non_recu' in (d.intention_a, d.intention_b))) as "nonRecu", m.message_id as id, m.le as le, m.texte as texte
     from messages_portail m
     join tickets_portail p on p.ticket_futurlog = m.ticket_futurlog
     join ${dossiers} on ${dossiers.id} = p.dossier_id
     join lateral (select x.id from dossiers_fils df join fils x on x.id = df.fil_id where df.dossier_id = p.dossier_id order by x.dernier_message_le desc nulls last, x.id desc limit 1) f on true
     where m.auteur = 'futurlog' and m.le >= ${depuis.toISOString()}::timestamptz and not ${closEnSql(maintenant)}
       and not exists (select 1 from dossiers_fils df join fils x on x.id = df.fil_id where df.dossier_id = p.dossier_id and x.dernier_message_le > m.le)
-      and not exists (select 1 from envois e join dossiers_fils df on df.fil_id = e.fil_id where df.dossier_id = p.dossier_id and e.statut not in ('annule', 'echec') and coalesce(e.envoye_le, e.cree_le) > m.le)
-      and not exists (select 1 from envois_manuels e where e.dossier_id = p.dossier_id and e.statut not in ('annule', 'echec') and coalesce(e.envoye_le, e.cree_le) > m.le)
-    order by p.ticket_futurlog, m.le, m.message_id`) as unknown as { ticket: string; commande: string | null; flux: string | null; demandeurHache: string | null; filId: string; decisionId: number | null; id: string; le: string | Date; texte: string }[];
+      and not exists (select 1 from envois e join dossiers_fils df on df.fil_id = e.fil_id where df.dossier_id = p.dossier_id and e.statut not in ('annule', 'echec') and (e.statut <> 'envoye' or coalesce(e.envoye_le, e.cree_le) > m.le))
+      and not exists (select 1 from envois_manuels e where e.dossier_id = p.dossier_id and e.statut not in ('annule', 'echec') and (e.statut <> 'envoye' or coalesce(e.envoye_le, e.cree_le) > m.le))
+      and not exists (select 1 from exceptions_traitees xt join decisions d on d.id = xt.decision_id join dossiers_fils df on df.fil_id = d.fil_id where df.dossier_id = p.dossier_id and xt.traitee_le >= m.le)
+    order by p.ticket_futurlog, m.le, m.message_id`) as unknown as { ticket: string; commande: string | null; ticketService: boolean; nonRecu: boolean; demandeurHache: string | null; filId: string; decisionId: number | null; id: string; le: string | Date; texte: string }[];
   const par = new Map<string, TicketASuivre>();
   for (const l of lignes) {
     if (l.decisionId === null) continue;
-    const t = par.get(l.ticket) ?? { ticket: l.ticket, commande: l.commande, flux: l.flux, filId: l.filId, demandeurHache: l.demandeurHache, decisionId: l.decisionId, messages: [] };
+    const t = par.get(l.ticket) ?? { ticket: l.ticket, commande: l.commande, ticketService: l.ticketService, nonRecu: l.nonRecu, filId: l.filId, demandeurHache: l.demandeurHache, decisionId: l.decisionId, messages: [] };
     t.messages.push({ id: l.id, le: new Date(l.le), texte: l.texte });
     par.set(l.ticket, t);
   }
