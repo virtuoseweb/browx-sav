@@ -361,12 +361,14 @@ async function lireUneFois(config: ConfigPortail, url: string, init: RequestInit
 // ouverte, les plus récents d'abord n'est pas vérifié). Arrêt sur une page courte ou vide, ou à `pagesMax`, JAMAIS sur le total : `TotalRequests`
 // annonçait 49 quand le portail rendait au moins 500 tickets (mesure du 2026-11-23), il est lu (forme) mais ne borne rien. `suiteInconnue` : arrêt à
 // `pagesMax` sur une page pleine, le nombre de pages restantes est inconnu.
+// PORTAIL-PAGE-EN-PANNE-1223 (production, 23 décembre 2026 : la page 53 en HTTP 500 trois fois de suite perdait les 52 lues) : une panne passagère qui dure sur une
+// page arrête la lecture là et garde les pages d'avant (`pageEnPanne`). Première page, session expirée, refus ou forme inattendue : arrêt, comme avant.
 export const PAGES_ENSEMBLE = 4;
-export async function listerTickets(config: ConfigPortail, s: Session, pagesMax: number): Promise<{ tickets: TicketPortail[]; total: number; suiteInconnue: boolean }> {
+export async function listerTickets(config: ConfigPortail, s: Session, pagesMax: number): Promise<{ tickets: TicketPortail[]; total: number; suiteInconnue: boolean; pageEnPanne: number | null }> {
   const url = `${base(config)}/api/SupportRequest/GetAllSupportRequests`;
   const tickets: TicketPortail[] = [];
   let total = 0;
-  let suiteInconnue = false;
+  let pageEnPanne: number | null = null;
   const lirePage = async (page: number): Promise<unknown[]> => {
     const data = await lireDonnees(config, url, {
       method: 'POST', headers: entetes(config, s, true),
@@ -379,18 +381,23 @@ export async function listerTickets(config: ConfigPortail, s: Session, pagesMax:
   // Réunion du 21/12 (« la lecture de Futurlog est trop longue ») : la première page seule, puis PAGES_ENSEMBLE pages à la fois. Lectures seules ; l'ordre
   // des tickets reste celui des pages, et l'arrêt reste la première page courte.
   let finie = false;
-  for (let page = 1; page <= pagesMax && !finie;) {
+  for (let page = 1; page <= pagesMax && !finie && pageEnPanne === null;) {
     const lot = Array.from({ length: page === 1 ? 1 : Math.min(PAGES_ENSEMBLE, pagesMax - page + 1) }, (_, i) => page + i);
-    for (const brutes of await Promise.all(lot.map(lirePage))) {
+    for (const [i, lue] of (await Promise.allSettled(lot.map(lirePage))).entries()) {
       if (finie) break;
+      if (lue.status === 'rejected') {
+        if (lot[i] === 1 || !passagere(lue.reason)) throw lue.reason;
+        pageEnPanne = lot[i]!;
+        break;
+      }
+      const brutes = lue.value;
       for (const t of brutes) tickets.push(ticketDe(t));
       finie = brutes.length < LIMITE_PAGE_PORTAIL;
     }
     page += lot.length;
   }
-  suiteInconnue = !finie;
   const uniques = [...new Map(tickets.map((t) => [t.ticket, t])).values()]; // une page décalée entre deux lectures peut répéter un ticket
-  return { tickets: uniques, total, suiteInconnue };
+  return { tickets: uniques, total, suiteInconnue: !finie, pageEnPanne };
 }
 
 // Pages de messages plus anciens lues au plus (FIL-FUTURLOG-1218) : au-delà, le fil garde ce qui est lu et `curseurAnciens` reste posé.

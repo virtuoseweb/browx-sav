@@ -148,8 +148,23 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     await base.sql`truncate tickets_portail, messages_portail, alertes restart identity cascade`;
     const panne = fauxPortail({ liste, details, reponse: (chemin) => (chemin === '/api/SupportRequest/GetById' ? new Response('', { status: 500 }) : null) });
     const c3 = await releverPortail(base.db, configDe(panne.fetch), T, muet);
-    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 0]);
-    assert.equal(panne.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetById')).length, 3, 'trois essais du même détail, puis arrêt');
+    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 2], 'deux tickets écrits par la liste, arrêt au troisième détail en panne');
+    assert.equal(panne.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetById')).length, 9, 'trois essais de trois détails de suite, puis arrêt');
+  });
+  // PORTAIL-PAGE-EN-PANNE-1223 (production, 23 décembre 2026) : le premier détail en HTTP 500 arrêtait les 29 suivants, la page 53 de la liste perdait les 52 lues.
+  it('HTTP 500 sur le détail d\'un seul ticket : les autres sont relevés, il sera relu ; page de liste en panne : les pages d\'avant sont relevées', async () => {
+    await ouvrirPortail();
+    const liste = [elementPortail(1), elementPortail(2), elementPortail(3), elementPortail(4)];
+    const un = fauxPortail({ liste, reponse: (chemin, _corps, url) => (chemin === '/api/SupportRequest/GetById' && ['1', '2', '4'].includes(url.searchParams.get('supportRequestId')!) ? new Response('', { status: 500 }) : null) });
+    const c = await releverPortail(base.db, configDe(un.fetch), T, muet);
+    assert.deepEqual([c.portail_futurlog_details, c.portail_futurlog_detail_illisible, c.portail_futurlog_echec_HTTP_500, c.portail_futurlog_alerte], [1, 3, undefined, 1], 'jamais trois de suite');
+    assert.deepEqual((await lignes()).map((l) => [l.ticket_futurlog, l.detail_maj_le === null]), [['1', true], ['2', true], ['3', false], ['4', true]]);
+
+    await base.sql`truncate tickets_portail, messages_portail, alertes restart identity cascade`;
+    const longue = Array.from({ length: 25 }, (_, i) => elementPortail(i + 1));
+    const page = fauxPortail({ liste: longue, reponse: (chemin, corps) => (chemin === '/api/SupportRequest/GetAllSupportRequests' && (corps as { Page: number }).Page === 2 ? new Response('', { status: 500 }) : null) });
+    const c2 = await releverPortail(base.db, configDe(page.fetch), T, muet);
+    assert.deepEqual([c2.portail_futurlog_listes, c2.portail_futurlog_liste_interrompue, c2.portail_futurlog_details, c2.portail_futurlog_echec_HTTP_500], [10, 1, 10, undefined]);
   });
 
   it('idempotence : deux relevés identiques, mêmes lignes, détails lus une seule fois ; un UpdatedAt changé fait relire ce seul ticket', async () => {

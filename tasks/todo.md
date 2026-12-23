@@ -6,8 +6,9 @@
 - [x] `NUMERO-CONNU-1222`, `SUIVI-REPONSE-IA-1222`, `REMBOURSEMENT-ANNONCE-1222`, `VOIX-SAV-1222`, `RESUME-REPONSE-IA-1222`, `ATTENTE-IA-1222`, couleurs Futurlog (`docs/decisions-delegation.md`).
 - [x] `MOINS-A-L-EQUIPE-1222` : messages à plusieurs demandes, pièce jointe d'avance, réécriture, second essai. Restent : `suite_envoi` (Simon), langue de la réponse.
 - [x] `LIVRAISON-APRES-REPONSE-1222` : colis livré après notre réponse, la cliente est prévenue. Reste : conversations répondues par l'équipe (décision de Simon).
-- [x] `REMBOURSEMENT-PREPARE-1222` : fiche à confirmer quand l'équipe a annoncé le remboursement. Reste : ouvrir le remboursement au clic (Simon).
+- [x] `REMBOURSEMENT-PREPARE-1222` : fiche à confirmer quand l'équipe a annoncé le remboursement. « Je valide » rembourse dans Shopify (position « à confirmer » par défaut).
 - [x] `COMMANDE-CONVERSATION-1223` : l'IA se sert du n° écrit plus haut dans la conversation (état du colis, lien) et sait dire qu'un remboursement est fait.
+- [x] `PLUS-DE-CAS-1223`, `ACTUALISATION-1223`, `PORTAIL-PAGE-EN-PANNE-1223`, réponses types Futurlog modifiables : en production le 2026-12-23. Actualisation : 7 min au lieu de 12 à 16.
 - [x] `LITIGES-FUTURLOG-1222` : écran « Litiges Futurlog » (`/litiges`, migration 0105, bouton sur la page d'une demande) ; rien ne part vers Futurlog. « À vérifier » lit aussi les remboursements faits dans Shopify ; « Pas un litige » écarte une commande.
 
 
