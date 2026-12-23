@@ -1322,6 +1322,10 @@ export function preparerReprise(sortie: Readonly<Sortie>, entree: Readonly<Entre
   const { constatRecours: _constat, ...libre } = entreeDeReprise(entree);
   const relue = router({ ...libre, constatRecours: true });
   const d = relue.diagnostic;
+  // HORS-SAV-1223 (dossier 110 : une comptable répond à l'équipe sur la TVA) : aucune lecture n'y voit une demande de cliente et aucune commande n'est citée. Une
+  // conversation de l'équipe avec un prestataire n'est pas au service.
+  const lues = [entree.A, entree.B].filter((x) => x !== null).map((x) => x.intention);
+  if (d.numeroRetenu === null && lues.includes('hors_perimetre') && lues.every((i) => i === 'hors_perimetre' || i === 'sans_demande')) return { nonTentee: 'reprise_hors_sav' };
   const lus: FaitsReprise = (relue.route === 'exception' ? faitsPourRecours(relue) : null) ?? {
     exceptionOrigine: 'fil_humain', intention: lecture.intention, numeroRetenu: d.numeroRetenu, numeroFaible: d.numeroFaible, numerosStricts: d.numerosStricts.length,
     numerosNonAncres: 0, familles: [], signaux: [], sousType: null, citationPresente: true, objetDeReponse: true, commandeAvantMessage: true, remboursement: false,

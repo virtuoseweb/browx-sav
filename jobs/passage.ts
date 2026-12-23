@@ -930,6 +930,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Échanges d'avant d'un fil repris par l'équipe (ESCALIER-REDACTION-1222), en mémoire seulement, remis à la rédaction.
   const numerosReprise = new Map<string, string[]>(); // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans ces fils
   const echangesReprise = new Map<string, string>();
+  const ouvertesParNous = new Set<string>(); // HORS-SAV-1223 : conversations dont le premier message est de notre boîte
   const decidesEnReprise = new Set<string>();
   const aPreparer = [...retenus, ...relus, ...reprises];
   let dernierLu = 0;
@@ -1109,6 +1110,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         if (ech !== null) {
           echangesReprise.set(f.filId, ech);
           numerosReprise.set(f.filId, numerosDesEchanges(lu, debut, stripQuoted));
+          if (lu.messages[0] !== undefined && deLEquipe(lu.messages[0], p.boite)) ouvertesParNous.add(f.filId);
         }
       }
       if (reprises.has(id) && (stocke?.etat === 'HUMAIN' || f.humain) && stocke?.dernierMessage === f.dernierMessage && !echangesReprise.has(f.filId)) return { type: 'ignore', compte: 'reprise_sans_echanges' };
@@ -1833,6 +1835,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (nonAuthentifie) compter('redaction_envoi_non_tentee_non_authentifie');
       else if (baseARepondu) compter('redaction_envoi_non_tentee_base');
       else if (sortie.routeAujourdhui !== 'exception') compter('redaction_envoi_non_tentee_route');
+      // HORS-SAV-1223 : nous avons écrit les premiers à une personne qui n'a aucune commande récente et n'en cite aucune (prestataire, fournisseur) : à l'équipe.
+      else if (echanges !== undefined && ouvertesParNous.has(x.f.filId) && x.lectures.historique.length === 0 && x.lectures.cites.length === 0 && (numerosReprise.get(x.f.filId) ?? []).length === 0) compter('redaction_envoi_non_tentee_hors_sav');
       else if (echanges !== undefined) {
         try {
           // MOINS-A-L-EQUIPE-1222 : le routeur s'arrête au gel avant les pièces : celles d'un fil repris sont lues ici, pour la voie C seule (exclusionDure
