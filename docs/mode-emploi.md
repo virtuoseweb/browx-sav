@@ -147,6 +147,7 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 
 ### Les boutons du haut
 
+- **Actualiser** : relit les messages et le suivi. Si la cliente attend une réponse, le service traite aussi sa demande, en quelques minutes. Il ne répond pas si vous avez déjà répondu ou cliqué « C’est réglé ».
 - **Je m’en occupe** : le service n’écrit plus à cette cliente. Ses réponses automatiques pas encore parties sont annulées.
   La demande vous attend dans « À vous de répondre » tant qu’aucune réponse n’est partie ou prévue.
   Si la cliente n’écrit plus pendant 30 jours, elle passe seule dans « Réglées ».
@@ -226,6 +227,10 @@ Le service peut avoir déjà écrit une réponse dans « Votre réponse » (voir
 2. Écrivez dans « Votre réponse ». La signature « Belle journée à vous, L’équipe Brow.X Professionnel ✨ » est déjà écrite en bas. Vous pouvez la modifier dans ce message. La changer pour toutes les réponses, c’est Simon.
 3. Cliquez « Envoyer ».
 
+**Le suivi du colis.** Dans une réponse type, le lien de suivi, le n° de colis et le transporteur se remplissent seuls quand Shopify les a. Ce qui manque a une case : écrivez la valeur, puis « Remplir le texte ». Vous pouvez aussi l’écrire directement dans « Votre réponse ».
+**Les pièces jointes.** « Joindre une facture, une attestation ou un document » : cochez, puis « Voir » pour relire. Les cinq attestations de Brow.X sont là, même sans n° de commande.
+**Une réponse du service est prévue.** L’écran le dit. Si vous envoyez la vôtre, elle la remplace : la cliente ne reçoit que la vôtre.
+
 Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 19 h 30. »
 **Annuler** est possible tant que la réponse n’a pas commencé à partir, dans le bloc « Répondre » ou dans la notification. Votre texte revient alors dans « Votre réponse » : corrigez-le et renvoyez-le.
 Si la page est restée ouverte longtemps, rechargez-la : un « Annuler » encore affiché peut répondre « Trop tard ».
@@ -246,7 +251,7 @@ Juste avant l’envoi, le service relit la conversation. Si la cliente a écrit 
 - Si son message est déjà arrivé quand vous cliquez, l’écran dit : « La cliente a écrit entre-temps. Relisez son message avant d’envoyer. »
 - Si elle écrit après votre clic, aucune phrase n’apparaît. « Ce que le service a fait, en résumé » dit « Votre réponse a été annulée. ». Relisez son message avant de répondre de nouveau.
 
-Quand « Envoyer » est grisé, la raison s’écrit sous le bouton : pause, envois pas encore ouverts, message déjà en attente, réponse déjà en cours.
+Quand « Envoyer » est grisé, la raison s’écrit sous le bouton : pause, envois pas encore ouverts, message déjà en attente, réponse déjà en cours, ou une information à compléter dans le texte.
 Après le clic, un refus à connaître : « Une réponse est déjà partie depuis son dernier message : rien ne part ».
 Si un brouillon plus récent que le dernier message attend dans Gmail, l’écran vous prévient : « Un brouillon Gmail existe déjà pour cette cliente. » Vous pouvez envoyer quand même ; le brouillon reste dans Gmail.
 Un message vide, ou réduit à la signature, est refusé.

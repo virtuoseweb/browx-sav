@@ -13,6 +13,7 @@ import { trouverMotsInterdits } from './mots-equipe.ts';
 
 import { VARIABLE, VARIABLES_REPONSE, presente, remplir, variablesRestantes } from './variables-reponse.ts';
 import type { VariableReponse, Valeurs } from './variables-reponse.ts';
+import type { SuiviReponse } from './suivi-reponse.ts';
 export { VARIABLES_REPONSE, remplir, variablesRestantes };
 export type { VariableReponse, Valeurs };
 
@@ -50,7 +51,7 @@ function formes(nom: VariableReponse, valeur: string): RegExp[] {
 }
 
 // Ordre : les valeurs longues d'abord (un e-mail avant le prénom qu'il contient, le nom complet avant le prénom).
-const ORDRE: readonly VariableReponse[] = ['lien_suivi', 'email', 'adresse', 'telephone', 'numero_suivi', 'numero_commande', 'nom', 'prenom'];
+const ORDRE: readonly VariableReponse[] = ['lien_suivi', 'email', 'adresse', 'telephone', 'numero_suivi', 'numero_commande', 'transporteur', 'nom', 'prenom'];
 
 export function anonymiser(texte: string, valeurs: Valeurs): string {
   let t = texte.normalize('NFC');
@@ -118,16 +119,18 @@ export function preparerEnregistrement(brut: string, valeurs: Valeurs): IssueEnr
 }
 
 // Valeurs lues sur la page de la demande, sans appel de plus. Ce qui n'est pas sûr reste vide, donc visible et bloquant : plusieurs commandes
-// citées (laquelle ?), plusieurs n° de suivi, téléphone, adresse et lien de suivi (aucune source gardée : le lien porte souvent le code postal).
+// citées (laquelle ?), plusieurs n° de suivi, téléphone et adresse. Le lien de suivi porte souvent le code postal : lu en direct, jamais gardé.
 export function valeursDeLaDemande(e: {
   nomShopify: string | null; nomGmail: string | null; emailGmail: string | null; commandes: readonly string[]; suivis: readonly (string | null)[];
+  suivi?: SuiviReponse; // lu dans Shopify au moment d'afficher la page (lib/suivi-reponse.ts) ; absent (campagne) : le n° de Futurlog seul, aucun lien
 }): Valeurs {
   const { prenom, nom } = decouperNom(presente(e.nomShopify) ? e.nomShopify : e.nomGmail);
   const suivis = [...new Set(e.suivis.filter(presente))];
   return {
     prenom, nom, email: presente(e.emailGmail) ? e.emailGmail.trim() : null,
     numero_commande: e.commandes.length === 1 ? e.commandes[0]! : null,
-    numero_suivi: suivis.length === 1 ? suivis[0]! : null,
-    telephone: null, adresse: null, lien_suivi: null, lien_portail: LIEN_PORTAIL,
+    numero_suivi: e.suivi !== undefined ? e.suivi.numero : suivis.length === 1 ? suivis[0]! : null,
+    lien_suivi: e.suivi?.lien ?? null, transporteur: e.suivi?.transporteur ?? null,
+    telephone: null, adresse: null, lien_portail: LIEN_PORTAIL,
   };
 }

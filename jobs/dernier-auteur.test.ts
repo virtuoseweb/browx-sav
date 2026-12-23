@@ -11,11 +11,11 @@ import assert from 'node:assert/strict';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
-const { ouvrir } = await import('../store/db.ts');
+const { ouvrir, requeteRemplacerEnvoiAuto } = await import('../store/db.ts');
 const s = await import('../store/schema.ts');
 const { decoderFil } = await import('../connectors/gmail.ts');
 const { executerPassage, stockageReel } = await import('./passage.ts');
-const { RELECTURE_MAX } = await import('../store/dernier-auteur.ts');
+const { RELECTURE_MAX, SUFFIXE_REPRISE, filsReprisEnAttente } = await import('../store/dernier-auteur.ts');
 const demandes = await import('../application/lib/demandes-base.ts');
 const { requeteExceptions } = await import('../store/tableau.ts');
 
@@ -97,6 +97,30 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     }
     return parFil;
   };
+
+  it('ACTUALISER-TRAITE-1223 : une demande déjà rejouée ne revient que sur clic ; jamais si l\'équipe a répondu ou l\'a traitée', async () => {
+    const t0 = Date.now() - 2 * 3_600_000;
+    for (const n of ['a', 'b', 'c']) gmail[n] = [cliente(`${n}1`, t0, n)];
+    await passer(null);
+    const attente = async (demande?: string[]) => (await filsReprisEnAttente(base.db, 50, new Date(), demande)).sort();
+    assert.deepEqual(await attente(), ['a', 'b', 'c'], 'prémisse : trois demandes en attente');
+    await base.sql`update decisions set version_routeur = version_routeur || ${SUFFIXE_REPRISE}`;
+    assert.deepEqual(await attente(), []);
+    assert.deepEqual([await attente([]), await attente(['b']), await attente(['a', 'b'])], [[], ['b'], ['a', 'b']]);
+    // L'équipe marque (a) « Traité » ; (b) a une réponse déjà partie du service : un clic ne les rejoue pas.
+    await base.sql`insert into exceptions_traitees (decision_id, traitee_par) select id, 'equipe@example.test' from decisions where fil_id = 'a'`;
+    const [db] = await base.sql`select id, passage_id from decisions where fil_id = 'b'`;
+    await base.db.insert(s.envois).values({
+      passageId: db!.passage_id, decisionId: db!.id, filId: 'b', messageGmail: 'b1', codeMessage: 'T1', modele: 'T1', messageId: '<auto-b@boite.test>', statut: 'planifie', dossierId: await dossierDe('b'),
+    });
+    assert.deepEqual(await attente(['a', 'b', 'c']), ['c']);
+    // REPONSE-REMPLACEE-1223 : l'équipe répond avant le départ : la ligne planifiée s'annule ; une ligne prise par un passage reste.
+    await requeteRemplacerEnvoiAuto(base.db, 'b');
+    assert.deepEqual((await base.sql`select statut, detail from envois where fil_id = 'b'`).map((l) => [l.statut, l.detail]), [['annule', 'remplace_equipe']]);
+    await base.sql`update envois set statut = 'prevu', detail = null where fil_id = 'b'`;
+    await requeteRemplacerEnvoiAuto(base.db, 'b');
+    assert.equal((await base.sql`select statut from envois where fil_id = 'b'`)[0]!.statut, 'prevu');
+  });
 
   it('cas (a) à (h) : auteur écrit par le passage, réponse Gmail seule revue par la relecture, groupes et compte « À vous » justes', async () => {
     const t0 = Date.now() - 2 * 3_600_000;

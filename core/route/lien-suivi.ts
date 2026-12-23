@@ -5,7 +5,9 @@
 
 export const HOTES_SUIVI: readonly string[] = [
   'www.mondialrelay.com',
+  'www.mondialrelay.fr', // lien posé par Shopify (relevé du 2026-12-23)
   'colisprive.com',
+  'www.colisprive.com', // lien posé par Shopify (relevé du 2026-12-23)
   'wwwapps.ups.com',
   'www.chronopost.fr',
   'www.laposte.fr',

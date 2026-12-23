@@ -7,10 +7,12 @@ import { reessais } from '../../connectors/gmail.ts';
 import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { hacherDemandeur, resumerEnvoisDuFil } from '../../store/db.ts';
 import { SIGNATURE_EQUIPE, TEXTE_PREREMPLI } from './libelles.ts';
-import { SIGNATURE_MODELE } from '../../core/modeles.ts';
+import { DOSSIER_MODELES, SIGNATURE_MODELE } from '../../core/modeles.ts';
+import { lireAttestation } from './attestations.ts';
 import { SIGNATURE_CODE } from '../../core/proposition.ts';
 import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
 import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
+import { ATTESTATIONS } from './vocabulaire-factures.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
@@ -212,6 +214,37 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     assert.deepEqual([appels.length, d.lignes.length], [0, 1]);
     d.lignes[0]!.statut = 'annule';
     assert.equal((await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q)).issue, 'accepte');
+  });
+
+  it('REPONSE-REMPLACEE-1223 : la réponse du service encore planifiée est annulée, celle de l\'équipe la remplace ; prise par un passage ou en campagne : refus', async () => {
+    simule(routesOk);
+    let annulees = 0;
+    const avec = (remplacable: boolean, annule: boolean) => Object.assign(depot({ autoEnAttente: true }), {
+      autoRemplacable: async () => remplacable, annulerAuto: async () => { annulees++; return annule; },
+    });
+    const d = avec(true, true);
+    assert.equal((await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q)).issue, 'accepte');
+    assert.deepEqual([annulees, d.lignes.length], [1, 1]);
+    const refuse = { issue: 'refus', code: 'reponse_automatique_en_attente', detail: null };
+    const prise = avec(true, false);
+    assert.deepEqual(await preparerEnvoiManuel(prise, outilsEnvoiManuelReels(ENV), q), refuse);
+    assert.deepEqual([annulees, prise.lignes.length], [2, 0]);
+    assert.deepEqual(await preparerEnvoiManuel(avec(false, true), outilsEnvoiManuelReels(ENV), q), refuse);
+    assert.deepEqual(await preparerEnvoiManuel(avec(true, true), outilsEnvoiManuelReels(ENV), { ...q, campagneId: 3 }), refuse);
+    assert.equal(annulees, 2);
+  });
+
+  it('attestations : le vrai PDF de chaque clé est joint ; illisible : refus avant toute écriture', async () => {
+    simule(routesOk);
+    const d = depot();
+    const casse: OutilsEnvoiManuel = { ...outilsEnvoiManuelReels(ENV)!, attestationPdf: () => { throw new Error('illisible'); } };
+    assert.deepEqual(await preparerEnvoiManuel(d, casse, { ...q, attestations: ['non_reception'] }), { issue: 'refus', code: 'attestation_indisponible', detail: 'non_reception' });
+    assert.equal(d.lignes.length, 0);
+    const vrai: OutilsEnvoiManuel = { ...outilsEnvoiManuelReels(ENV)!, attestationPdf: (cle) => lireAttestation(cle, DOSSIER_MODELES) };
+    assert.equal((await preparerEnvoiManuel(d, vrai, { ...q, attestations: [...ATTESTATIONS] })).issue, 'accepte');
+    const creation = appels.find((a) => a.init.method === 'POST' && /\/drafts$/.test(a.url))!;
+    const brut = Buffer.from((JSON.parse(String(creation.init.body)) as { message: { raw: string } }).message.raw, 'base64url').toString('utf8');
+    assert.equal(brut.match(/Content-Disposition: attachment; filename="attestation-[a-z-]+\.pdf"/g)?.length, ATTESTATIONS.length);
   });
 
   it('un envoi automatique du fil est planifié, prévu ou d\'issue inconnue : refus reponse_automatique_en_attente, aucun appel Gmail, rien d\'écrit', async () => {

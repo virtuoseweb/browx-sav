@@ -464,7 +464,7 @@ export interface Stockage {
   exceptionRebond?(d: { filId: string; rebond: string; passageId: number; versionRouteur: string }): Promise<'ecrite' | 'deja'>;
   filsARelire?(candidats: readonly FilListe[], limite: number, maintenant: Date): Promise<string[]>;
   // ESCALIER-REDACTION-1222 (store/dernier-auteur.ts filsReprisEnAttente) : fils repris par l'équipe où la cliente attend une réponse. Optionnel.
-  filsReprisEnAttente?(limite: number, maintenant: Date): Promise<string[]>;
+  filsReprisEnAttente?(limite: number, maintenant: Date, demande?: readonly string[]): Promise<string[]>;
 }
 
 // Point d'extension appelé après chaque décision enregistrée ; implémenté pour le mode brouillon par jobs/brouillons.ts.
@@ -917,6 +917,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // réel quand la rédaction peut partir seule (redactionEnvoi) ; décidés de nouveau (deja_decide ignoré) sous la version `…+reprise`, une fois par
   // message de la cliente. Ils ne déplacent jamais le curseur ; leur lecture en échec n'est qu'un compte.
   const reprises = new Set<string>();
+  const filSeul = cibles !== null && !campagne;
+  if (rejeu === null && filSeul && p.redactionEnvoi !== undefined && stockage.filsReprisEnAttente) {
+    // ACTUALISER-TRAITE-1223 : « Actualiser » sur une conversation où la cliente attend : même reprise que le passage ordinaire, pour elle seule.
+    for (const id of await stockage.filsReprisEnAttente(cibles!.length, maintenant, cibles!)) reprises.add(id);
+  }
   if (rejeu === null && cibles === null && p.redactionEnvoi !== undefined && stockage.filsReprisEnAttente) {
     try {
       const deja = new Set([...retenus, ...relus]);
@@ -933,7 +938,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const filsRelus = new Map<string, string[]>(); // AUTRES-CONVERSATIONS-1223 : conversations d'où viennent les échanges, quand ce n'est pas celle du message
   const ouvertesParNous = new Set<string>(); // HORS-SAV-1223 : conversations dont le premier message est de notre boîte
   const decidesEnReprise = new Set<string>();
-  const aPreparer = [...retenus, ...relus, ...reprises];
+  const aPreparer = [...new Set([...retenus, ...relus, ...reprises])];
   let dernierLu = 0;
   let plusAncienManuel = Infinity; // dernier message du plus ancien fil sauté pour un envoi manuel en attente : le curseur s'arrête avant
 
@@ -1105,7 +1110,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const dejaRepondu = rejeu === null && ['equipe', 'service'].includes(auteurDuDernierMessage(lu, p.boite, nosFusionne ?? nosEnvois(duFil?.nos ?? null)).auteur);
       if (dejaRepondu && reprises.has(id)) return { type: 'ignore', compte: 'reprise_deja_repondue' };
       // ESCALIER-REDACTION-1222 : fil repris par l'équipe où la cliente a écrit en dernier : ses échanges d'avant.
-      if (rejeu === null && cibles === null && !dejaRepondu && p.redactionEnvoi !== undefined && (stocke?.etat === 'HUMAIN' || f.humain || (suiteRedigee && f.messagesSortants > 0))) {
+      if (rejeu === null && (cibles === null || reprises.has(id) || (filSeul && stocke?.dernierMessage !== f.dernierMessage)) && !dejaRepondu && p.redactionEnvoi !== undefined && (stocke?.etat === 'HUMAIN' || f.humain || (suiteRedigee && f.messagesSortants > 0))) {
         const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
         const ech = echangesDuFil(lu, p.boite, nosEnvois(duFil?.nos ?? null), debut, stripQuoted); // envois de l'application : « Équipe »
         if (ech !== null) {
@@ -1207,7 +1212,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       }
       // AUTRES-CONVERSATIONS-1223 : la cliente écrit dans une conversation neuve alors que l'équipe lui a déjà répondu dans une autre. La réponse automatique était
       // retenue à l'envoi (S4, `reponse_equipe_autre_conversation`) et la demande rendue à l'équipe : ses échanges d'avant sont relus, et l'IA répond avec eux.
-      if (duFil !== null && redactionReelle && cibles === null && !dejaRepondu && hache !== null && !f.humain && f.messagesSortants === 0 && stockage.conversationsReprises) {
+      if (duFil !== null && redactionReelle && (cibles === null || filSeul) && !dejaRepondu && hache !== null && !f.humain && f.messagesSortants === 0 && stockage.conversationsReprises) {
         const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
         try {
           const autres: FilGmail[] = [];
@@ -2299,7 +2304,7 @@ export async function retoursStocksDuPassage(
 // sous un disjoncteur aveugle). Rend les lignes du contrôle pour le résumé de fin.
 export async function executerDusSousControle(
   ecriture: Pick<Ecriture, 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
-  o: { relances?: boolean } = {},
+  o: { relances?: boolean; fil?: string } = {},
 ): Promise<string[]> {
   const { lignes, ok } = await controle();
   if (ok) await ecriture.executerDus(o);
@@ -2484,7 +2489,7 @@ export function stockageReel(db: Db): Stockage {
     ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
     exceptionRebond: (d) => ecrireExceptionRebond(db, d),
     filsARelire: (candidats, limite, maintenant) => filsARelire(db, candidats, limite, maintenant),
-    filsReprisEnAttente: (limite, maintenant) => filsReprisEnAttente(db, limite, maintenant),
+    filsReprisEnAttente: (limite, maintenant, demande) => filsReprisEnAttente(db, limite, maintenant, demande),
     async ecarter(e) {
       await db.insert(ecartesTable).values(e).onConflictDoNothing({ target: [ecartesTable.filId, ecartesTable.messageGmail] });
     },
@@ -2875,6 +2880,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         }
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
+        // ACTUALISER-TRAITE-1223 : la réponse décidée par le passage `fil` part tout de suite (celle de cette conversation seule), sous le même contrôle.
+        if (ecriture !== null && filCible !== null && plan.debut === 'controle') ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()), console.log, { fil: filCible })];
         // Gestes de H12 b, second appel après les décisions (conception §6.1) : un clic donné pendant ce passage (le passage `manuels` qu'il lance trouve
         // le verrou pris et s'arrête) n'attend pas le créneau suivant. Passages `fil` et `campagne` exclus : ils ne touchent aucun autre fil.
         // Réunion du 21/12 (dossier resté 1 h 30 « en cours d'envoi ») : un message de l'équipe écrit PENDANT ce passage (son passage `manuels` a trouvé le

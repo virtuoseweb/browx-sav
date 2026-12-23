@@ -635,6 +635,11 @@ export function requeteEnvoisAutoEnAttenteDuFil(db: Pick<Db, 'select'>, filId: s
     .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_AUTO_EN_ATTENTE])));
 }
 
+// REPONSE-REMPLACEE-1223 : l'équipe répond avant le départ de la réponse du service ; seulement depuis `planifie` (une ligne prise par un passage reste).
+export function requeteRemplacerEnvoiAuto(db: Pick<Db, 'update'>, filId: string) {
+  return db.update(envois).set({ statut: 'annule', detail: 'remplace_equipe' }).where(and(eq(envois.filId, filId), eq(envois.statut, 'planifie')));
+}
+
 export async function envoiAutoEnAttenteDuFil(db: Db, filId: string): Promise<boolean> {
   return (await requeteEnvoisAutoEnAttenteDuFil(db, filId)).length > 0;
 }

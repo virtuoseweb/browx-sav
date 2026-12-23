@@ -395,6 +395,14 @@ describe('lot V4 : un choix du moteur n\'est planifié que sous `moteur_envoi` r
       assert.deepEqual([l.statut, l.detail, w.envoyes.length, exceptionDe(w, l)?.motif], ['annule', 'moteur_coupe', 0, 'envoi_annule_moteur_coupe'], coupe.join('='));
     }
   });
+  it('ACTUALISER-TRAITE-1223 : executerDus({ fil }) n\'envoie que la réponse de cette conversation, l\'autre reste due', async () => {
+    const w = monde();
+    const [a, b] = [await planifie(w, 'fa'), await planifie(w, 'fb')];
+    await w.ecriture.executerDus({ fil: 'fb' });
+    assert.deepEqual([a.statut, b.statut, w.envoyes.length], ['planifie', 'envoye', 1]);
+    await w.ecriture.executerDus();
+    assert.deepEqual([a.statut, w.envoyes.length], ['envoye', 2]);
+  });
   it('témoin : sous moteur_envoi ouvert, la même ligne part ; un T15 du routeur (question_produit_attente), planifié puis moteur_envoi coupé, part quand même', async () => {
     const w = monde({ params: MOTEUR_EN_ENVOI });
     w.fils.fm = filClient('fm');

@@ -18,7 +18,7 @@ import { TRADUCTION } from '../lib/vocabulaire-traduction.ts';
 import { RETOUCHE } from '../lib/vocabulaire-retouche.ts';
 
 // Champs posés par leur valeur dans la réponse à cette cliente (jamais e-mail, téléphone ni adresse : rien à recopier dans un message).
-const CHAMPS_REPONSE = ['prenom', 'nom', 'numero_commande', 'numero_suivi', 'lien_suivi'] as const;
+const CHAMPS_REPONSE = ['prenom', 'nom', 'numero_commande', 'transporteur', 'numero_suivi', 'lien_suivi'] as const;
 const enMajuscule = (t: string): string => t.charAt(0).toLocaleUpperCase('fr-FR') + t.slice(1);
 
 // Réponses qui disent le colis pas encore livré (préparation, acheminement, point relais : conditions de fait du catalogue, états 30 à 70) :
@@ -63,6 +63,8 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
   const [enregistree, setEnregistree] = useState<string | null>(null);
   const [etatProp, lancerProposition, propEnCours] = useActionState(proposer, PROPOSER_VIDE);
   const jsonValeurs = JSON.stringify(valeurs);
+  const connues = useRef(valeurs);
+  useEffect(() => { connues.current = valeurs; }, [valeurs]);
   // TRADUCTION-1215 : « Traduire en <langue> » pose la traduction dans le champ ; « Revenir au français » repose le texte d'avant.
   const [etatTrad, lancerTraduction, tradEnCours] = useActionState(traduireReponse, TRADUIRE_VIDE);
   const [francaisAvant, setFrancaisAvant] = useState<string | null>(null);
@@ -87,6 +89,15 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
   // Variables restantes : relues à chaque frappe ; le bouton Envoyer est coupé tant qu'il en reste (le serveur refuse aussi).
   const majRestantes = useCallback(() => {
     const z = zone();
+    // Une variable tapée, collée ou restée dans le texte prend sa valeur dès qu'elle est connue ; le curseur reste à sa place.
+    if (z !== null) {
+      const rempli = remplir(z.value, connues.current).texte;
+      if (rempli !== z.value) {
+        const curseur = remplir(z.value.slice(0, z.selectionStart), connues.current).texte.length;
+        z.value = rempli;
+        z.setSelectionRange(curseur, curseur);
+      }
+    }
     const r = z === null ? [] : variablesRestantes(z.value);
     setRestantes(r);
     const b = document.querySelector<HTMLButtonElement>('button[data-envoyer]');
@@ -188,11 +199,38 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
         )}
         {etatProp.statut === 'refus' && <p className="dm-raison marge-nulle" data-refus-proposition>{etatProp.message}</p>}
         {dit !== null && etatProp.statut !== 'ok' && <p className="secondaire marge-nulle">{dit}</p>}
-        {restantes.length > 0 && <p className="dm-raison marge-nulle" data-variables-restantes>{REPONDRE.restantes(restantes)}</p>}
+        {restantes.length > 0 && <Completer restantes={restantes} />}
         {enregistree !== null && <p className="marge-nulle" data-enregistree>{enregistree}</p>}
       </div>
       <Retouches dossierId={dossierId} />
       {ouvert && <PanneauEnregistrement valeurs={valeurs} onAnnuler={() => setOuvert(false)} onEnregistree={(m) => { setOuvert(false); setEnregistree(m); }} />}
+    </div>
+  );
+}
+
+// Ce qui manque encore entre accolades (réunion du 2026-12-23) : une case par information ; « Remplir » la pose partout dans le texte, qui peut alors partir.
+function Completer({ restantes }: { restantes: string[] }) {
+  const [saisies, setSaisies] = useState<Record<string, string>>({});
+  const remplirTexte = () => {
+    const z = zone();
+    if (z !== null) poser(remplir(z.value, saisies as Valeurs).texte);
+    setSaisies({});
+  };
+  return (
+    <div data-variables-restantes>
+      <p className="dm-raison marge-nulle">{REPONDRE.restantes(restantes)}</p>
+      <div className="form-ligne">
+        {restantes.map((n) => (
+          <label key={n} className="champ-etiquete">
+            <span className="dm-etiquette">{enMajuscule(libelleVariable(n))}</span>
+            <input className="champ" value={saisies[n] ?? ''} maxLength={300} data-completer={n} onChange={(e) => setSaisies({ ...saisies, [n]: e.target.value })}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); remplirTexte(); } }} />
+          </label>
+        ))}
+        <button type="button" className="bouton bouton-secondaire" onClick={remplirTexte} disabled={!restantes.some((n) => (saisies[n] ?? '').trim() !== '')} data-remplir>
+          {REPONDRE.remplir}
+        </button>
+      </div>
     </div>
   );
 }

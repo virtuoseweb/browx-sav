@@ -98,7 +98,7 @@ describe('panneau de la demande : le filtre est branché', () => {
   it('le bloc « Livraison et suivi » ne part que de numerosLivraisonAffichables, sans second affichage des colis Futurlog', () => {
     const src = readFileSync(fileURLToPath(new URL('../app/(app)/dossiers/[id]/vue-equipe.tsx', import.meta.url)), 'utf8');
     assert.match(src, /numerosLivraisonAffichables\(x\.verifiees\.numeros\.filter\(commandeAffichable\), fiches, x\.verifiees\.retrouvee\)\.map/);
-    assert.match(src, /<LivraisonSuivi numero=\{n\} role="equipe" avecFuturlog=\{false\} \/>/);
+    assert.match(src, /<LivraisonSuivi numero=\{n\} role="equipe" lectureP=\{livraisonDeLaPage\(n\)\} avecFuturlog=\{false\} \/>/);
   });
 });
 

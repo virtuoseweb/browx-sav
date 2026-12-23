@@ -17,7 +17,7 @@ import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
 import { controlerFilManuel, sansBrouillons } from '../../jobs/envoi-manuel.ts';
 import { relireFreres } from '../../jobs/freres-gmail.ts';
-import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel } from '../../store/db.ts';
+import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel, requeteEnvoisAutoEnAttenteDuFil, requeteRemplacerEnvoiAuto } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
 import {
   requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
@@ -29,6 +29,7 @@ import { accesGmail, boiteSav, lireCommandeDocument, lireFilBrut } from './lectu
 import { construireDocument } from '../../core/facture.ts';
 import { dessinerDocument } from '../../core/facture-pdf.ts';
 import { SIGNATURE_EQUIPE } from './libelles.ts';
+import type { CleAttestation } from './vocabulaire-factures.ts';
 import { resoudreFil } from './demandes-base.ts';
 import type { Indisponible, Lecture } from './lecture-directe.ts';
 
@@ -38,7 +39,7 @@ export type CodeRefusManuel =
   | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'variable_restante' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
   | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
   | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente' | 'envoi_manuel_incertain' | 'reponse_en_cours_autre_fil'
-  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil' | 'facture_indisponible';
+  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil' | 'facture_indisponible' | 'attestation_indisponible';
 
 export type IssueManuelle =
   | { issue: 'accepte'; id: number; departAu: number } // departAu : instant (ms) du premier envoi permis, fenêtre d'envoi comprise
@@ -76,6 +77,10 @@ export interface DepotEnvoiManuel {
   // et les frères (relus ensuite dans Gmail). Toujours posé par depotEnvoiManuelReel ; optionnel pour les doublures des tests.
   // `incertain` : la réponse en cours sur l'autre fil est d'issue inconnue (`ambigu`) : on ne la dit pas « en cours » (contre-revue U4).
   autreFil?(filId: string, dossierId: number, depuis: Date | null): Promise<{ motif: 'reponse_en_cours_autre_fil' | 'reponse_deja_partie_autre_fil' | null; fils: string[]; incertain?: boolean }>;
+  // REPONSE-REMPLACEE-1223 : la réponse du service encore planifiée (jamais prise par un passage, jamais d'issue inconnue) laisse la place à celle de l'équipe.
+  // `remplacable` : rien d'autre qu'une ligne `planifie` ; `annulerAuto` l'annule par compare et échange, vrai si plus rien n'attend sur le fil.
+  autoRemplacable?(filId: string): Promise<boolean>;
+  annulerAuto?(filId: string): Promise<boolean>;
   reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
   lier(id: number, brouillonId: string): Promise<boolean>;
   echecCreation(id: number, detail: string): Promise<void>;
@@ -89,6 +94,8 @@ export interface OutilsEnvoiManuel {
   creerBrouillon(d: DemandeManuel): Promise<{ id: string; threadId: string | null }>;
   supprimerBrouillon(id: string, empreinte: string): Promise<'supprime' | 'absent'>;
   // FACTURES-1219 : document de la commande fabriqué en mémoire (Shopify relu), joint au brouillon ; null : commande introuvable ou Shopify muet.
+  // Posé par la Server Action (le dossier templates/ du bundle est `server-only`) ; absent : une attestation cochée est un refus, jamais un oubli.
+  attestationPdf?(cle: CleAttestation): { nom: string; contenu: Uint8Array };
   documentPdf?(f: DocumentJoint): Promise<{ nom: string; contenu: Uint8Array } | null>;
 }
 
@@ -117,6 +124,7 @@ export interface DemandeEnvoiManuel {
   // Lot K6 : origine du texte, CALCULÉE par le serveur (lib/proposer-base.ts origineEnvoi), jamais lue du formulaire ; absente : `humain`.
   origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee' | 'ia_telle_quelle' | 'ia_modifiee'; // ia_* : réponse préparée par le passage (REPONSE-PRETE-1216)
   documents?: DocumentJoint[]; // FACTURES-1219 : documents de la commande joints au message
+  attestations?: CleAttestation[]; // attestations vierges jointes au message (lib/attestations.ts)
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
@@ -160,7 +168,9 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   if (attente === 'ambigu') return refus('envoi_manuel_incertain');
   if (attente) return refus('deja_en_attente');
   // Jamais deux réponses : un envoi automatique planifié, prévu ou d'issue inconnue sur ce fil passe avant (ou ne se renvoie pas à la main).
-  if (await d.autoEnAttente(q.filId)) return refus('reponse_automatique_en_attente');
+  // Exception (réunion du 2026-12-23, « impossible de répondre à la cliente ») : encore planifiée, elle est annulée juste avant la réponse de l'équipe.
+  const remplace = await d.autoEnAttente(q.filId);
+  if (remplace && ((q.campagneId ?? null) !== null || !(await d.autoRemplacable?.(q.filId)))) return refus('reponse_automatique_en_attente');
   // Lot L12 : jamais deux réponses au niveau du DOSSIER (ses fils, dossiers_fils ; jamais le demandeur : deux commandes, deux dossiers, deux
   // réponses). Envoi automatique planifié, prévu ou ambigu, message manuel en attente ou ambigu, ticket F1 prévu ou ambigu sur un autre fil : refus.
   const enCours = await d.autreFil?.(q.filId, q.dossierId, null);
@@ -209,6 +219,15 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
     if (p === null) return refus('facture_indisponible', doc.numero);
     pieces.push({ nom: p.nom, type: 'application/pdf', contenu: p.contenu });
   }
+  for (const cle of q.attestations ?? []) {
+    try {
+      const p = o.attestationPdf!(cle);
+      pieces.push({ nom: p.nom, type: 'application/pdf', contenu: p.contenu });
+    } catch {
+      return refus('attestation_indisponible', cle);
+    }
+  }
+  if (remplace && !(await d.annulerAuto?.(q.filId))) return refus('reponse_automatique_en_attente'); // prise par un passage entre-temps : elle part
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
     filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
@@ -281,6 +300,11 @@ export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
       return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
     autoEnAttente: (filId) => envoiAutoEnAttenteDuFil(db, filId),
+    autoRemplacable: async (filId) => (await requeteEnvoisAutoEnAttenteDuFil(db, filId)).every((e) => e.statut === 'planifie'),
+    async annulerAuto(filId) {
+      await requeteRemplacerEnvoiAuto(db, filId);
+      return !(await envoiAutoEnAttenteDuFil(db, filId));
+    },
     async autreFil(filId, dossierId, depuis) {
       const f = await lireFaitsFreres(db, filId, dossierId, depuis);
       const motif = motifFreres(f, 'manuel');

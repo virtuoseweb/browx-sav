@@ -18,7 +18,7 @@ import { ErreurGmail, echangerJeton, getAttachment, getThread } from '../../conn
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
   ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, TAILLE_SEGMENT_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
-  compterPaniersAbandonnes, compterSegment, ficheDeCommande, historiqueClient, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, montantsDeCommande, numeroCommandeValide, obtenirJeton, rechercheClients,
+  compterPaniersAbandonnes, compterSegment, ficheDeCommande, historiqueClient, idDeCommande, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, montantsDeCommande, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
   ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, LivraisonShopify, MembreSegment, MontantsShopify, Segment,
@@ -421,6 +421,12 @@ export async function lireNotesCommande(env: Env, numero: string, o: Options = {
 }
 
 // Livraison et suivi d'une commande (adresses, mode, point relais, suivi des expéditions) : lus pour le rendu, jamais gardés ni écrits.
+export async function lireIdCommandeShopify(env: Env, numero: string, o: Options = {}): Promise<Lecture<string | null>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, (jeton) => idDeCommande(config, jeton, numero)), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
 export async function lireLivraisonShopify(env: Env, numero: string, o: Options = {}): Promise<Lecture<LivraisonShopify | null>> {
   const config = configShopify(env, o.fetch);
   if (config === null) return nonConfigure;

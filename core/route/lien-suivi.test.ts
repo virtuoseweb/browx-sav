@@ -15,9 +15,9 @@ describe('lienSuiviConforme', () => {
     assert.deepEqual(lienSuiviConforme([colis('SUIVI0002', http)]), { ok: true, lien: http });
   });
 
-  it('liste fermée de 7 hôtes exactement', () => {
+  it('liste fermée de 9 hôtes exactement (Colis Privé et Mondial Relay : les deux formes lues dans Shopify le 2026-12-23)', () => {
     assert.deepEqual([...HOTES_SUIVI].sort(), [
-      'colisprive.com', 'gls-group.eu', 'www.chronopost.fr', 'www.dhl.com', 'www.laposte.fr', 'www.mondialrelay.com', 'wwwapps.ups.com',
+      'colisprive.com', 'gls-group.eu', 'www.chronopost.fr', 'www.colisprive.com', 'www.dhl.com', 'www.laposte.fr', 'www.mondialrelay.com', 'www.mondialrelay.fr', 'wwwapps.ups.com',
     ]);
   });
 

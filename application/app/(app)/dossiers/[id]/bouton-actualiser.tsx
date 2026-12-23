@@ -4,11 +4,12 @@ import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { actualiserDossier } from './commandes-actualiser.ts';
 import type { EtatActualiserDossier } from './commandes-actualiser.ts';
+import { ACTUALISER } from '../../../../lib/vocabulaire-repondre.ts';
 
 function Bouton() {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className="bouton bouton-secondaire" disabled={pending} aria-busy={pending} data-actualiser-dossier>
+    <button type="submit" className="bouton bouton-secondaire" disabled={pending} aria-busy={pending} title={ACTUALISER.aide} data-actualiser-dossier>
       {pending ? 'Actualisation…' : 'Actualiser'}
     </button>
   );

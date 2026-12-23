@@ -716,6 +716,7 @@ export const REFUS_MANUEL = {
   reponse_en_cours_autre_fil: 'Une réponse est déjà en cours pour cette cliente. Attendez qu’elle soit partie.',
   reponse_deja_partie_autre_fil: 'Une réponse est déjà partie pour cette cliente depuis son dernier message.',
   brouillon_equipe_autre_fil: 'Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord.',
+  attestation_indisponible: 'L’attestation n’a pas pu être lue. Rien n’est envoyé, prévenez Simon.',
   facture_indisponible: 'La facture n’a pas pu être préparée : Shopify ne répond pas ou la commande est introuvable. Rien n’est envoyé, réessayez.',
 } as const satisfies Record<CodeRefusManuel, string>;
 

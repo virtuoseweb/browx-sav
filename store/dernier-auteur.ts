@@ -80,7 +80,10 @@ export const SUFFIXE_REPRISE = '+reprise3';
 // Demandes laissées à l'équipe à la première lecture (fil NOUVEAU, dernière décision sur ce message : exception), jamais rejouées jusqu'ici. Fermées : la
 // réponse suspendue par un disjoncteur (elle attend Simon, l'IA ne le contourne pas) et un rebond de notre envoi.
 export const MOTIFS_SANS_REPRISE = ['envoi_annule_reports_disjoncteur', 'rebond_apres_envoi'] as const;
-export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite: number, maintenant: Date): Promise<string[]> {
+// ACTUALISER-TRAITE-1223 : `demande` = une personne a cliqué « Actualiser » sur ces conversations : une demande déjà rejouée, ou arrêtée par un disjoncteur
+// rouvert depuis, se rejoue (les données ont pu changer) ; toutes les autres gardes (déjà répondu, traitée, close, plus récente ailleurs) tiennent.
+export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite: number, maintenant: Date, demande?: readonly string[]): Promise<string[]> {
+  if (demande !== undefined && demande.length === 0) return [];
   if (limite <= 0) return [];
   const depuis = new Date(maintenant.getTime() - REPRISE_JOURS * 24 * 3600 * 1000);
   const lignes = await db.selectDistinct({ id: fils.id, le: fils.dernierMessageLe }).from(fils)
@@ -89,9 +92,9 @@ export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite
     .where(and(
       or(eq(fils.etat, 'HUMAIN'), and(
         eq(fils.etat, 'NOUVEAU'),
-        sql`(select "xd"."route" = 'exception' and "xd"."motif" not in ${[...MOTIFS_SANS_REPRISE]} from "decisions" "xd" where "xd"."fil_id" = ${fils.id} and "xd"."message_gmail" = ${fils.dernierMessage} order by "xd"."id" desc limit 1)`,
+        sql`(select "xd"."route" = 'exception' and "xd"."motif" not in ${demande === undefined ? [...MOTIFS_SANS_REPRISE] : ['rebond_apres_envoi']} from "decisions" "xd" where "xd"."fil_id" = ${fils.id} and "xd"."message_gmail" = ${fils.dernierMessage} order by "xd"."id" desc limit 1)`,
         // Un envoi annulé (par l'équipe, par un contrôle) ne se rejoue pas ; seule exception : la réponse arrêtée parce que le lien de suivi avait disparu.
-        sql`not exists (select 1 from "envois" "xe" where "xe"."fil_id" = ${fils.id} and "xe"."message_gmail" = ${fils.dernierMessage} and ("xe"."statut" <> 'annule' or "xe"."detail" is distinct from 'redaction_suivi'))`,
+        sql`not exists (select 1 from "envois" "xe" where "xe"."fil_id" = ${fils.id} and "xe"."message_gmail" = ${fils.dernierMessage} and ("xe"."statut" <> 'annule' or "xe"."detail" is null or "xe"."detail" not in ${demande === undefined ? ['redaction_suivi'] : ['redaction_suivi', 'reports_disjoncteur']}))`,
       )), eq(fils.dernierAuteur, 'cliente'), isNotNull(fils.dernierMessage), sql`${fils.dernierMessageLe} >= ${depuis.toISOString()}::timestamptz`,
       sql`not ${closEnSql(maintenant)}`,
       // Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière : jamais deux ou trois e-mails d'un coup.
@@ -101,7 +104,7 @@ export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite
       // DEJA-REPONDU-1223 : une réponse écrite depuis l'application (partie ou en route) après ce message : l'auteur relevé date du dernier passage, pas elle.
       sql`not exists (select 1 from "envois_manuels" "xm" where ("xm"."fil_id" = ${fils.id} or "xm"."dossier_id" = ${dossiers.id}) and "xm"."statut" not in ('annule', 'echec')
         and coalesce("xm"."envoye_le", "xm"."cree_le") > ${fils.dernierMessageLe})`,
-      sql`not exists (select 1 from "decisions" "xp" where "xp"."message_gmail" = ${fils.dernierMessage} and "xp"."version_routeur" like ${`%${SUFFIXE_REPRISE}`})`,
+      demande === undefined ? sql`not exists (select 1 from "decisions" "xp" where "xp"."message_gmail" = ${fils.dernierMessage} and "xp"."version_routeur" like ${`%${SUFFIXE_REPRISE}`})` : inArray(fils.id, [...demande]),
     ));
   return lignes.sort((a, b) => (b.le?.getTime() ?? 0) - (a.le?.getTime() ?? 0) || (a.id < b.id ? -1 : 1)).slice(0, limite).map((l) => l.id);
 }
