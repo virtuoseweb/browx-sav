@@ -1743,3 +1743,13 @@ n° (`#19387BIS`, 88 en base le 2026-12-23) et laisse la commande d'origine annu
 - Réclamation F1 ouverte avant le renvoi : elle parle du premier colis. Ni « votre réclamation est en cours » (T66), ni relance avec le n° du renvoi : une personne relance ou clôt. Un renvoi livré ne la clôt pas.
 - Le suivi d'une commande citée qui n'est pas à la cliente n'est ni montré ni proposé à l'équipe (`futurlogDesCommandes`).
 - Réponse de l'équipe : n°, transporteur et lien du renvoi. Le lien est reconstruit sur la forme exacte donnée par Futurlog (`lienSuiviReconstruit`), sauf Colis Privé qui exige le code postal, jamais gardé.
+
+## Caractères invisibles de nos propres e-mails (`MASQUE-ORIGINAL-1223`, 2026-12-23, garde assouplie : la fusion vaut accord de Simon)
+
+- Constat (844) : la cliente répond à l'e-mail de confirmation de commande. Shopify y met des caractères invisibles (rembourrage du pré-en-tête) ; ils restent dans la citation, que la lecture retire déjà, et la
+  voie C refusait pourtant la demande (`dure_texte_masque`) sans appeler l'IA. Mesure : depuis le 20 décembre, 4 passages en envoi ont lu un tel message, 2 l'ont mis de côté pour ce seul code ; en ombre, 4 ou 5 demandes par grande relecture (passages 171, 184, 202, 241, 270).
+- Règle : pour la voie C seule, un texte masqué entièrement situé dans l'original cité de la boutique ne ferme plus (`redaction_levee_masque_original`). Le texte masqué n'est transmis à personne, comme avant.
+- Ce que cela laisse passer : une cliente, ou quelqu'un qui imite notre en-tête de citation, peut cacher du texte sous cette citation ; il n'est lu ni par l'IA ni par le juge, donc sans effet sur la réponse.
+- Restent fermés : tout texte masqué dans le message de la cliente, dans l'en-tête, dans une signature sous la citation, dans la citation d'un tiers, ou sans place connue ; la route du jour (exception) et le dernier recours.
+- `SUFFIXE_REPRISE` passe à `+reprise4` : les demandes encore sans réponse sont relues une fois après la fusion.
+- Le relevé (`scripts/ameliorer/releve.ts`) dit « Futurlog a répondu » quand la demande n'attend plus que la lecture d'un ticket : 207, 214, 429 et 469 passaient pour des demandes de cliente sans réponse.
