@@ -456,6 +456,16 @@ export async function commandeParNom(config: ConfigShopify, jeton: string, nom: 
   return trouvees.find((c) => c.numero === numero) ?? null;
 }
 
+// Identifiant numérique d'une commande, pour ouvrir sa page dans l'administration ; même garde et même revérification du nom que commandeParNom.
+export async function idDeCommande(config: ConfigShopify, jeton: string, nom: string): Promise<string | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, 'query IdDeCommande($recherche: String!) { orders(first: 3, query: $recherche) { nodes { name legacyResourceId } } }', { recherche: `name:${numero}` });
+  const n = noeuds(estObjet(data) ? data.orders : null).find((x) => estObjet(x) && normaliserNumero(typeof x.name === 'string' ? x.name : '') === numero);
+  const id = estObjet(n) ? String(n.legacyResourceId ?? '') : '';
+  return /^[1-9]\d{0,19}$/.test(id) ? id : null;
+}
+
 // Commandes d'un même e-mail créées dans les FENETRE_JOURS derniers jours avant `maintenant`, de la plus récente à la plus ancienne.
 export async function commandesDuClient(config: ConfigShopify, jeton: string, email: string, maintenant: Date): Promise<CommandeShopify[]> {
   const adresse = email.trim().toLowerCase();

@@ -8,7 +8,7 @@ import { auth } from '../../../auth.ts';
 import { ReglagesEcran } from '../../../components/reglages-ecran.tsx';
 import { base } from '../../../lib/base.ts';
 import { roleCourant } from '../../../lib/role.ts';
-import { adresseShopify } from '../../../lib/business.ts';
+import { lienCommandeShopify } from '../../../lib/business.ts';
 import { quand } from '../../../lib/demandes.ts';
 import { GESTE } from '../../../lib/vocabulaire-equipe.ts';
 import { FicheRemboursement, ListeRemboursements, MessageRetour } from '../../../components/fiche-remboursement.tsx';
@@ -50,7 +50,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles, modes).catch(() => new Map());
   const enAttente = await fichesEnAttenteDeLaCliente(db, (reelles ?? []).map((f) => f.id), maintenant).catch(() => new Set<number>()); // illisible : tout reste à valider
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
-  const lien = (commande: string) => adresseShopify(handle, { type: 'commande_numero', numero: commande });
+  const lien = (commande: string) => lienCommandeShopify(handle, commande);
   const fiche = (f: FicheLue) => (
     <li key={`r${f.id}`}>
       <FicheRemboursement f={f} lienShopify={lien(f.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS} lienDemande moi={moi}

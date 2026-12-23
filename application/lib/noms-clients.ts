@@ -13,7 +13,7 @@ import type { NomDeClient } from './lecture-directe.ts';
 import { identitesParEmpreintes } from '../../store/identite.ts';
 import { garderLecture, lireLecturesGardees } from '../../store/lectures-gardees.ts';
 import { FRAICHEUR_LECTURE_MS } from './lecture-gardee.ts';
-import { fusionnerIdentites, nomUtilisable } from './nom-affiche.ts';
+import { cleNomCliente, fusionnerIdentites, nomUtilisable } from './nom-affiche.ts';
 
 export type { NomsClients } from './nom-affiche.ts';
 import type { NomsClients } from './nom-affiche.ts';
@@ -104,7 +104,6 @@ async function nomsEnDirect(citations: Citation[]): Promise<NomsClients> {
 // Noms gardés en base (LECTURES-GARDEES-1215, décisions de Simon du 2026-12-15 : les listes s'affichent sans attendre Shopify ni Gmail) : une ligne
 // par cliente (`noms:cliente:<empreinte>`). Les gardées sont rendues tout de suite ; les manquantes et celles de plus de 10 minutes sont relues après
 // la réponse. Aucune gardée : lecture directe, puis gardée ; en échec, null comme avant.
-const cleNomCliente = (empreinte: string): string => `noms:cliente:${empreinte}`;
 async function garderNoms(r: NomsClients): Promise<void> {
   if (r === null) return;
   const { db } = base();

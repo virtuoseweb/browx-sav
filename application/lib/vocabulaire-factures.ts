@@ -1,6 +1,18 @@
 // Mots de l'écran « Factures et documents » (FACTURES-1219) : courts, sans jargon (équipe non technique).
+// Attestations vierges à faire remplir par la cliente (lib/attestations.ts), dans l'ordre d'affichage.
+export const ATTESTATIONS = ['non_reception', 'non_reception_gls', 'non_reception_dpd', 'non_detention', 'non_conformite'] as const;
+export type CleAttestation = (typeof ATTESTATIONS)[number];
+
 export const DOCUMENTS = {
-  titre: 'Joindre une facture ou un document',
+  titre: 'Joindre une facture, une attestation ou un document',
+  attestations: 'Attestations à faire remplir par la cliente',
+  attestation: {
+    non_reception: 'Colis non reçu (tous transporteurs, sauf GLS et DPD)',
+    non_reception_gls: 'Colis non reçu, livré par GLS',
+    non_reception_dpd: 'Colis non reçu, livré par DPD',
+    non_detention: 'Produits non reçus (non-détention)',
+    non_conformite: 'Commande non conforme (mauvais produit)',
+  } satisfies Record<CleAttestation, string>,
   resumeCoches: (n: number) => (n === 1 ? '1 document sera joint à votre réponse' : `${n} documents seront joints à votre réponse`),
   commande: 'Commande',
   liste: 'Documents de la commande',

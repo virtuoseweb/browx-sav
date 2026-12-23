@@ -1,0 +1,34 @@
+// Suivi du colis posé dans une réponse de l'équipe (lib/suivi-reponse.ts) : fonctions pures, données inventées.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { ExpeditionShopify, LivraisonShopify } from '../../connectors/shopify.ts';
+import type { ColisGarde } from '../../store/schema.ts';
+import { SANS_SUIVI, suiviPourReponse } from './suivi-reponse.ts';
+
+const lien = (n: string): string => `https://www.laposte.fr/outils/suivre-vos-envois?code=${n}`;
+const exp = (numero: string | null, creeeLe: string, statut = 'SUCCESS', url: string | null = numero === null ? null : lien(numero)): ExpeditionShopify =>
+  ({ statut, creeeLe, suivis: [{ numero, url, transporteur: 'Colissimo' }] }) as unknown as ExpeditionShopify;
+const commande = (...expeditions: ExpeditionShopify[]): LivraisonShopify => ({ expeditions }) as unknown as LivraisonShopify;
+
+describe('suiviPourReponse', () => {
+  it('une commande expédiée : n°, lien et transporteur', () => {
+    const s = suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z'))], []);
+    assert.deepEqual([s.numero, s.lien, s.transporteur], ['S1', lien('S1'), 'Colissimo']);
+  });
+  it('un renvoi remplace le premier envoi ; une expédition annulée ne compte jamais', () => {
+    assert.equal(suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z'), exp('S2', '2026-12-18T10:00:00Z'))], []).numero, 'S2');
+    assert.equal(suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z'), exp('S2', '2026-12-18T10:00:00Z', 'CANCELLED'))], []).numero, 'S1');
+  });
+  it('deux commandes parties, ou rien de parti : aucune valeur devinée', () => {
+    assert.deepEqual(suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z')), commande(exp('S2', '2026-12-11T10:00:00Z'))], []), SANS_SUIVI);
+    assert.deepEqual(suiviPourReponse([commande(exp(null, '2026-12-10T10:00:00Z'))], []), SANS_SUIVI);
+  });
+  it('lien hors de la liste des transporteurs : le n° reste, le lien non', () => {
+    const s = suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z', 'SUCCESS', 'https://suivi.example.test/S1'))], []);
+    assert.deepEqual([s.numero, s.lien], ['S1', null]);
+  });
+  it('Shopify sans suivi : le n° gardé de Futurlog, sans lien', () => {
+    const s = suiviPourReponse([], [{ numeroSuivi: 'F1', transporteur: null } as unknown as ColisGarde]);
+    assert.deepEqual([s.numero, s.lien], ['F1', null]);
+  });
+});

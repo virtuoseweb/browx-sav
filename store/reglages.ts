@@ -15,7 +15,7 @@ import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, s
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, formulesDeValeur, separateurDeValeur } from '../core/futurlog-mail.ts';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import {
   CLE_ALERTES_DESTINATAIRES, FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
   requeteEcrireParametre, requeteLeverEnvoiAmbigu, requeteParametre,
@@ -698,6 +698,13 @@ export async function journaliserRelanceFil(db: Db, d: { auteur: string; role: R
   const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_RELANCE_FIL, avant: empreinteFil(d.filId), apres: 'fil', motif: 'demande' })
     .returning({ id: journalReglages.id });
   return l!.id;
+}
+
+// ACTUALISER-TRAITE-1223 : cette conversation a-t-elle déjà été relancée depuis `depuis` ? Un double clic sur « Actualiser » ne lance pas deux passages.
+export async function relanceRecente(db: Pick<Db, 'select'>, filId: string, depuis: Date): Promise<boolean> {
+  const l = await db.select({ id: journalReglages.id }).from(journalReglages)
+    .where(and(eq(journalReglages.cle, CLE_RELANCE_FIL), eq(journalReglages.avant, empreinteFil(filId)), gte(journalReglages.le, depuis))).limit(1);
+  return l.length > 0;
 }
 
 // Levée d'un envoi manuel `ambigu` : l'admin déclare avoir vérifié dans Gmail que le message n'est pas parti. La ligne passe `annule` (annule_par,

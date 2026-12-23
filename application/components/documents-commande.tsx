@@ -6,10 +6,11 @@
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from 'react';
 import { remplirFactureIa } from '../app/(app)/dossiers/[id]/commandes-facture-ia.ts';
 import type { EtatFactureIa } from '../app/(app)/dossiers/[id]/commandes-facture-ia.ts';
-import { DOCUMENTS } from '../lib/vocabulaire-factures.ts';
+import { ATTESTATIONS, DOCUMENTS } from '../lib/vocabulaire-factures.ts';
 
 const TYPES = ['facture', 'avoir', 'bon_livraison', 'recu', 'retour'] as const;
 type Type = (typeof TYPES)[number];
+type Coche = Type | (typeof ATTESTATIONS)[number];
 
 const REPOS: EtatFactureIa = { statut: 'repos', correction: {}, version: 0 };
 
@@ -17,7 +18,7 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
   const id = useId();
   const racine = useRef<HTMLDetailsElement>(null);
   const [commande, setCommande] = useState(commandes[0] ?? '');
-  const [coches, setCoches] = useState<Set<Type>>(new Set());
+  const [coches, setCoches] = useState<Set<Coche>>(new Set());
   const [corr, setCorr] = useState({ nom: '', societe: '', adresse: '', tva: tvaLue ?? '', remarque: '' });
   const corrige = [corr.nom, corr.societe, corr.adresse, corr.tva].some((v) => v.trim() !== '');
   const [ia, lancerIa, iaEnCours] = useActionState(remplirFactureIa, REPOS);
@@ -37,14 +38,13 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
     f.set('dossier', String(dossierId));
     startTransition(() => lancerIa(f));
   };
-  if (commandes.length === 0) return null;
 
   const url = (type: Type): string => {
     const q = new URLSearchParams({ commande, type });
     if (type === 'facture' || type === 'recu') for (const [k, v] of Object.entries(corr)) if (v.trim() !== '') q.set(k, v.trim());
     return `/api/facture?${q.toString()}`;
   };
-  const basculer = (t: Type) => setCoches((avant) => {
+  const basculer = (t: Coche) => setCoches((avant) => {
     const n = new Set(avant);
     if (n.has(t)) n.delete(t);
     else n.add(t);
@@ -63,6 +63,18 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
     <details ref={racine} className="dm-documents" data-documents="" open={ouvert || coches.size > 0 || undefined}>
       <summary className="fort">{coches.size > 0 ? DOCUMENTS.resumeCoches(coches.size) : DOCUMENTS.titre}</summary>
       <div className="dm-documents-corps">
+        <p className="dm-etiquette marge-nulle" id={`${id}-attestations`}>{DOCUMENTS.attestations}</p>
+        <ul className="dm-documents-liste" aria-labelledby={`${id}-attestations`}>
+          {ATTESTATIONS.map((t) => (
+            <li key={t} className="form-ligne">
+              <label className="dm-document-case">
+                <input type="checkbox" name="attestations" value={t} checked={coches.has(t)} onChange={() => basculer(t)} />{' '}{DOCUMENTS.attestation[t]}
+              </label>
+              <a className="bouton bouton-secondaire" href={`/api/attestation?type=${t}`} target="_blank" rel="noopener" data-voir-document={t}>{DOCUMENTS.voir}</a>
+            </li>
+          ))}
+        </ul>
+        {commandes.length > 0 && <>
         {commandes.length === 1 ? <input type="hidden" name="doc_commande" value={commande} /> : (
           <label className="champ-etiquete">
             <span className="dm-etiquette">{DOCUMENTS.commande}</span>
@@ -98,6 +110,7 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
           {champ('remarque', DOCUMENTS.remarque, true)}
           {tvaLue !== null && corr.tva === tvaLue && <p className="caption secondaire marge-nulle">{DOCUMENTS.tvaLue}</p>}
         </fieldset>
+        </>}
         <p className="caption secondaire marge-nulle">{DOCUMENTS.envoi}</p>
       </div>
     </details>

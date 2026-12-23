@@ -5,9 +5,10 @@ import type { RefusReponse, VariableReponse } from './reponses-equipe.ts';
 
 export const LIBELLE_VARIABLE: Record<VariableReponse, string> = {
   prenom: 'prénom', nom: 'nom', numero_commande: 'n° de commande', email: 'e-mail', telephone: 'téléphone',
-  lien_suivi: 'lien de suivi', numero_suivi: 'n° de suivi', adresse: 'adresse',
+  lien_suivi: 'lien de suivi', numero_suivi: 'n° de suivi', transporteur: 'transporteur', adresse: 'adresse',
 };
-export const libelleVariable = (nom: string): string => (Object.hasOwn(LIBELLE_VARIABLE, nom) ? LIBELLE_VARIABLE[nom as VariableReponse] : nom.replace(/_/g, ' '));
+export const libelleVariable = (nom: string): string => (nom === 'numero_colis' ? LIBELLE_VARIABLE.numero_suivi : nom === 'nom_transporteur' ? LIBELLE_VARIABLE.transporteur
+  : Object.hasOwn(LIBELLE_VARIABLE, nom) ? LIBELLE_VARIABLE[nom as VariableReponse] : nom.replace(/_/g, ' '));
 
 // Rubriques du sélecteur de réponses types (familles du catalogue des modèles, core/catalogue-modeles.ts), dans l'ordre d'affichage.
 export const RUBRIQUE_REPONSE: Record<'livraison' | 'commande' | 'reclamation' | 'remboursement' | 'formation' | 'produits' | 'partenariat' | 'relances', string> = {
@@ -29,6 +30,7 @@ export const REPONDRE = {
   aideInserer: 'Le texte remplace celui du champ « Votre réponse ». Vous pouvez le modifier avant d’envoyer.',
   insere: 'Réponse insérée. Relisez-la avant d’envoyer.',
   restantes: (noms: readonly string[]) => `À compléter avant d’envoyer (entre accolades dans le texte) : ${noms.map(libelleVariable).join(', ')}.`,
+  remplir: 'Remplir le texte',
   // Proposition
   proposer: 'Proposer une réponse',
   proposerEnCours: 'Je prépare une proposition…',
@@ -141,3 +143,16 @@ export const APPRIS_EQUIPE = {
     introuvable: 'Ce modèle n’existe plus ou est déjà coupé. Rechargez la page.',
   } as Record<string, string>,
 };
+
+// Phrases du bouton « Actualiser » d'une demande (ACTUALISER-TRAITE-1223).
+export const ACTUALISER = {
+  aide: 'Relit les messages et le suivi. Si la cliente attend une réponse, le service traite aussi sa demande.',
+  aJour: 'À jour.',
+  lance: 'À jour. Le service relit le suivi chez Futurlog et traite la demande : résultat dans quelques minutes.',
+  enCours: 'À jour. Le service traite déjà cette demande : résultat dans quelques minutes.',
+  nonLance: 'À jour, mais le service n’a pas pu être lancé sur cette demande. Il la reprendra au prochain passage.',
+} as const;
+
+export const SUIVI_DIRECT = { titre: 'Suivi du colis', suivre: 'Suivre le colis' } as const;
+// Dit sous « Répondre » quand une réponse du service est prévue (REPONSE-REMPLACEE-1223).
+export const REPONSE_PREVUE = 'Une réponse du service est prévue. Si vous envoyez la vôtre, elle la remplace.';

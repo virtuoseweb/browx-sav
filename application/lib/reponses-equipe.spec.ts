@@ -181,3 +181,19 @@ describe('texteAEnregistrer : le texte propre d\'une réponse, jamais l\'histori
     assert.equal(texteAEnregistrer(REPONSE), REPONSE);
   });
 });
+
+describe('réunion du 2026-12-23 : lien de suivi, n° et transporteur posés dans une réponse', () => {
+  const valeurs = valeursDeLaDemande({
+    nomShopify: 'Camille Martin', nomGmail: null, emailGmail: null, commandes: ['#10001'], suivis: [],
+    suivi: { numero: 'SUIVI0001', lien: 'https://www.laposte.fr/outils/suivre-vos-envois?code=SUIVI0001', transporteur: 'Colissimo' },
+  });
+  it('les variables du suivi sont remplies, sous leurs deux noms', () => {
+    const r = remplir('{transporteur} {nom_transporteur} {numero_suivi} {numero_colis} {lien_suivi}', valeurs);
+    assert.equal(r.texte, 'Colissimo Colissimo SUIVI0001 SUIVI0001 https://www.laposte.fr/outils/suivre-vos-envois?code=SUIVI0001');
+  });
+  it('sans suivi, la variable reste visible ; saisie à la main, elle est posée', () => {
+    const vides = valeursDeLaDemande({ nomShopify: null, nomGmail: null, emailGmail: null, commandes: [], suivis: [] });
+    assert.match(remplir('Suivi : {lien_suivi}', vides).texte, /\{lien_suivi\}/);
+    assert.equal(remplir('Colis {numero_colis}', { ...vides, numero_colis: 'X1' } as typeof vides).texte, 'Colis X1');
+  });
+});

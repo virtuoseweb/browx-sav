@@ -1697,3 +1697,15 @@ Boucle d'amélioration : `.claude/skills/ameliorer-sav/SKILL.md`, avec `scripts/
 
 `PORTAIL-PAGE-EN-PANNE-1223` : le portail Futurlog a rendu une erreur 500 aux deux premiers passages du 2026-12-23 (page 53 de la liste, puis premier détail), et toute la lecture des tickets s'arrêtait. Une page qui reste en
 panne après trois essais garde les pages déjà lues ; un détail en panne laisse son ticket à relire et passe au suivant ; trois détails de suite en panne arrêtent le relevé (`connectors/futurlog-portail.ts`, `jobs/portail-futurlog.ts`).
+
+## Retours de la réunion du 2026-12-23 (Brow.X, `RETOURS-REUNION-1223`)
+
+- Répondre avec le suivi (« impossible d'envoyer un message contenant un lien de suivi ») : le lien, le n° et le transporteur sont lus dans Shopify à l'affichage et remplis dans la réponse, sous leurs deux noms
+  (`{lien_suivi}`, `{numero_suivi}` ou `{numero_colis}`, `{transporteur}` ou `{nom_transporteur}`). Expédition la plus récente, jamais une expédition annulée ; deux commandes parties : rien n'est deviné. Une variable
+  restante a sa case à compléter. Deux hôtes de suivi lus dans Shopify sont ajoutés à la liste fermée : `www.colisprive.com` et `www.mondialrelay.fr` (`core/route/lien-suivi.ts`).
+- `REPONSE-REMPLACEE-1223` (dossier 717, « impossible de répondre à la cliente ») : une réponse du service encore planifiée bloquait celle de l'équipe jusqu'à son départ. L'équipe passe avant : la ligne planifiée est
+  annulée (`remplace_equipe`) juste avant la réservation de son message. Une ligne déjà prise par un passage, ou d'issue inconnue, bloque toujours ; une campagne aussi. « Jamais deux réponses » tient.
+- `ACTUALISER-TRAITE-1223` : « Actualiser » lance, si la cliente attend une réponse, un passage de cette seule conversation : Futurlog et Shopify relus, demande traitée selon les réglages, et la réponse part tout de
+  suite dans la fenêtre d'envoi (`executerDus({ fil })`), sous le même contrôle du disjoncteur. Mêmes gardes que « Relancer le flux » ; une demande marquée « Traité » ou déjà répondue ne se rejoue pas ; cinq minutes entre deux.
+- Attestations vierges de Brow.X jointes à une réponse de l'équipe (cinq, empreinte contrôlée, `application/lib/attestations.ts`), avec ou sans commande.
+- « Commande #… dans Shopify » ouvre la page de la commande (`/api/commande-shopify`, identifiant lu au clic), et non plus la recherche ; le suivi et ces liens sont en tête de la colonne de droite.

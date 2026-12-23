@@ -51,11 +51,11 @@ const issue = async (p: Promise<unknown>): Promise<string> => {
 };
 
 describe('hors liste', () => {
-  it('cinq actions : /connexion, base jamais lue', async () => {
+  it('six actions : /connexion, base jamais lue', async () => {
     lectures.length = 0;
     for (const qui of ['quelquun@exemple.test', '']) {
       courante = qui;
-      for (const a of [liste.ajouterAuxLitiges, liste.ecarterProposition, liste.changerEtat, liste.corrigerLitige, demande.noterLitige]) {
+      for (const a of [liste.ajouterAuxLitiges, liste.ecarterProposition, liste.changerEtat, liste.corrigerLitige, liste.noterDepuisTicket, demande.noterLitige]) {
         assert.equal(await issue(a(form({ id: '1', commande: '#15400', cause: 'autre', attendu: 'a_reclamer', vers: 'reclame', dossier: '1' }))), '/connexion');
       }
     }
@@ -114,6 +114,18 @@ describe('actions sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABA
     assert.equal(await changer({ attendu: 'reclame', vers: 'regle', montant_regle: '0' }), '/litiges?litige=change');
     const [l] = await listerLitiges(base.db);
     assert.deepEqual([l!.etat, l!.montantCentimes, l!.montantRegleCentimes, l!.ticketFuturlog], ['regle', 2000, 0, null]);
+  });
+
+  it('depuis la ligne d’un ticket : commande et demande relues dans le relevé, jamais du formulaire ; ticket sans commande : rien', async () => {
+    await base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('400020', 'en_cours', 'open', '#18289', now(), now(), 0, now()), ('400021', 'en_cours', 'open', null, now(), now(), 0, now())`;
+    const noter = (c: Record<string, string>) => issue(liste.noterDepuisTicket(form({ numero: '400020', cause: 'colis_perdu', montant: '8', commande: '#99999', ...c })));
+    assert.equal(await noter({ numero: '400021' }), '/litiges?litige=ticket_sans_commande');
+    assert.equal(await noter({ numero: '1' }), '/litiges?litige=ticket_sans_commande');
+    assert.equal(await noter({ cause: 'retard' }), '/litiges?litige=cause_invalide');
+    assert.equal(await noter({}), '/litiges?litige=ajoute');
+    assert.equal(await noter({}), '/litiges?litige=existe');
+    const l = (await listerLitiges(base.db)).find((x) => x.commande === '#18289')!;
+    assert.deepEqual([l.ticketFuturlog, l.montantCentimes, l.dossierId, l.creePar], ['400020', 800, null, MYRIAM]);
   });
 
   it('depuis une demande : commande citée par elle seulement ; montant facultatif ; table absente : dit, rien ne lève', async () => {

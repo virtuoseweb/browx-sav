@@ -68,7 +68,7 @@ import { annulerValidation, relancerValidation, valider } from './commandes-vali
 import { lireSousCategoriesDeDossiers } from '../../../../../store/sous-categories-lues.ts';
 import { fichesDuDossier } from '../../../../../store/remboursements.ts';
 import type { FicheLue } from '../../../../../store/remboursements.ts';
-import { adresseShopify } from '../../../../lib/business.ts';
+import { lienCommandeShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
 import { Rembourser } from './rembourser.tsx';
@@ -149,7 +149,7 @@ function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53
   return (
     <BlocRemboursementsDemande fiches={fiches} retour={retour} fiche={(f) => (
       <li key={f.id}>
-        <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour={`/dossiers/${dossierId}`}
+        <FicheRemboursement f={f} lienShopify={lienCommandeShopify(handle, f.commande)} retour={`/dossiers/${dossierId}`}
           quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} plafondNonFixe={modes.get(f.id)?.plafondNonFixe ?? false} />
       </li>
     )} />
@@ -167,7 +167,7 @@ function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: Ge
       const a = parId.get(g.id)!;
       return (
         <li key={g.id}>
-          <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: g.commande })} retour={`/dossiers/${dossierId}`}
+          <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lienCommandeShopify(handle, g.commande)} retour={`/dossiers/${dossierId}`}
             quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction }} />
         </li>
       );

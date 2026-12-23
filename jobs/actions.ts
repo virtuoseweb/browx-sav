@@ -748,7 +748,7 @@ export interface Ecriture {
   traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
-  executerDus(o?: { relances?: boolean }): Promise<void>;
+  executerDus(o?: { relances?: boolean; fil?: string }): Promise<void>; // `fil` : les envois dus de cette seule conversation (passage `fil`)
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : après les décisions du passage (e-mails et portail
   // relus), jamais en rejeu, ni pour un fil ou une campagne. `mailsLus` : lecture Gmail du passage complète ; `depuis` : début du passage.
   relancerFuturlog?(o: { mailsLus: boolean; depuis: Date }): Promise<void>;
@@ -1773,7 +1773,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return;
   }
 
-  async function executerDus(x: { relances?: boolean } = {}): Promise<void> {
+  async function executerDus(x: { relances?: boolean; fil?: string } = {}): Promise<void> {
     if (o.passageMode !== 'envoi') {
       compter('envoi_non_execute_mode');
       return;
@@ -1781,6 +1781,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const instant = o.outils.horloge();
     for (const l of ordreEnvois(await o.depot.dus(instant))) {
       if (coupe) break;
+      if (x.fil !== undefined && l.filId !== x.fil) continue;
       // Défaut 2 : une relance attend les décisions du passage (envois dus de fin) ; au début, elle reste due.
       if (x.relances === false && estCodeRelance(l.codeMessage)) {
         compter('relance_attend_les_decisions');

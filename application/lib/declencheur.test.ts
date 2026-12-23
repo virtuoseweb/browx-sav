@@ -44,7 +44,7 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.doesNotMatch(source, /console\.|NEXT_PUBLIC_/);
   });
 
-  it('huit appelants seulement plus le cron de Vercel (planifie), chacun avec son mode littéral : réglages (courant), apprentissage de l\'historique (ombre_historique, administration), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
+  it('neuf appelants seulement plus le cron de Vercel (planifie), chacun avec son mode littéral : réglages (courant), apprentissage de l\'historique (ombre_historique, administration), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
     const racine = new URL('../../', import.meta.url);
     const tous = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
     // « Tout actualiser » (PASSAGE-FORCE-1215, Simon, 2026-12-15) : le passage dans le mode en vigueur, comme les Réglages, intention journalisée
@@ -78,7 +78,16 @@ describe('seul déclencheur de passage du dépôt', () => {
     const on = ['demanderTicketCommande(', 'jetonDeclencheur(process.env)', 'journaliserLancementManuel(db', "lancerPassage(jeton, 'manuels')", 'noterIssueLancement(db'].map((x) => ne.indexOf(x));
     assert.ok(on.every((i) => i > 0), String(on));
     assert.deepEqual([...on].sort((a, b) => a - b), on);
-    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON && f !== FUTURLOG && f !== NON_EXPEDIEES);
+    // « Actualiser » d'un dossier (ACTUALISER-TRAITE-1223, Brow.X, 2026-12-23) : `fil` seulement, une fois, seulement si une demande attend et sans relance récente ;
+    // intention journalisée avant l'appel, issue notée ensuite.
+    const ACTUALISER_DOSSIER = 'application/app/(app)/dossiers/[id]/commandes-actualiser.ts';
+    assert.ok(tous.includes(ACTUALISER_DOSSIER));
+    const ad = readFileSync(new URL(ACTUALISER_DOSSIER, racine), 'utf8');
+    assert.deepEqual([...ad.matchAll(/lancerPassage\(([^;]*)\);/g)].map((m) => m[1]), ["jeton, { mode: 'fil', fil: filId }"]);
+    const od = ['await filATraiter(', 'await relanceRecente(', 'jetonDeclencheur(process.env)', 'await journaliserRelanceFil(', "lancerPassage(jeton, { mode: 'fil', fil: filId })", 'await noterIssueLancement('].map((x) => ad.indexOf(x));
+    assert.ok(od.every((i) => i > 0), String(od));
+    assert.deepEqual([...od].sort((a, b) => a - b), od);
+    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON && f !== FUTURLOG && f !== NON_EXPEDIEES && f !== ACTUALISER_DOSSIER);
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',

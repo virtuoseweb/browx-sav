@@ -140,6 +140,12 @@ export const ATTESTATIONS_T4: readonly string[] = [ATTESTATION_T4, ATTESTATION_T
 
 const piece = (nom: string, dossier: URL): PieceJointe => ({ nom, chemin: new URL(`pieces-jointes/${nom}`, dossier), type: 'application/pdf' });
 
+// Attestation vierge jointe par une personne (application/lib/attestations.ts) : seulement un nom dont l'empreinte est enregistrée ci-dessus.
+export function pieceAttestation(nom: string, dossier: URL = DOSSIER_MODELES): PieceJointe {
+  if (!Object.hasOwn(EMPREINTES, nom)) throw new ErreurModele('piece_refusee', [nom]);
+  return piece(nom, dossier);
+}
+
 // Table de docs/flux-livre-non-recu.md §5 (réunion Brow.X du 2026-11-30) : GLS son formulaire, DPD le sien (confirmé), Mondial Relay et les autres
 // transporteurs connus l'attestation générique (« tous les transporteurs, exception GLS / DPD »). Plusieurs colis : permis seulement si `transporteur`
 // est le code commun à tous les colis (null sinon) ; que tous soient livrés est jugé par le routeur, qui seul voit les états. Code inconnu ou absent,

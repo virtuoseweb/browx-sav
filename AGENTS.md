@@ -141,6 +141,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-12-23 (Simon : « que le système prenne en charge tous les cas lui même sans laisser à l'équipe », `PLUS-DE-CAS-1223`) : l'IA dit où en est un colis de retour, demande en une fois ce qui manque
   pour un produit cassé, prend en compte le remboursement choisi, répond dans une conversation neuve avec les échanges d'avant et accuse réception d'une pièce qu'elle ne sait pas ouvrir ; un merci après une réponse
   de l'équipe ne demande plus rien ; aucun montant ni remboursement décidé par elle (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-23 (Brow.X, réunion, `RETOURS-REUNION-1223`) : la réponse de l'équipe remplace celle du service encore planifiée (`REPONSE-REMPLACEE-1223`) ; « Actualiser » fait traiter tout de suite la demande
+  de la cliente qui attend, sous les mêmes gardes (`ACTUALISER-TRAITE-1223`, `docs/decisions-delegation.md`).
 
 ## Secrets
 
