@@ -789,9 +789,46 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Suivi de colis, état 40, 55 ou 60 sans historique de mouvement exploitable (historique absent, mouvement ni récent ni prouvé immobile) ; tous les colis dans ce groupe ; identité par la voie 1, 2 ou 3", "Aucun mot d’argent ni de délai ; aucun suivi lu qui dise autre chose que « en route » ; la règle « colis immobile » garde la priorité quand elle s’applique avec ses preuves", "Dit seulement que le colis est remis au transporteur et pris en charge : jamais qu’il avance ni depuis quand, aucune date, aucune réclamation ; lien de suivi seulement s’il est conforme"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
+  // --- REPONSES-TYPES-1223 (2026-12-23) : T190 à T194, cinq réponses types sans chemin automatique (ni routeur, ni fiche du moteur, ni relance) : l’équipe les
+  // envoie elle-même et la voie C les lit comme modèles proches. Textes non écrits par Brow.X, à relire. Plage T190 à T199. ---
+  {
+    code: "T190", nomRegistre: "PRODUIT_CASSE_PHOTO_RECUE", nom: "Produit cassé : photo reçue, étiquette et carton demandés", famille: "reclamation", role: "question", fichier: "client-produit-casse-photo-recue.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Produit arrivé abîmé, photo du produit déjà reçue (dossiers d’origine 825 et 834)", "L’étiquette ou le numéro de lot et le carton reçu manquent encore", "Envoi par une personne de l’équipe ; la cliente doit ensuite envoyer les photos"],
+    statut: "feu_vert", manques: ["aucun chemin automatique : envoi par une personne de l’équipe seulement", "texte écrit sans Brow.X, à relire"], feuVertEquipe: true, etapeApres: "attente_pieces", attenteDe: "cliente",
+  },
+  {
+    code: "T191", nomRegistre: "RETOURS_PARTIELS", nom: "Deux retours : un reçu, un autre attendu", famille: "remboursement", role: "attente", fichier: "client-retours-partiels.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Deux colis de retour annoncés, un seul arrivé à l’entrepôt, vérifié par l’équipe (dossier d’origine 468)", "Aucune date ni aucun montant", "Envoi par une personne de l’équipe ; la demande reste à l’équipe"],
+    statut: "feu_vert", manques: ["aucun chemin automatique : envoi par une personne de l’équipe seulement", "texte écrit sans Brow.X, à relire"], feuVertEquipe: true, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T192", nomRegistre: "POINT_RELAIS_INTROUVABLE", nom: "Point relais : colis introuvable sur place", famille: "livraison", role: "attente", fichier: "client-point-relais-introuvable.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Le suivi indique le colis disponible et le point relais ne le trouve pas (dossier d’origine 823)", "La vérification auprès du logisticien est faite par l’équipe", "Envoi par une personne de l’équipe ; la demande reste à l’équipe"],
+    statut: "feu_vert", manques: ["aucun chemin automatique : envoi par une personne de l’équipe seulement", "texte écrit sans Brow.X, à relire"], feuVertEquipe: true, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T193", nomRegistre: "PAGE_RETOUR_COMMANDE_ABSENTE", nom: "Page de retour : commande non trouvée", famille: "remboursement", role: "attente", fichier: "client-page-retour-commande-absente.fr.md",
+    variables: ["prenom",  "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["La page de retour ne retrouve pas la commande (dossiers d’origine 815 et 817)", "La demande de retour est traitée par l’équipe, par e-mail", "Envoi par une personne de l’équipe ; la demande reste à l’équipe"],
+    statut: "feu_vert", manques: ["aucun chemin automatique : envoi par une personne de l’équipe seulement", "texte écrit sans Brow.X, à relire"], feuVertEquipe: true, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T194", nomRegistre: "REMBOURSEMENT_CHOISI", nom: "Choix du remboursement pris en compte", famille: "remboursement", role: "attente", fichier: "client-remboursement-choisi.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["La cliente a écrit qu’elle choisit le remboursement (dossier d’origine 796)", "Aucun montant : il est vérifié et décidé par une personne", "Envoi par une personne de l’équipe ; la demande reste à l’équipe"],
+    statut: "feu_vert", manques: ["aucun chemin automatique : envoi par une personne de l’équipe seulement", "texte écrit sans Brow.X, à relire"], feuVertEquipe: true, etapeApres: "equipe", attenteDe: "equipe",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, F9 (F9-TICKET-RETOUR-1202), T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
 // (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
-export const CODES_NOUVEAUX = ["T23", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "F9", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143"] as const;
+export const CODES_NOUVEAUX = ["T23", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "F9", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143", "T190", "T191", "T192", "T193", "T194"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

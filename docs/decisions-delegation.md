@@ -1667,6 +1667,7 @@ Demande : « pour chaque cas présent dans à traiter corrige […] que le syst�
 - `REMBOURSEMENT-CHOISI-1223` (796) : le choix du remboursement est pris en compte dans la réponse ; le montant reste décidé par une personne, la demande lui revient.
 - `POLITESSE-1223` (763) : un vœu de bonne journée ne fait plus refuser la réponse, le code le retire.
 - `annonceUneSuite` : un fait qui attend un geste (retour arrivé, remboursement choisi ou annoncé) garde la demande à l'équipe après la réponse.
+- `PLUS-DE-CAS-1223`, réponses types (`REPONSES-TYPES-1223`) : cinq réponses types ajoutées (T190 à T194), sans envoi automatique, à relire par Brow.X.
 
 Reste à une personne, volontairement : un montant à rembourser, un refus de Futurlog (207, 214), un partenariat (758). Impossible aujourd'hui : l'étiquette de retour (815). Ni l'API de Futurlog ni Shopify ne la donnent, et le portail de
 retour répond « aucune commande ne correspond à ces critères » (815, 817) : question à poser à Futurlog.

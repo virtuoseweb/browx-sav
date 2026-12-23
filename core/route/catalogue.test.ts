@@ -305,7 +305,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // SUIVI-SANS-LIEN-1202 (2026-12-02) : T184 à T187, codes du routeur sans fiche du moteur, non admissibles (70).
     // COLISE-1216 (2026-12-16) : T32 entre au CATALOGUE (adresse demandée avant le colisage), non admissible de moins (69).
     // REMB-DETAIL-1218 (2026-12-18) : T44 entre au CATALOGUE (date et montant du remboursement lus), non admissible de moins (68).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 68);
+    // REPONSES-TYPES-1223 (2026-12-23) : T190 à T194, réponses types sans fiche du moteur, non admissibles (73).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 73);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);
