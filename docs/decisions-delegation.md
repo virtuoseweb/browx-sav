@@ -1615,6 +1615,16 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - Effet à la mise en production : les demandes en attente sont rejouées, 10 au plus par passage : une quinzaine de réponses partent sur environ trois passages. À valider par Simon avant la fusion.
 - Reste ouvert : `suite_envoi` (réponse d'une cliente à une réponse du service) reste en essai, décision de Simon ; une cliente qui écrit en anglais ou en espagnol reçoit une réponse en français.
 
+## L'IA se sert de la commande déjà écrite dans la conversation (Simon, 2026-12-22, `COMMANDE-CONVERSATION-1223`)
+
+« Il se sert pas des informations qu'il obtient lors de ses passages. » Sur trois semaines, 173 conversations laissées avant lecture, dont 88 avec une commande connue du dossier : à la reprise, l'IA ne lisait que le dernier message et n'avait aucun fait.
+
+- Commande retenue pour la seule rédaction : l'unique n° écrit dans le message, sinon l'unique n° écrit plus haut dans le fil (cliente, formulaire, équipe). Elle est relue dans Shopify et doit porter l'adresse de l'expéditrice authentifiée. Deux n°, même un sans « commande » devant (`numerosEcrits`) : rien. N° d'avant : rien non plus si une autre commande active n'est pas plus ancienne, ou si l'historique n'est pas lu. Jamais trouvée par l'adresse seule (arbitrage 9).
+- La décision du routeur ne change pas ; ses refus (identité infirmée, n° douteux, autre n° retenu) tiennent. La ligne d'envoi porte ce n° : l'état et le lien sont relus à l'envoi, comme avant. Shopify en panne : rédigé sans, compté.
+- Fait `commande_remboursee` : remboursement entier (`REFUNDED`) de 14 jours au plus à la date du message. Phrase fermée tirée de T114, sans montant ni date. Partiel ou plus ancien : à l'équipe. Jamais appris comme modèle.
+- Trou fermé : « le remboursement de votre commande a bien été effectué » et « nous avons effectué votre remboursement » passaient le filtre sans preuve (seul le juge les arrêtait).
+- Commande absente de la lecture de Futurlog (état 0) : plus jamais dite « en préparation ».
+
 ## LITIGES-FUTURLOG-1222 (2026-12-22, demande de Brow.X)
 
 Demande : un problème de livraison est la responsabilité de Futurlog, qui doit dédommager Brow.X ; garder les litiges dans l'application pour réclamer correctement.
