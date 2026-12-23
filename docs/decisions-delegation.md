@@ -1753,3 +1753,22 @@ n° (`#19387BIS`, 88 en base le 2026-12-23) et laisse la commande d'origine annu
 - Restent fermés : tout texte masqué dans le message de la cliente, dans l'en-tête, dans une signature sous la citation, dans la citation d'un tiers, ou sans place connue ; la route du jour (exception) et le dernier recours.
 - `SUFFIXE_REPRISE` passe à `+reprise4` : les demandes encore sans réponse sont relues une fois après la fusion.
 - Le relevé (`scripts/ameliorer/releve.ts`) dit « Futurlog a répondu » quand la demande n'attend plus que la lecture d'un ticket : 207, 214, 429 et 469 passaient pour des demandes de cliente sans réponse.
+
+## Documents envoyés, contrôlés et transmis par le service (Simon, 2026-12-23, `DOCUMENTS-IA-1223`, garde assouplie : la fusion vaut accord de Simon)
+
+Demande, mot pour mot : « pourquoi le système lui meme n'utilise pas les document quand il faut les envoyer et (demander) au client avec les fichiers en pièce jointe) et vérifier (qu'il soit complété) avant de faire les actions
+je veux plus d'autonomie normalement c se que sont censé faire les flux ».
+
+- Constat (production, du 2026-12-20 au 2026-12-23) : aucune T4 ni T7 n'est partie. Les demandes « livré non reçu » et « erreur de produit » ne passaient pas toutes les conditions des flux 3 et 4 (pièce jointe non demandée, commande
+  hors de la fenêtre de 60 jours, lectures en désaccord) ; la voie C répondait à leur place, sans document et sans attendre de pièce. Une attestation renvoyée avec un mot d'accompagnement restait aussi à l'équipe (`suite_envoi` fermé).
+- Document joint (`core/documents-ia.ts documentAJoindre`) : le CODE choisit, d'après les faits lus, jamais l'IA. Conditions : commande sûre, tous les colis livrés depuis 30 jours au plus, ni annulation, ni remboursement, ni retour, ni
+  renvoi, aucun ticket Futurlog (équipe comprise), aucune pièce déjà demandée dans la conversation, aucune attestation ni pièce d'identité reçue. Livré non reçu : l'attestation du transporteur (T7). Erreur de produit : les photos et
+  les attestations de T4, sans redemander une photo déjà reçue. Le paragraphe est écrit par le code sous le texte de l'IA. Faits relus à l'envoi : un seul a changé, la demande revient à l'équipe.
+- Attente : l'envoi pose la même attente que T7 ou T4 (`store/document-redaction.ts`). La relance unique T24 suit ses réglages (`echeances_actives`, `relance_cliente`), fermés en production au 2026-12-23.
+- Contrôle au retour : lecture des pièces du 2026-11-15 inchangée (bon formulaire, rempli, signé). Attestation absente, incomplète, non signée ou illisible : UNE nouvelle demande à texte fixe, qui nomme ce qui manque et rejoint le
+  formulaire (`store/complement-document.ts`, une par conversation) ; encore incomplète : l'équipe (`complement_document_deja_demande`). Nom contraire, consigne glissée ou autre formulaire rempli : l'équipe tout de suite.
+- Garde assouplie (D3-b, « une réclamation porte toujours le clic d'une personne »), pour F3 seulement : attestation demandée, remplie et signée, la réclamation s'ouvre au nom du service. L'écran dit « ouverte par le service après
+  lecture des documents ». Seules les attestations partent chez Futurlog, jamais une pièce d'identité ; date de livraison et signature absentes du suivi : dites « non communiquée par le suivi », jamais inventées.
+- Restent à l'équipe : F2 (référence, quantités, produit reçu), plusieurs transporteurs, livraison de plus de 30 jours, conversation reprise par l'équipe (le document part, le retour lui revient).
+- Juge (`SYSTEME_JUGE` modifié : la suite ajoutée sous le texte n'est pas un manque) : `eval/juge-redaction-run.ts --essais 6`, 280 justes sur 288, aucun texte fautif accepté (2026-12-23) ; quatre cas ajoutés, 24 sur 24.
+- Non mesuré en réel : `CreateSupportRequest` avec `Attachments` n'a jamais été appelé. Le premier F3 ouvert par le service sera ce premier appel ; une issue incertaine n'est jamais rejouée et revient à l'équipe.

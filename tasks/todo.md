@@ -5,6 +5,8 @@
 - [x] PR 77 (10 h 40) : `RETOURS-REUNION-1223`, `REPONSE-REMPLACEE-1223`, `ACTUALISER-TRAITE-1223`, attestations à joindre, écran « Litiges » en trois onglets, lien direct vers la commande Shopify.
 - [x] PR 78 (11 h 47) : `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`, `RENVOI-SUIVI-1223`, textes Futurlog courts avec SKU, `SPAM-REMONTE-1223`.
 - [ ] `PREMIER-PASSAGE-1223` : contrôler le passage de 19 h 35, premier avec la PR 78 (réglage `portail_futurlog_liste_le` posé, tickets F1 ouverts sans doublon, suites Futurlog justes).
+- [ ] `DOCUMENTS-IA-1223` : documents joints, contrôlés et transmis par le service (branche `claude/documents-auto`) ; fusion après le passage de 19 h 35 et l'accord de Simon. Ensuite : contrôler le premier F3 ouvert avec une pièce jointe.
+- [ ] `RELANCE-DOCUMENTS` : la relance T24 (documents jamais renvoyés) est fermée en production (`echeances_actives`, `relance_cliente`) : décision de Simon.
 - [ ] `IMMOBILE-AUTRES-TRANSPORTEURS` : l'immobilité n'est prouvée que pour UPS et Colis Privé. Question à Brow.X : réclamation après 5 jours ouvrés sans changement d'état pour Mondial Relay, Colissimo et Chronopost ?
 
 ## E-mails de clientes tombés dans le Spam (SPAM-REMONTE-1223, demande de Brow.X)
