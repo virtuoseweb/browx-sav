@@ -117,10 +117,10 @@ describe('file et exceptions', () => {
   });
 
   // Lot L11 : « à traiter » = ni suite dérivée (envoi ou message manuel du dossier, postérieur, hors annulé et échec), ni marque valable.
-  it('exceptions à traiter : la suite dérivée (envois et envois manuels du dossier, heure coalesce(envoye_le, cree_le), strictement postérieure, hors annulé et échec) et la marque valable', () => {
+  it('exceptions à traiter : la suite dérivée (envois et envois manuels du dossier, heure coalesce(envoye_le, cree_le), strictement postérieure à la première lecture du message, hors annulé et échec) et la marque valable', () => {
     const q = requeteExceptions(db, null, null, 50, 'a_traiter').toSQL();
     for (const t of ['envois', 'envois_manuels']) {
-      const re = new RegExp(`exists \\(select 1 from "${t}" where "${t}"\\."dossier_id" = "decisions"\\."dossier_id" and date_trunc\\('milliseconds', coalesce\\("${t}"\\."envoye_le", "${t}"\\."cree_le"\\)\\) > date_trunc\\('milliseconds', "decisions"\\."decide_le"\\) and "${t}"\\."statut" not in \\('annule', 'echec'\\)\\)`);
+      const re = new RegExp(`exists \\(select 1 from "${t}" where "${t}"\\."dossier_id" = "decisions"\\."dossier_id" and date_trunc\\('milliseconds', coalesce\\("${t}"\\."envoye_le", "${t}"\\."cree_le"\\)\\) > date_trunc\\('milliseconds', coalesce\\(\\(select min\\("dpl"\\."decide_le"\\) from "decisions" "dpl" where "dpl"\\."message_gmail" = "decisions"\\."message_gmail" and "dpl"\\."dossier_id" = "decisions"\\."dossier_id" and "dpl"\\."version_routeur" not like '[^']+'\\), "decisions"\\."decide_le"\\)\\) and "${t}"\\."statut" not in \\('annule', 'echec'\\)\\)`);
       assert.match(q.sql, re, t);
     }
     assert.match(q.sql, /not exists \(select 1 from "exceptions_traitees" where "exceptions_traitees"\."decision_id" = "decisions"\."id" and "exceptions_traitees"\."traitee_le" >= "decisions"\."decide_le"\)/);

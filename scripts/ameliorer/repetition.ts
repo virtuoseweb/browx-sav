@@ -51,7 +51,7 @@ globalThis.fetch = (async (cible: any, init: any = {}) => {
 const traces: any[] = [];
 
 const { main, DEPS_PASSAGE_REELLES } = await import(R + 'jobs/passage.ts');
-const { connecteursReels, ecritureSurConnecteurs, diffusionSur } = await import(R + 'jobs/actions.ts');
+const { connecteursReels, ecritureSurConnecteurs, diffusionSur } = await import('../../jobs/actions.ts'); // chemin en clair : la garde d'import (jobs/passage.test.ts) voit cet outil
 const { anonymize, collectNames } = await import(R + 'core/anonymize.ts');
 const { ouvrir } = await import(R + 'store/db.ts');
 const K = await import(R + 'core/redaction.ts');

@@ -13,7 +13,8 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { aVousDeRepondreEnBase } from '../../application/lib/demandes-base.ts';
 import { anonymize, collectNames, stripQuoted } from '../../core/anonymize.ts';
-import { connecteursReels } from '../../jobs/actions.ts';
+import { sansNosBrouillons } from '../../connectors/gmail-brouillons.ts';
+import { accessToken, getThread } from '../../connectors/gmail.ts';
 import { lireConfig } from '../../jobs/passage.ts';
 import { dossiers } from '../../store/schema.ts';
 
@@ -77,18 +78,15 @@ console.log(`passage ${p!.id} (${p!.mode}) terminé ; ${cas.length} demandes lai
 if (ouverts.length > 0) console.log(`ATTENTION, flux suspendus : ${ouverts.map((x) => x.cle as string).join(', ')}`);
 for (const c of cas) console.log(`${nouveaux.includes(c) ? '*' : ' '} ${c.id} | ${c.motif} | IA ${c.ia ?? '-'} | envoi ${c.envoi ?? '-'} | attend depuis ${c.attenteJours ?? '-'} j`);
 
-const k = await connecteursReels({
-  boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
-  futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
-  shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
-});
+// Lecture seule : le connecteur de lecture Gmail, jamais jobs/actions.ts (seul module qui écrit dehors).
+const jeton = await accessToken(config.GOOGLE_REFRESH_TOKEN, config.GOOGLE_CLIENT_ID, config.GOOGLE_CLIENT_SECRET);
 const boite = config.SAV_MAILBOX.toLowerCase();
 const lignes: string[] = [];
 for (const c of choisies.length > 0 ? cas : nouveaux) {
   lignes.push(`\n######## ${c.id} | ${c.motif} | IA ${c.ia ?? '-'} | envoi ${c.envoi ?? '-'}`);
   for (const f of await sql`select df.fil_id, f.etat, f.dernier_auteur from dossiers_fils df join fils f on f.id = df.fil_id where df.dossier_id = ${c.id} order by f.dernier_message_le`) {
     try {
-      const g = await k.ecriture.lireFil(f.fil_id as string);
+      const g = sansNosBrouillons(await getThread(jeton, f.fil_id as string));
       const noms = collectNames({ from: g.messages.map((m) => m.de.nom), texte: g.messages.map((m) => m.texte).join('\n') } as Parameters<typeof collectNames>[0]);
       lignes.push(`--- conversation ${f.etat}, dernier message : ${f.dernier_auteur}, objet : ${anonymize(g.messages[0]?.objet ?? '', noms).slice(0, 90)}`);
       for (const m of g.messages.slice(-10)) {
