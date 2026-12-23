@@ -10,6 +10,7 @@ Application de pilotage (conception, phases) : `docs/application.md`. Agent IA S
 Mode d'emploi de l'équipe Brow.X (livrable L3) : `docs/mode-emploi.md`.
 Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
 Plan vers 90 % de demandes traitées seules (chiffres, arbitrages, lots 0 à 5) : `docs/plan-autonomie-90.md`.
+Boucle d'amélioration après chaque passage (demandes laissées à l'équipe, cause, correction, répétition sans envoi) : skill `.claude/skills/ameliorer-sav/SKILL.md`.
 Décisions prises par délégation (H9, H10 : registre des 71 modèles, valeurs à renseigner, règles d'argent) : `docs/decisions-delegation.md`.
 
 ## Périmètre actuel
@@ -137,6 +138,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   encore sans réponse est rejouée UNE fois quand la rédaction change (`SUFFIXE_REPRISE`, une réponse par demande, la conversation la plus récente). Restent à l'équipe : consigne glissée dans
   un message, santé, expéditeur non authentifié, partenariat et démarchage, pièce illisible. Réponse d'une cliente à une réponse du service : rédigée seulement sous `suite_envoi = envoi`.
   Tout changement de `SYSTEME_JUGE` se mesure par `eval/juge-redaction-run.ts` (aucun texte fautif accepté, 95 % de justes).
+  Amendé le 2026-12-23 (Simon : « que le système prenne en charge tous les cas lui même sans laisser à l'équipe », `PLUS-DE-CAS-1223`) : l'IA dit où en est un colis de retour, demande en une fois ce qui manque
+  pour un produit cassé, prend en compte le remboursement choisi, répond dans une conversation neuve avec les échanges d'avant et accuse réception d'une pièce qu'elle ne sait pas ouvrir ; un merci après une réponse
+  de l'équipe ne demande plus rien ; aucun montant ni remboursement décidé par elle (`docs/decisions-delegation.md`).
 
 ## Secrets
 

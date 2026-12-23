@@ -83,6 +83,10 @@ SAV_TEST_DATABASE_URL=postgres://simonberos@localhost:5432/ameliorer_sav node --
 node scripts/base-jetable.mjs supprimer postgres://simonberos@localhost:5432/postgres ameliorer_sav
 ```
 
+Des tests de `jobs/parcours` échouent sur ce poste et passent dans la CI : comparer la liste des échecs avec `origin/main` sur une base neuve, et ne conclure que sur la CI de la PR.
+
+Si `SYSTEME_JUGE`, `SCHEMA_JUGE` ou un fait lu par le juge change : ajouter le cas au banc d'essai, puis `node --env-file=/Users/simonberos/Developer/browx-sav/.env eval/juge-redaction-run.ts` (aucun texte fautif accepté, 95 % de justes ; `--cas « bout du nom »` pour un seul cas).
+
 Puis la répétition : vraies conversations, vraie IA, aucun envoi.
 
 ```bash

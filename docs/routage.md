@@ -378,7 +378,7 @@ T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, §5.1). Depuis la vague 3 
   même commande, ou du même demandeur sous 7 jours, est une relance, donc une exception liée, jamais un premier contact.
   Sans n° de commande, le code ne le fait que dans un cas étroit (`RELANCE-NOUVEAU-FIL-1219`, Brow.X, 2026-12-19, par délégation) : le premier message
   d'un fil neuf cite un message envoyé d'une adresse de la boutique ET l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours :
-  exception `relance_dossier_suivi`, aucune réponse automatique, ni modèle rédigé ni dernier recours. Complète, au routage, la retenue à l'envoi de
+  exception `relance_dossier_suivi`, sans modèle ni dernier recours ; en réel, l'IA peut répondre avec les échanges de l'autre fil (`AUTRES-CONVERSATIONS-1223`), et un simple merci donne `remerciement_apres_reponse`. Complète, au routage, la retenue à l'envoi de
   `S4-HUMAIN-SANS-NUMERO-DECISION` (fil repris SANS n° : toute réponse automatique à la même cliente est retenue 60 jours) : ici le fil de l'équipe cite un n°
   et la relance n'en cite pas. Bloquer tous les fils d'une cliente dès qu'un de ses fils est repris, sans citation, reste une décision de Simon.
 - **b. Adresses Brow.X.** Liste versionnée des adresses et domaines de Brow.X (équipe, commerciales, direction) **[à recueillir, §10
@@ -1018,6 +1018,7 @@ Une pièce jointe, un signal de R8 et toute garde du §4 point 4 restent bloquan
 | `veto_sante`, `signal_sante` | b | Liste : réaction à un produit. Contrôlée en tête des gardes de T9, toujours urgente (R9). |
 | `fil_humain`, `adresse_brow_x_reprise_humaine`, `envoi_a_faire_a_la_main` | b | Liste : conversation déjà reprise par l'équipe (R11 a, b, c). |
 | `relance_dossier_suivi` | b | Relance d'un dossier que l'équipe suit dans un autre fil (R11 a, `RELANCE-NOUVEAU-FIL-1219`) : fil neuf qui cite un message de la boutique, équipe dernière autrice d'un autre fil du même demandeur sous 30 jours. Jamais en rejeu. |
+| `remerciement_apres_reponse` | a | Message qui ne demande rien dans une conversation où l'équipe a répondu (R11 a, R2.3, `MERCI-APRES-REPONSE-1223`) : aucune réponse ; route du jour `aucune_action` sous `cloture_sur_remerciement = auto`, sinon l'équipe. |
 | `commande_deja_traitee` | b | Liste : commande traitée à la main (R11 f), remboursée ou avec un retour existant. |
 | `adresse_client_invalide` | b | Liste : adresse e-mail du client qui ne fonctionne plus (R15 a). |
 | `retour_ou_remboursement_existant` | b | Liste : remboursement, jamais automatique (points 8 et 13). |

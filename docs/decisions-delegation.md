@@ -1626,7 +1626,7 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - Commande annulée, dans Shopify ou chez Futurlog : ni l'annulation ni un état du colis ne sont dits pour elle, seulement un remboursement fait : au dossier 711, la cliente confirmait son adresse pour un renvoi et l'essai lui annonçait une annulation.
 - Commande absente de la lecture de Futurlog (état 0) : plus jamais dite « en préparation ».
 
-Mesuré le 2026-12-23, en lecture seule, sur les 272 messages de conversations suivies par l'équipe en 21 jours : commande trouvée pour 101 (69 par le message ou son objet, 32 par la conversation ; authentification de l'expéditrice non relue ici, donc un maximum), dont 29 où la cliente parle de son colis avec un état connu. Écartés : 88 sans n°, 36 commande à une autre adresse, 25 avec une commande plus récente, 18 à plusieurs n°, 4 introuvables. Remboursement entier et récent dont la cliente parle : 0 ; partiel : 4 messages (3 demandes), laissés à l'équipe. Répétition sans envoi (29 demandes, 3 passages) : 15 réponses, commande connue pour 5 ; presque toutes annoncent encore une vérification, parce que la demande attend une décision (échange, casse, remboursement) et non une information.
+Mesuré le 2026-12-23, en lecture seule, sur les 272 messages de conversations suivies par l'équipe en 21 jours : commande trouvée pour 82 (101 avant que le n° de l'objet soit traité comme un n° de la conversation ; authentification de l'expéditrice non relue ici, donc un maximum), dont 23 où la cliente parle de son colis avec un état connu. Écartés : 88 sans n°, 36 commande à une autre adresse, 25 avec une commande plus récente, 18 à plusieurs n°, 4 introuvables. Remboursement entier et récent dont la cliente parle : 0 ; partiel : 4 messages (3 demandes), laissés à l'équipe. Répétition sans envoi (29 demandes, 3 passages) : 15 réponses, commande connue pour 5 ; presque toutes annoncent encore une vérification, parce que la demande attend une décision (échange, casse, remboursement) et non une information.
 
 ## LITIGES-FUTURLOG-1222 (2026-12-22, demande de Brow.X)
 
@@ -1648,3 +1648,27 @@ Mesuré : contrôle des types (racine et application), `node --test` à la racin
 - Règle : une mesure compte les dossiers, jamais les messages. Désaccord : plus de 35 % (25 % avant), au moins 3 dossiers en cause, et au moins 10 dossiers classés pour la portée globale. Preuves invalides : plus de
   3 %, au moins 3 dossiers (2 décisions avant). Sous un plancher, une alerte sans coupure. Les pannes du classifieur, l'arrêt manuel et la réouverture par Simon seul ne changent pas.
 - Ce qui protège toujours la cliente : une preuve invalide ou une divergence qui change la réponse sort en exception, message par message, sans attendre le disjoncteur.
+
+## Plus de demandes traitées de bout en bout (Simon, 2026-12-23, `PLUS-DE-CAS-1223`)
+
+Demande : « pour chaque cas présent dans à traiter corrige […] que le système prenne en charge tous les cas lui même sans laisser à l'équipe ». Les 17 demandes « À vous de répondre » du 23 décembre ont été lues une par une.
+
+- `DEJA-REPONDU-1223` (429, 776, 815) : une demande à laquelle l'équipe a déjà répondu, dans cette conversation ou dans une autre de la même demande, n'est plus reprise ni remise « À vous de répondre ».
+  L'instant de référence est la première lecture du message, pas sa relecture.
+- `MERCI-APRES-REPONSE-1223` (503, 763, 801) : un message qui ne demande rien après une réponse de l'équipe (merci en français, anglais ou espagnol) donne `remerciement_apres_reponse`, sans réponse. Il ne sort de
+  « À vous de répondre » que sous `cloture_sur_remerciement = auto` (réservé à Simon, coupé).
+- `AUTRES-CONVERSATIONS-1223` (801, 815) : la cliente écrit dans une conversation neuve alors que l'équipe lui a répondu ailleurs : ces échanges sont relus (deux conversations au plus) et l'IA répond avec eux.
+  **Garde assouplie** : pour une réponse qui a lu ces échanges, la retenue S4 (« l'équipe a écrit dans une autre conversation ») ne regarde plus que ce que l'équipe a écrit après le message de la cliente.
+- `PIECE-NON-LUE-1223` : une photo trop lourde, une vidéo ou un PDF trop long n'arrête plus la demande ; la réponse en accuse réception sans la décrire. **Garde assouplie** ; pièce d'identité et consigne lue restent fermées.
+- `HORS-SAV-1223` (110) : jamais de réponse à un prestataire dans une conversation reprise.
+- `FAITS-RETOUR-1223` (468, 771) : l'état du colis de retour, déjà lu chez Futurlog à chaque passage, est donné à l'IA : en route, arrivé, un sur deux. « Arrivé » est refusé sans ce fait. Aucune date, aucun montant.
+  468 n'en profite pas : la cliente écrit d'une autre adresse que celle de sa commande, et l'identité reste exigée.
+- `CASSE-PROCEDURE-1223` (825, 827, 834) : un produit cassé reçoit, en une seule question, la liste de ce qui manque. Une photo déjà reçue ou un problème déjà décrit ne se redemandent pas : le code refuse le texte.
+- `REMBOURSEMENT-CHOISI-1223` (796) : le choix du remboursement est pris en compte dans la réponse ; le montant reste décidé par une personne, la demande lui revient.
+- `POLITESSE-1223` (763) : un vœu de bonne journée ne fait plus refuser la réponse, le code le retire.
+- `annonceUneSuite` : un fait qui attend un geste (retour arrivé, remboursement choisi ou annoncé) garde la demande à l'équipe après la réponse.
+
+Reste à une personne, volontairement : un montant à rembourser, un refus de Futurlog (207, 214), un partenariat (758). Impossible aujourd'hui : l'étiquette de retour (815). Ni l'API de Futurlog ni Shopify ne la donnent, et le portail de
+retour répond « aucune commande ne correspond à ces critères » (815, 817) : question à poser à Futurlog.
+
+Boucle d'amélioration : `.claude/skills/ameliorer-sav/SKILL.md`, avec `scripts/ameliorer/releve.ts` (relevé en lecture seule après un passage) et `scripts/ameliorer/repetition.ts` (passages rejoués sur une copie de la base, aucun envoi).
