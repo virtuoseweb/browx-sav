@@ -5,6 +5,7 @@
 // testé par node --test (lib/suite-exception.spec.ts) ; la requête prend la base en paramètre.
 import { sql } from 'drizzle-orm';
 import { STATUTS_SANS_SUITE } from '../../store/exception-suite.ts';
+import { premiereLecture } from '../../store/tableau.ts';
 import type { Db } from '../../store/db.ts';
 import type { Famille } from './libelles.ts';
 
@@ -35,7 +36,7 @@ export async function suitesDes(db: Pick<Db, 'execute'>, ids: number[]): Promise
       select "dossier_id", "statut", coalesce("envoye_le", "cree_le") as "le" from "envois"
       union all
       select "dossier_id", "statut", coalesce("envoye_le", "cree_le") as "le" from "envois_manuels"
-    ) e on e."dossier_id" = d."dossier_id" and date_trunc('milliseconds', e."le") > date_trunc('milliseconds', d."decide_le") and e."statut" not in (${STATUTS_SQL})
+    ) e on e."dossier_id" = d."dossier_id" and date_trunc('milliseconds', e."le") > date_trunc('milliseconds', coalesce(${premiereLecture('d')}, d."decide_le")) and e."statut" not in (${STATUTS_SQL})
     where d."id" in (${liste})`);
   const par = new Map<number, string[]>();
   for (const l of lignes as unknown as { id: number; statut: string }[]) par.set(Number(l.id), [...(par.get(Number(l.id)) ?? []), l.statut]);

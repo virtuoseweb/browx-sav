@@ -149,7 +149,11 @@ export const priseEnBase = sql<boolean>`exists (select 1 from "dossiers_fils" "d
 // Une réponse (du service ou de l'équipe, ni annulée ni en échec) partie ou prévue après la dernière décision du routeur de la demande (son
 // dernier message lu ; une exception de l'exécuteur des envois n'est pas un message d'elle). Alias écrits en entier
 // (voir sujetEnBase).
-const derniereDecisionSql = `(select max("dm"."decide_le") from "decisions" "dm" where "dm"."dossier_id" = "dossiers"."id" and ${routeurSql('dm')})`;
+// DEJA-REPONDU-1223 : la PREMIÈRE lecture de chaque message seulement. La reprise décide de nouveau un message déjà lu (version `…+reprise`) : sa date, plus
+// récente que notre réponse, remettait « À vous de répondre » une demande à laquelle l'équipe avait répondu entre les deux lectures.
+const premiereLectureSql = (a: string) => `not exists (select 1 from "decisions" "dav" where "dav"."message_gmail" = "${a}"."message_gmail" and "dav"."dossier_id" = "${a}"."dossier_id"
+  and "dav"."id" < "${a}"."id" and ${routeurSql('dav')})`;
+const derniereDecisionSql = `(select max("dm"."decide_le") from "decisions" "dm" where "dm"."dossier_id" = "dossiers"."id" and ${routeurSql('dm')} and ${premiereLectureSql('dm')})`;
 // Un envoi d'issue inconnue (ambigu) n'est pas une réponse partie : personne ne sait si elle est partie. Une réponse d'attente non plus (revue du
 // lot 5) : prévue ou partie, la cliente attend toujours l'équipe (T15 planifiée : « À vous de répondre », jamais « En attente de la cliente »).
 export const reponseDepuisEnBase = sql.raw(`(exists (select 1 from "envois" "re" where "re"."dossier_id" = "dossiers"."id" and "re"."statut" not in ('annule', 'echec', 'ambigu')
@@ -170,16 +174,20 @@ export const envoiIncertainEnBase = sql.raw(`(exists (select 1 from "envois" "ri
 // la décision), `inconnu` ou absent ne fait jamais sortir une demande. La date ne sert que contre les AUTRES fils de la demande : un autre fil
 // dont le dernier message est de la cliente (ou d'auteur inconnu) et postérieur à cette réponse, ou non daté, la rend de nouveau « À vous ».
 // Une réponse de l'équipe, d'où qu'elle parte (application ou Gmail), met la demande en attente de la cliente. Sans décision du routeur : faux.
+// DEJA-REPONDU-1223 : la réponse peut être dans une AUTRE conversation de la demande (la cliente a écrit dans deux conversations, l'équipe a répondu dans l'une) :
+// elle doit alors être datée, et postérieure au dernier message de la cliente partout (mêmes conditions sur les autres fils).
 // `reponseGmailLeEnBase` : la date de cette réponse, null sinon ; même condition.
 const derniereDecisionRouteurSql = `(select "dl"."id" from "decisions" "dl" where "dl"."dossier_id" = "dossiers"."id" and ${routeurSql('dl')}
   order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
-const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions" "dg" join "fils" "fg" on "fg"."id" = "dg"."fil_id"
+const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions" "dg" join "fils" "fd" on "fd"."id" = "dg"."fil_id"
+  join "fils" "fg" on "fg"."id" = "fd"."id" or ("fg"."dernier_message_le" is not null and "fg"."id" in (select "dfg"."fil_id" from "dossiers_fils" "dfg" where "dfg"."dossier_id" = "dossiers"."id"))
   where "dg"."id" = ${derniereDecisionRouteurSql} and "dg"."motif" not in (${MOTIFS_SANS_LECTURE.map(texte).join(', ')})
     and "dg"."message_gmail" not like ${texte(`${PREFIXE_MESSAGE_SANS_LECTURE}%`)}
-    and "fg"."dernier_auteur" = 'equipe' and "fg"."dernier_auteur_releve_le" >= "dg"."decide_le"
+    and "fg"."dernier_auteur" = 'equipe' and "fd"."dernier_auteur_releve_le" >= "dg"."decide_le"
   and not exists (select 1 from "dossiers_fils" "dfa" join "fils" "fa" on "fa"."id" = "dfa"."fil_id" where "dfa"."dossier_id" = "dossiers"."id"
     and "fa"."id" <> "fg"."id" and "fa"."dernier_auteur" in ('cliente', 'inconnu')
-    and ("fa"."dernier_message_le" is null or "fg"."dernier_message_le" is null or "fa"."dernier_message_le" > "fg"."dernier_message_le")))`;
+    and ("fa"."dernier_message_le" is null or "fg"."dernier_message_le" is null or "fa"."dernier_message_le" > "fg"."dernier_message_le"))
+  order by "fg"."dernier_message_le" desc nulls last limit 1)`;
 export const repondueDansGmailEnBase = sql.raw(`exists ${reponseGmailSql('1')}`) as SQL<boolean>;
 export const reponseGmailLeEnBase = sql.raw(reponseGmailSql('"fg"."dernier_message_le"')) as SQL<Date | null>;
 

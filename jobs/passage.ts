@@ -1095,8 +1095,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
       // Lot L15 : l'équipe a pris la main depuis l'application (état HUMAIN en base, rien dans Gmail) : le routeur le voit comme un fil humain.
       if (stocke?.etat === 'HUMAIN' && !f.humain) f = { ...f, humain: true };
-      // ESCALIER-REDACTION-1222 : fil repris par l'équipe, la cliente a écrit en dernier (sinon analyserFil ne l'aurait pas retenu) : ses échanges d'avant.
-      if (rejeu === null && cibles === null && p.redactionEnvoi !== undefined && (stocke?.etat === 'HUMAIN' || f.humain || (suiteRedigee && f.messagesSortants > 0))) {
+      // DEJA-REPONDU-1223 : analyserFil retient le dernier message de la cliente même quand nous avons écrit après lui. Une reprise s'arrête alors ici, sans décision
+      // (une re-décision remettait la demande « À vous de répondre ») ; un message neuf garde sa décision, sans rédaction (l'exécuteur l'annulerait : `nouveau_message`).
+      const dejaRepondu = rejeu === null && ['equipe', 'service'].includes(auteurDuDernierMessage(lu, p.boite, nosFusionne ?? nosEnvois(duFil?.nos ?? null)).auteur);
+      if (dejaRepondu && reprises.has(id)) return { type: 'ignore', compte: 'reprise_deja_repondue' };
+      // ESCALIER-REDACTION-1222 : fil repris par l'équipe où la cliente a écrit en dernier : ses échanges d'avant.
+      if (rejeu === null && cibles === null && !dejaRepondu && p.redactionEnvoi !== undefined && (stocke?.etat === 'HUMAIN' || f.humain || (suiteRedigee && f.messagesSortants > 0))) {
         const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
         const ech = echangesDuFil(lu, p.boite, nosEnvois(duFil?.nos ?? null), debut, stripQuoted); // envois de l'application : « Équipe »
         if (ech !== null) {

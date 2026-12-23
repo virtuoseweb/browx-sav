@@ -48,9 +48,9 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       ids[nom] = d!.id;
       return { id: d!.id, filId };
     };
-    const decision = async (d: { id: number; filId: string }, o: { message: string; motif: string; le: Date; a?: string | null; b?: string | null; formulaire?: string | null; jour?: typeof s.decisions.$inferInsert['route'] }) => {
+    const decision = async (d: { id: number; filId: string }, o: { message: string; version?: string; motif: string; le: Date; a?: string | null; b?: string | null; formulaire?: string | null; jour?: typeof s.decisions.$inferInsert['route'] }) => {
       const [x] = await db.insert(s.decisions).values({
-        passageId: p!.id, filId: d.filId, messageGmail: o.message, versionRouteur: 'v-test', route: o.jour ?? 'aucune_action', routeAujourdhui: o.jour ?? 'aucune_action',
+        passageId: p!.id, filId: d.filId, messageGmail: o.message, versionRouteur: o.version ?? 'v-test', route: o.jour ?? 'aucune_action', routeAujourdhui: o.jour ?? 'aucune_action',
         codeMessage: null, actions: [], motif: o.motif, regle: '§test', urgente: false, intentionA: o.a ?? null, intentionB: o.b ?? null, categorieFormulaire: o.formulaire ?? null, dossierId: d.id, decideLe: o.le,
       }).returning();
       return x!.id;
@@ -99,7 +99,8 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const rg2 = await dossier('reponseGmailAvant', { auteur: { qui: 'equipe', le: h(4) } });
     await decision(rg2, { message: 'm-g2', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
     // Deux fils : la dernière décision est sur le fil répondu dans Gmail ; l'autre fil a un message de la cliente postérieur à la réponse (« À vous »),
-    // ou antérieur (« Le service s'en occupe »). Et une réponse sur un autre fil que celui de la dernière décision ne compte pas (« À vous »).
+    // ou antérieur (« Le service s'en occupe »). DEJA-REPONDU-1223 : une réponse sur un autre fil que celui de la dernière décision compte
+    // aussi, si elle est postérieure au dernier message de la cliente partout (reponseAutreFil ; reponseAutreFilAvant : elle a réécrit après, « À vous »).
     const autreFil = async (d: { id: number }, qui: 'cliente' | 'equipe' | 'service' | 'inconnu', le: Date | null) => {
       n += 1;
       const filId = `fil-${n}`;
@@ -134,6 +135,21 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     await decision(ra, { message: 'm-ra-1', motif: 'formulaire_non_conforme', le: h(5), a: 'facture', jour: 'exception' });
     const ra2 = await autreFil(ra, 'cliente', h(2.5));
     await decision(ra2, { message: 'm-ra-2', motif: 'formulaire_non_conforme', le: h(2), a: 'facture', jour: 'exception' });
+    const rav = await dossier('reponseAutreFilAvant', { auteur: { qui: 'equipe', le: h(3) } });
+    await decision(rav, { message: 'm-rav-1', motif: 'formulaire_non_conforme', le: h(5), a: 'facture', jour: 'exception' });
+    const rav2 = await autreFil(rav, 'cliente', h(2.5));
+    await decision(rav2, { message: 'm-rav-2', motif: 'formulaire_non_conforme', le: h(2), a: 'facture', jour: 'exception' });
+    // DEJA-REPONDU-1223 (dossier 429) : l'équipe répond depuis l'application, puis la reprise décide de nouveau le MÊME message : la réponse compte toujours.
+    // Un message neuf de la cliente après la réponse la ramène « À vous » (repriseNouveauMessage).
+    for (const [nom, message2] of [['repriseDejaRepondue', 'm-rdr'], ['repriseNouveauMessage', 'm-rnm-2']] as const) {
+      const rp = await dossier(nom, { humain: true, auteur: nom === 'repriseDejaRepondue' ? { qui: 'service', le: h(3) } : { qui: 'cliente', le: h(2) } });
+      const m1 = nom === 'repriseDejaRepondue' ? 'm-rdr' : 'm-rnm-1';
+      await decision(rp, { message: m1, motif: 'fil_humain', le: h(6), jour: 'exception' });
+      await db.insert(s.envoisManuels).values({
+        filId: rp.filId, dossierId: rp.id, auteur: 'equipe@example.test', messageGmail: m1, demandeurHache: 'h', empreinte: 'e', messageId: `<${nom}@example.test>`, statut: 'envoye', creeLe: h(3), envoyeLe: h(3),
+      });
+      await decision(rp, { message: message2, version: 'v-test+reprise2', motif: 'fil_humain', le: h(1), jour: 'exception' });
+    }
     // Un envoi du service en dernier (code `service`) n'est pas une réponse tapée dans Gmail : la règle d'avant le lot s'applique (« À vous »).
     const rg3 = await dossier('dernierService', { auteur: { qui: 'service', le: h(2) } });
     await decision(rg3, { message: 'm-g3', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
@@ -333,7 +349,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'attente', reglee: 'reglees', service: 'autre', envoiIncertain: 'aVous',
       reponseGmail: 'attente', reponseGmailAvant: 'attente', dernierService: 'aVous', incertainPuisGmail: 'aVous', priseGmail: 'attente',
-      autreFilClienteApres: 'aVous', autreFilClienteAvant: 'attente', autreFilServiceApres: 'attente', reponseAutreFil: 'aVous',
+      autreFilClienteApres: 'aVous', autreFilClienteAvant: 'attente', autreFilServiceApres: 'attente', reponseAutreFil: 'attente', reponseAutreFilAvant: 'aVous', repriseDejaRepondue: 'attente', repriseNouveauMessage: 'aVous',
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
       r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'traitees', r1Gmail: 'traitees',
       r1Close: 'reglees', r1Redecide: 'autre', autreCourt: 'aVous', autreDemarchage: 'aVous',
@@ -354,7 +370,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal((await faitsDeLaDemande(base.db, ids.dernierService!, MAINTENANT))?.reponseGmailLe, null);
     const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
-    assert.equal(aVous.length, 25); // dont les deux demandes « Autre » du détail de sous-catégorie et « ombreSansReponse » (l'ombre ne change pas la référence)
+    assert.equal(aVous.length, 26); // dont les deux demandes « Autre » du détail de sous-catégorie et « ombreSansReponse » (l'ombre ne change pas la référence)
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
     // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
     // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.

@@ -96,6 +96,9 @@ export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite
       sql`not ${closEnSql(maintenant)}`,
       // Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière : jamais deux ou trois e-mails d'un coup.
       sql`not exists (select 1 from "dossiers_fils" "xa" join "fils" "xf" on "xf"."id" = "xa"."fil_id" where "xa"."dossier_id" = ${dossiers.id} and "xf"."id" <> ${fils.id} and "xf"."dernier_message_le" > ${fils.dernierMessageLe})`,
+      // DEJA-REPONDU-1223 : une réponse écrite depuis l'application (partie ou en route) après ce message : l'auteur relevé date du dernier passage, pas elle.
+      sql`not exists (select 1 from "envois_manuels" "xm" where ("xm"."fil_id" = ${fils.id} or "xm"."dossier_id" = ${dossiers.id}) and "xm"."statut" not in ('annule', 'echec')
+        and coalesce("xm"."envoye_le", "xm"."cree_le") > ${fils.dernierMessageLe})`,
       sql`not exists (select 1 from "decisions" "xp" where "xp"."message_gmail" = ${fils.dernierMessage} and "xp"."version_routeur" like ${`%${SUFFIXE_REPRISE}`})`,
     ));
   return lignes.sort((a, b) => (b.le?.getTime() ?? 0) - (a.le?.getTime() ?? 0) || (a.id < b.id ? -1 : 1)).slice(0, limite).map((l) => l.id);
