@@ -903,7 +903,7 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
 
   it('décisions de la fenêtre : jamais un rejeu, colonnes de routage et de classification seulement', () => {
     const q = requeteDecisionsDepuis(db, new Date('2026-11-09T00:00:00Z')).toSQL();
-    assert.match(q.sql, /^select "route", "code_message", "motif", "intention_a", "intention_b", "tokens_entree" from "decisions" where \("decisions"\."decide_le" >= \$1 and not "decisions"\."version_routeur" like \$2 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$3\)\)$/);
+    assert.match(q.sql, /^select "route", "code_message", "motif", "intention_a", "intention_b", "tokens_entree", "dossier_id" from "decisions" where \("decisions"\."decide_le" >= \$1 and not "decisions"\."version_routeur" like \$2 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$3\)\)$/);
     assert.deepEqual(q.params.slice(1), ['%\\-rejeu', '%\\-rejeu'], 'lot L7a : la plus récente décision non rejeu de chaque message (une re-décision remplace l\'origine)');
     const jour = requeteDecisionsDepuis(db, new Date('2026-11-09T00:00:00Z'), new Date('2026-11-10T00:00:00Z')).toSQL();
     assert.match(jour.sql, /"decisions"\."decide_le" < \$2 and not/);

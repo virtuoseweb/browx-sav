@@ -1563,3 +1563,12 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   même fil. Les demandes closes à tort en bloc avant le 2026-12-22 sont remises en attente par le passage, sans clic (Brow.X, 2026-12-22 : « je veux que ça soit automatique », `jobs/passage.ts
   remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
 - « Pourquoi laissées » passe dans l'Espace Simon (administration seule).
+
+## Le disjoncteur compte par dossier (`DISJONCTEUR-1223`, 2026-12-23, garde assouplie : la fusion vaut accord de Simon)
+
+- Constat : le 21 décembre à 9 h 54, deux messages d'un même dossier sur 3 décisions (`desaccord_ab 2/3 > 25 %`) ont coupé le flux 1 pendant deux jours et annulé deux bonnes réponses.
+- Mesure du 23 novembre au 23 décembre : 31 dossiers sur 209 en désaccord (15 %), dont 30 déjà rendus à l'équipe sans rien envoyer. Sur trois jours glissants, le régime normal monte à 28 % (6 décembre) et 33 %
+  (20 décembre) dès que le volume baisse : le seuil de 25 % aurait coupé tous les flux sans aucune anomalie.
+- Règle : une mesure compte les dossiers, jamais les messages. Désaccord : plus de 35 % (25 % avant), au moins 3 dossiers en cause, et au moins 10 dossiers classés pour la portée globale. Preuves invalides : plus de
+  3 %, au moins 3 dossiers (2 décisions avant). Sous un plancher, une alerte sans coupure. Les pannes du classifieur, l'arrêt manuel et la réouverture par Simon seul ne changent pas.
+- Ce qui protège toujours la cliente : une preuve invalide ou une divergence qui change la réponse sort en exception, message par message, sans attendre le disjoncteur.

@@ -1091,7 +1091,7 @@ export const decisionLaPlusRecente = sqlBrut`not exists (select 1 from ${decisio
 export function requeteDecisionsDepuis(db: Pick<Db, 'select'>, depuis: Date, jusqua?: Date) {
   return db.select({
     route: decisions.route, codeMessage: decisions.codeMessage, motif: decisions.motif, intentionA: decisions.intentionA, intentionB: decisions.intentionB,
-    tokensEntree: decisions.tokensEntree,
+    tokensEntree: decisions.tokensEntree, dossierId: decisions.dossierId,
   }).from(decisions).where(and(gte(decisions.decideLe, depuis), jusqua === undefined ? undefined : lt(decisions.decideLe, jusqua), not(like(decisions.versionRouteur, REJEU)),
     decisionLaPlusRecente));
 }

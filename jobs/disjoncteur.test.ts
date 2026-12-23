@@ -6,7 +6,7 @@ import type { AlerteLue, EtatDisjoncteur, NouvelleAlerte } from '../store/db.ts'
 import { diffuserAlertes } from './actions.ts';
 import type { DepotDiffusion, OutilsDiffusion } from './actions.ts';
 import {
-  MIN_DESACCORDS_AB, MIN_PREUVES_INVALIDES, PASSAGES_ECHEC_CONSECUTIFS, SEUIL_DESACCORD_AB_PCT, SEUIL_PREUVES_INVALIDES_PCT, appliquerCommande, casIsoles, controleAvantEnvoi, controlerDisjoncteur, controlesDeFin, depasse,
+  MIN_DOSSIERS_EN_CAUSE, MIN_DOSSIERS_GLOBAL, PASSAGES_ECHEC_CONSECUTIFS, SEUIL_DESACCORD_AB_PCT, SEUIL_PREUVES_INVALIDES_PCT, appliquerCommande, casIsoles, controleAvantEnvoi, controlerDisjoncteur, controlesDeFin, depasse,
   desaccordAB, echecsConsecutifs, evaluer, lireCommande, passageEnEchecClassifieur, planifier, preuvesInvalides,
 } from './disjoncteur.ts';
 import type { DepotDisjoncteur, LigneDecision, PassageLu } from './disjoncteur.ts';
@@ -16,9 +16,10 @@ import * as passageModule from './passage.ts';
 const MAINTENANT = new Date('2026-11-12T15:00:00Z');
 const H = 3_600_000;
 
-// Ligne de décision : A et B ont répondu et concordent, sauf indication ; flux_1 par défaut.
+// Ligne de décision : A et B ont répondu et concordent, sauf indication ; flux_1 par défaut ; un dossier neuf par ligne.
+let dossierSuivant = 1;
 const ligne = (o: Partial<LigneDecision> = {}): LigneDecision => ({
-  route: 'flux_1_A2', codeMessage: 'T3', motif: 'colisee_en_attente', intentionA: 'suivi_colis', intentionB: 'suivi_colis', tokensEntree: 100, ...o,
+  route: 'flux_1_A2', codeMessage: 'T3', motif: 'colisee_en_attente', intentionA: 'suivi_colis', intentionB: 'suivi_colis', tokensEntree: 100, dossierId: dossierSuivant++, ...o,
 });
 const desaccord = (o: Partial<LigneDecision> = {}): LigneDecision => ligne({ intentionB: 'retractation', ...o });
 const preuve = (o: Partial<LigneDecision> = {}): LigneDecision => ligne({ route: 'exception', codeMessage: null, motif: 'preuve_invalide', ...o });
@@ -75,11 +76,11 @@ const ouverts = (etats: Record<string, EtatDisjoncteur>): string[] => FLUX.filte
 
 describe('seuils de départ de §8.4 (constantes nommées)', () => {
   it('valeurs de départ', () => {
-    assert.equal(SEUIL_DESACCORD_AB_PCT, 25);
+    assert.equal(SEUIL_DESACCORD_AB_PCT, 35);
     assert.equal(SEUIL_PREUVES_INVALIDES_PCT, 3);
     assert.equal(PASSAGES_ECHEC_CONSECUTIFS, 2);
-    assert.equal(MIN_PREUVES_INVALIDES, 2);
-    assert.equal(MIN_DESACCORDS_AB, 2);
+    assert.equal(MIN_DOSSIERS_EN_CAUSE, 3);
+    assert.equal(MIN_DOSSIERS_GLOBAL, 10);
   });
 
   it('depasse : strictement au-dessus, jamais sur un dénominateur nul', () => {
@@ -92,10 +93,26 @@ describe('seuils de départ de §8.4 (constantes nommées)', () => {
   });
 });
 
-describe('A ≠ B > 25 % sur 3 jours', () => {
-  it('compte les décisions où A et B ont répondu, désaccord = intentions différentes', () => {
+describe('A ≠ B > 35 % des dossiers sur 3 jours', () => {
+  const global = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.critere === 'desaccord_ab' && d.portee === 'global');
+  const horsFlux = (): LigneDecision => desaccord({ route: 'exception', codeMessage: null });
+
+  it('compte les dossiers où A et B ont répondu, désaccord = intentions différentes', () => {
     const lignes = [...fois(3, desaccord), ...fois(5, ligne), ligne({ intentionA: null }), ligne({ intentionB: null }), ligne({ intentionA: null, intentionB: null })];
     assert.deepEqual(desaccordAB(lignes), { n: 3, total: 8 });
+  });
+
+  it('un dossier compte une fois, en désaccord dès qu\'un de ses messages l\'est ; une décision sans dossier compte pour elle-même', () => {
+    assert.deepEqual(desaccordAB([desaccord({ dossierId: 762 }), desaccord({ dossierId: 762 }), ligne({ dossierId: 762 }), ligne()]), { n: 1, total: 2 });
+    assert.deepEqual(desaccordAB([desaccord({ dossierId: null }), desaccord({ dossierId: null }), ligne({ dossierId: null })]), { n: 2, total: 3 });
+    assert.deepEqual(preuvesInvalides([preuve({ dossierId: 9 }), preuve({ dossierId: 9 }), ligne()]), { n: 1, total: 2 });
+  });
+
+  // Production, 2026-12-21 09 h 54 : `desaccord_ab 2/3 > 25 %`, les deux désaccords venaient du dossier 762 ; le flux 1 est resté coupé deux jours.
+  it('deux messages d\'un même dossier sur 3 décisions ne coupent plus le flux 1', async () => {
+    const m = depotDeTest({ lignes: [desaccord({ dossierId: 762, codeMessage: 'T2', route: 'flux_1_C' }), desaccord({ dossierId: 762, codeMessage: 'T66', route: 'flux_1_C' }), ligne()] });
+    assert.deepEqual(await controlerDisjoncteur(m.depot, MAINTENANT), []);
+    assert.deepEqual(ouverts(m.etats), []);
   });
 
   it('pièce jointe non demandée : A et B lisent le texte pour la mesure, leur désaccord et leurs jetons ne comptent pas pour le service', () => {
@@ -105,59 +122,62 @@ describe('A ≠ B > 25 % sur 3 jours', () => {
     assert.deepEqual(preuvesInvalides([preuve(), ...fois(4, () => ligne({ motif: 'piece_jointe_inattendue' })), ligne()]), { n: 1, total: 2 });
   });
 
-  it('1 sur 3 (33 %) n\'ouvre pas : un seul désaccord ; 2 sur 5 ouvrent ; alerte visible pour le cas isolé', () => {
-    const ouvreD = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.critere === 'desaccord_ab');
-    assert.equal(ouvreD([desaccord(), ...fois(2, ligne)]), false);
-    assert.equal(ouvreD([...fois(2, desaccord), ...fois(3, ligne)]), true);
-    assert.deepEqual(casIsoles([desaccord(), ...fois(2, ligne)]), ['desaccord_ab 1/3 : cas isolé (minimum 2), disjoncteur non ouvert']);
+  it('global : 4 sur 10 ouvrent, 4 sur 9 (trop peu de dossiers) et 7 sur 20 (35 % pile) non ; alerte visible sous le plancher', () => {
+    assert.equal(global([...fois(4, horsFlux), ...fois(6, ligne)]), true);
+    assert.equal(global([...fois(4, horsFlux), ...fois(5, ligne)]), false);
+    assert.equal(global([...fois(7, horsFlux), ...fois(13, ligne)]), false);
+    assert.equal(global([...fois(8, horsFlux), ...fois(12, ligne)]), true);
+    assert.deepEqual(casIsoles([...fois(4, horsFlux), ...fois(5, ligne)]), ['desaccord_ab 4/9 dossiers : trop peu de cas (minimum 3 sur 10), disjoncteur non ouvert']);
+    assert.deepEqual(casIsoles([...fois(4, horsFlux), ...fois(6, ligne)]), []);
   });
 
-  it('3 sur 10 déclenche, 2 sur 8 (25 % pile) non', () => {
-    assert.deepEqual(evaluer({ lignes: [...fois(3, desaccord), ...fois(7, ligne)], passages: SAIN }).map((d) => d.critere), ['desaccord_ab', 'desaccord_ab']);
-    assert.deepEqual(evaluer({ lignes: [...fois(2, desaccord), ...fois(6, ligne)], passages: SAIN }), []);
+  it('par flux : 3 dossiers en désaccord sur 4 ouvrent, 2 sur 3 non', () => {
+    const flux1 = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.portee === 'flux_1');
+    assert.equal(flux1([...fois(3, desaccord), ligne()]), true);
+    assert.equal(flux1([...fois(2, desaccord), ligne()]), false);
   });
 });
 
-describe('preuves invalides > 3 %', () => {
-  it('le dénominateur est l\'ensemble des décisions qui ont appelé les classifieurs (tokens écrits)', () => {
+describe('preuves invalides > 3 % des dossiers', () => {
+  it('le dénominateur est l\'ensemble des dossiers qui ont appelé les classifieurs (tokens écrits)', () => {
     const lignes = [preuve(), ...fois(2, ligne), ligne({ tokensEntree: null }), preuve({ tokensEntree: null })];
     assert.deepEqual(preuvesInvalides(lignes), { n: 1, total: 3 });
   });
 
   const ouvre = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.critere === 'preuves_invalides');
-  it('2 sur 66 déclenchent (3,03 %), 2 sur 67 non : le taux reste strictement au-dessus du seuil', () => {
-    assert.equal(ouvre([...fois(2, preuve), ...fois(64, ligne)]), true);
-    assert.equal(ouvre([...fois(2, preuve), ...fois(65, ligne)]), false);
+  it('3 sur 99 déclenchent (3,03 %), 3 sur 100 non : le taux reste strictement au-dessus du seuil', () => {
+    assert.equal(ouvre([...fois(3, preuve), ...fois(96, ligne)]), true);
+    assert.equal(ouvre([...fois(3, preuve), ...fois(97, ligne)]), false);
   });
 
-  // Production, 2026-11-25 : 1 preuve invalide sur 15 décisions (6,7 %) ouvrait tous les flux. Minimum de 2 cas.
-  it('1 sur 15 n\'ouvre pas (au-dessus du seuil, un seul cas), 2 sur 15 ouvrent, 1 sur 100 n\'ouvre pas', () => {
+  // Production, 2026-11-17 et 2026-11-25 : 1 preuve invalide sur 21 puis sur 15 ouvrait tous les flux.
+  it('1 ou 2 sur 15 n\'ouvrent pas (au-dessus du seuil, trop peu de cas), 3 sur 15 ouvrent', () => {
     assert.equal(ouvre([preuve(), ...fois(14, ligne)]), false);
-    assert.equal(ouvre([...fois(2, preuve), ...fois(13, ligne)]), true);
-    assert.equal(ouvre([preuve(), ...fois(99, ligne)]), false);
-    assert.equal(depasse(1, 15, SEUIL_PREUVES_INVALIDES_PCT, MIN_PREUVES_INVALIDES), false);
-    assert.equal(depasse(2, 15, SEUIL_PREUVES_INVALIDES_PCT, MIN_PREUVES_INVALIDES), true);
+    assert.equal(ouvre([...fois(2, preuve), ...fois(13, ligne)]), false);
+    assert.equal(ouvre([...fois(3, preuve), ...fois(12, ligne)]), true);
+    assert.equal(depasse(2, 15, SEUIL_PREUVES_INVALIDES_PCT, MIN_DOSSIERS_EN_CAUSE), false);
+    assert.equal(depasse(3, 15, SEUIL_PREUVES_INVALIDES_PCT, MIN_DOSSIERS_EN_CAUSE), true);
   });
 
-  it('1 sur 15 reste une alerte visible (cas isolé), 1 sur 100 et 2 sur 15 n\'en font pas', () => {
-    assert.deepEqual(casIsoles([preuve(), ...fois(14, ligne)]), ['preuves_invalides 1/15 : cas isolé (minimum 2), disjoncteur non ouvert']);
+  it('2 sur 15 restent une alerte visible, 1 sur 100 et 3 sur 15 n\'en font pas', () => {
+    assert.deepEqual(casIsoles([...fois(2, preuve), ...fois(13, ligne)]), ['preuves_invalides 2/15 dossiers : trop peu de cas (minimum 3), disjoncteur non ouvert']);
     assert.deepEqual(casIsoles([preuve(), ...fois(99, ligne)]), []);
-    assert.deepEqual(casIsoles([...fois(2, preuve), ...fois(13, ligne)]), []);
+    assert.deepEqual(casIsoles([...fois(3, preuve), ...fois(12, ligne)]), []);
   });
 
-  it('chemin du passage : 1 sur 15 laisse tous les flux fermés et écrit l\'alerte sans ouverture ; 2 sur 15 ouvrent tous les flux', async () => {
-    const un = depotDeTest({ lignes: [preuve(), ...fois(14, ligne)] });
-    const journal: string[] = [];
-    const { lignes, ok } = await controleAvantEnvoi(un.depot, MAINTENANT, (l) => journal.push(l));
-    assert.equal(ok, true);
-    assert.deepEqual(un.alertes, []);
-    assert.ok(FLUX.every((f) => un.etats[f] === 'ferme'));
-    assert.deepEqual(lignes, ['Alerte sans ouverture : preuves_invalides 1/15 : cas isolé (minimum 2), disjoncteur non ouvert']);
-    assert.deepEqual(journal, lignes);
+  it('chemin du passage : 2 sur 15 laissent tous les flux fermés et écrivent l\'alerte sans ouverture ; 3 sur 15 ouvrent tous les flux', async () => {
     const deux = depotDeTest({ lignes: [...fois(2, preuve), ...fois(13, ligne)] });
-    const r = await controleAvantEnvoi(deux.depot, MAINTENANT, () => {});
-    assert.ok(FLUX.every((f) => deux.etats[f] === 'ouvert'));
-    assert.match(r.lignes[0]!, /^Disjoncteur ouvert : tous les flux \(preuves_invalides 2\/15 > 3 % sur 3 j\)/);
+    const journal: string[] = [];
+    const { lignes, ok } = await controleAvantEnvoi(deux.depot, MAINTENANT, (l) => journal.push(l));
+    assert.equal(ok, true);
+    assert.deepEqual(deux.alertes, []);
+    assert.ok(FLUX.every((f) => deux.etats[f] === 'ferme'));
+    assert.deepEqual(lignes, ['Alerte sans ouverture : preuves_invalides 2/15 dossiers : trop peu de cas (minimum 3), disjoncteur non ouvert']);
+    assert.deepEqual(journal, lignes);
+    const trois = depotDeTest({ lignes: [...fois(3, preuve), ...fois(12, ligne)] });
+    const r = await controleAvantEnvoi(trois.depot, MAINTENANT, () => {});
+    assert.ok(FLUX.every((f) => trois.etats[f] === 'ouvert'));
+    assert.match(r.lignes[0]!, /^Disjoncteur ouvert : tous les flux \(preuves_invalides 3\/15 dossiers > 3 % sur 3 j\)/);
   });
 });
 
@@ -197,7 +217,7 @@ describe('ouverture globale ou par flux', () => {
     assert.equal(m.alertes.length, 1);
     assert.equal(m.alertes[0]!.type, 'disjoncteur_ouvert');
     assert.equal(m.alertes[0]!.flux, 'flux_1');
-    assert.match(m.alertes[0]!.detail, /^desaccord_ab 3\/4 > 25 %/);
+    assert.match(m.alertes[0]!.detail, /^desaccord_ab 3\/4 dossiers > 35 %/);
   });
 
   it('un désaccord global ouvre TOUS les flux (precision comprise) par une seule alerte sans flux', async () => {
@@ -268,9 +288,9 @@ describe('fenêtre de 3 jours, repartie de la dernière réouverture', () => {
 
 describe('réouverture d\'un seul flux : seule sa fenêtre repart', () => {
   const RECENT = new Date(MAINTENANT.getTime() - 3 * H);
-  // 3 jours : 100 décisions du flux 2 et 30 du flux 1, dont 2 en désaccord (6 %) ; depuis la réouverture : 4 décisions du flux 2, dont 2 en désaccord.
+  // 3 jours : 100 décisions du flux 2 et 30 du flux 1, dont 2 en désaccord (6 %) ; depuis la réouverture : 10 décisions du flux 2, dont 4 en désaccord.
   const flux2 = (o: Partial<LigneDecision> = {}): LigneDecision => ligne({ route: 'flux_2', codeMessage: 'T3', ...o });
-  const recentes = [flux2(), flux2(), flux2({ intentionB: 'retractation' }), flux2({ intentionB: 'retractation' })];
+  const recentes = [...fois(6, flux2), ...fois(4, () => flux2({ intentionB: 'retractation' }))];
   const lignesDepuis = (depuis: Date): LigneDecision[] => (depuis >= RECENT ? recentes : [...fois(100, flux2), ...fois(28, ligne), ...fois(2, desaccord), ...recentes]);
 
   it('rouvrir flux_1 seul ne remet pas à zéro la fenêtre du global ni celle de flux_2 : le pic récent de flux_2 ne rouvre rien', async () => {
@@ -293,7 +313,7 @@ describe('réouverture d\'un seul flux : seule sa fenêtre repart', () => {
 
   it('une réouverture globale remet à zéro le global et tous les flux', async () => {
     const m = depotDeTest({ lignesDepuis, fermetures: [{ flux: null, le: RECENT }] });
-    // Depuis la réouverture globale : 2 désaccords sur 4, global et flux_2 repartent de là et déclenchent : la fenêtre est bien celle de la réouverture.
+    // Depuis la réouverture globale : 4 désaccords sur 10, global et flux_2 repartent de là et déclenchent : la fenêtre est bien celle de la réouverture.
     assert.deepEqual((await controlerDisjoncteur(m.depot, MAINTENANT)).map((o) => [o.alerte.flux, o.alerte.detail.split(' ')[0]]), [[null, 'desaccord_ab']]);
     assert.ok(m.fenetres.every((d) => d.getTime() === RECENT.getTime()));
   });
