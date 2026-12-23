@@ -350,6 +350,16 @@ Si la cliente vous relance dans une nouvelle conversation, en écrivant au-dessu
 
 Dès que vous avez répondu dans Gmail, « Envoyer » est refusé tout de suite, sans attendre la tournée : « Une réponse a été écrite dans Gmail depuis son dernier message : rien ne part. Relisez la conversation dans Gmail. »
 
+## 7 bis. Litiges
+
+L’écran « Litiges » garde chaque litige sous les yeux jusqu’à l’indemnisation, même quand la cliente est satisfaite. Rien n’est envoyé à Futurlog ni à la cliente depuis cet écran. Trois onglets :
+
+- **Avec Futurlog** : vos tickets, avec les mots de MyFuturLog. « En attente de notre réponse » : à vous de répondre. « En cours » : Futurlog travaille ou doit répondre (« À Futurlog de répondre »). Un clic sur le n° ouvre le ticket chez Futurlog : soyez connectée à MyFuturLog. En dessous, « Argent à réclamer » : « À vérifier » liste les commandes remboursées ou renvoyées qui ont une réclamation. Cliquez « Ajouter aux litiges » si la faute est celle de Futurlog, sinon « Pas un litige ». « Texte à copier pour Futurlog » prépare votre demande.
+- **Avec les clientes** : les demandes de clientes en litige qui ne sont pas réglées.
+- **Réglés** : les litiges clos, et les tickets que Futurlog a résolus ces 60 derniers jours.
+
+« Noter un litige », sur la ligne d’un ticket, l’ajoute à la liste avec sa cause et, si vous le connaissez, le montant.
+
 ## 8. Clientes
 
 La page liste les clientes de la boutique, lues dans Shopify.
@@ -527,7 +537,7 @@ Tout membre de l’équipe peut corriger tout texte de réponse aux clientes (le
 
 L’application refuse aussi un lien qui ne commence pas par « https:// », des signes « < … > », une promesse de jour de livraison (« demain », « garanti »…) et une case « À renseigner » retirée sans valeur (la phrase aurait un trou : écrivez la valeur dans son champ).
 
-**Réponses types Futurlog.** Le bouton « Réponses types Futurlog », en haut de la page (ou « Créer ou modifier une réponse type Futurlog » sous les échanges avec Futurlog d’une demande), ouvre celles qui servent à écrire à Futurlog. « Nouvelle réponse type » en crée une ; « Partir de celle-ci » reprend un texte de départ ; « Modifier » change une des vôtres. Le n° de commande, le n° de suivi et le transporteur se remplissent tout seuls ; les autres champs restent « [à compléter : …] » dans le ticket, qui ne part pas tant qu’il en reste. Modifier un texte de départ reste à Simon : le service s’en sert pour ses propres tickets.
+**Réponses types Futurlog.** Le bouton « Réponses types Futurlog », en haut de la page (ou « Créer ou modifier une réponse type Futurlog » sous les échanges avec Futurlog d’une demande), ouvre celles qui servent à écrire à Futurlog. « Nouvelle réponse type » en crée une ; « Copier et modifier » fait la vôtre à partir d’un texte de départ ; « Modifier » change une des vôtres. Le n° de commande, le n° de suivi et le transporteur se remplissent tout seuls ; les autres champs restent « [à compléter : …] » dans le ticket, qui ne part pas tant qu’il en reste. Modifier un texte de départ reste à Simon : le service s’en sert pour ses propres tickets.
 
 **Autres réponses types.** Sous la liste, les réponses écrites pour les autres situations (livraison, commande, réclamation, remboursement, formations, produits, partenariat, rappels), rangées par famille. Elles ne servent pas encore : aucune ne part ni n’est essayée aujourd’hui. Le choix « À compléter » n’affiche que celles qui attendent une valeur que vous pouvez écrire, avec leur nombre. Les informations « À préciser plus tard, par Simon » sont listées à part et ne comptent pas.
 
