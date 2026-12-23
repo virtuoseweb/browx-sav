@@ -760,6 +760,21 @@ describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste l
   });
 });
 
+describe('ATTENTE-IA-1222 : une question posée à la cliente (834)', () => {
+  it('la photo prise en compte ne garde pas la demande ; une adresse, une étude en cours ou une pièce à regarder, si', () => {
+    const q = 'Pourriez-vous nous transmettre une photo de l\'étiquette et une photo du carton reçu ?';
+    const t = (gabarit: string, faitsCites: string[] = ['piece_recue']) => annonceUneSuite({ gabarit, faitsCites });
+    assert.equal(t(`Merci pour votre message et pour la photo, que nous prenons en compte. ${q} Ces éléments nous permettent d'étudier votre demande de remboursement ou de renvoi.`), false);
+    assert.equal(t(`Merci pour la photo jointe, que nous prenons bien en compte. ${q}`), false);
+    for (const x of [`Merci pour votre nouvelle adresse, que nous prenons en compte. ${q}`, `Nous étudions votre demande d'annulation. ${q}`, `Merci pour la photo, que nous vérifions. ${q}`,
+      'Merci pour la photo, que nous prenons en compte.']) assert.equal(t(x), true, x);
+    assert.equal(t(`Merci pour la photo, que nous prenons en compte. ${q}`, [PIECE_A_REGARDER]), true);
+  });
+  it('un numéro de suivi « qui vous sera transmis » reste à l\'équipe (546)', () => {
+    assert.equal(annonceUneSuite({ gabarit: 'Nous prenons bien en compte votre attente du numéro de suivi, qui vous sera transmis dès l\'expédition de votre commande.', faitsCites: [] }), true);
+  });
+});
+
 describe('ELAGAGE-REDACTION-1222 : rediger', () => {
   const DEMANDE: DemandeRedaction = { message: { objet: 'Formation', texte: FORMATION }, intention: 'autre_sav', faits: ['sans_commande'], noms: [] };
   const corps = `${CORPS_OK} Une place vous est réservée dès demain.`;

@@ -1674,7 +1674,8 @@ Demande : « pour chaque cas présent dans à traiter corrige […] que le syst�
 - `PLUS-DE-CAS-1223`, réponses types (`REPONSES-TYPES-1223`) : cinq réponses types ajoutées (T190 à T194), sans envoi automatique, à relire par Brow.X.
 
 Répétition de trois passages sur la copie (2026-12-23), trois défauts corrigés avec un test chacun : la ligne d'envoi porte la commande des faits remis à l'IA, même retenue par le routeur (762 : la réponse avec suivi
-s'annulait, `redaction_suivi`) ; un retour arrivé ne se dit plus « en cours de vérification » (771, refus `retour_deja_arrive`) ; « vous avez bien reçu votre commande » est permis quand la commande est livrée (763).
+s'annulait, `redaction_suivi`) ; un retour arrivé ne se dit plus « en cours de vérification » (771, refus `retour_deja_arrive`) ; « vous avez bien reçu votre commande » est permis quand la commande est livrée (763). Une réponse qui demande une pièce à la cliente sort de « À vous de répondre »
+(834) : sa réponse y ramène la demande ; une adresse à appliquer ou une vérification annoncée y restent.
 
 Revue indépendante du lot (2026-12-23) : dix constats, tous corrigés avec un test chacun. « Pas encore arrivé » ne se dit que d'un relevé Futurlog de moins de 48 heures.
 

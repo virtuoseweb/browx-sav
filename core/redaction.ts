@@ -1698,8 +1698,15 @@ const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!
 // PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
 export const PIECE_A_REGARDER = 'piece_a_regarder';
 const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', PIECE_A_REGARDER]);
+// Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
+// n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
+const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;
+const promesseDeSuite = (gabarit: string): boolean => {
+  const t = gabarit.normalize('NFC');
+  return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
+};
 export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>): boolean =>
-  l.gabarit !== null && (PROMESSE_DE_SUITE.test(l.gabarit.normalize('NFC')) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
+  l.gabarit !== null && (promesseDeSuite(l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
 // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « même si avant pendant le dossier un agent humain c'est occupé d'une partie du cas on traite auto la
 // suite ») : rédaction d'une conversation reprise par l'équipe où la cliente attend une réponse, clé de simulation `reprise-passage-<id>`. Seule une telle
