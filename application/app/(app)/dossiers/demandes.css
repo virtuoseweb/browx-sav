@@ -64,6 +64,7 @@
 .dm-zone { min-height: 176px; font-size: 14px; line-height: 20px; letter-spacing: -0.28px; } /* body-sm */
 .dm-envoyer { display: grid; gap: var(--e-2); justify-items: start; }
 .dm-envoyer .bouton { min-width: 112px; }
+.dm-envoyer .dm-statut { justify-self: stretch; }
 .dm-raison { color: var(--warning-deep); }
 .dm-attente {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); padding: var(--e-3) var(--e-4);
@@ -389,7 +390,9 @@
 .dm-documents > summary { cursor: pointer; }
 .dm-documents-corps { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
 .dm-documents-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
-.dm-documents-liste li { justify-content: space-between; }
+.dm-documents-liste li { justify-content: space-between; flex-wrap: nowrap; }
+.dm-documents-liste .dm-document-case { min-width: 0; }
+.dm-documents-liste li .bouton { flex: none; } /* « Voir » : même largeur partout, le libellé passe à la ligne à côté */
 .dm-documents-correction { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 /* --- États des demandes (réunion du 17/12) : pastille de couleur des onglets et légende repliable. Couleurs : familles de lib/demandes-etat.ts,
    jetons de app/globals.css (aucun jeton redéfini ici). --- */
