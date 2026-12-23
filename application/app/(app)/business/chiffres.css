@@ -147,3 +147,6 @@
 .cf-qui th[scope='row'] { font-weight: 400; color: var(--ink); text-transform: none; font-family: inherit; font-size: 14px; background: transparent; white-space: normal; }
 @media (max-width: 720px) { .cf-relances { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .cf-relance .cf-groupe-actions .bouton { flex: 1 1 auto; min-height: var(--cible-tactile); } }
+
+/* Les deux tableaux des meilleurs clients respirent sous les tuiles (12 px les collait). */
+.cartes-mesure + .deux { margin-top: var(--e-3); }

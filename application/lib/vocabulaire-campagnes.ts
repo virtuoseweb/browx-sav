@@ -22,8 +22,8 @@ export function phraseDeSuggestion(flux: string, motif: string, cibles: number):
 }
 
 export const BALISES_AIDE = {
-  libelle: 'Texte, écrit par l’équipe. Trois balises sont remplies pour chaque cliente : {prenom}, {numero_commande}, {numero_suivi}',
-  precision: 'Toute autre accolade est refusée. Une balise sans valeur pour une cliente (plusieurs commandes citées, par exemple) refuse cette seule cliente : rien ne part avec un trou.',
+  libelle: 'Texte du message',
+  precision: 'Trois balises sont remplies pour chaque cliente : {prenom}, {numero_commande}, {numero_suivi}. Toute autre accolade est refusée. Une balise sans valeur pour une cliente (plusieurs commandes citées, par exemple) refuse cette seule cliente : rien ne part avec un trou.',
 } as const;
 
 // Refus de création dont le code brut ne parle pas de lui-même ; les autres s'affichent comme avant.

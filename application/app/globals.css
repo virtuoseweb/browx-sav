@@ -432,6 +432,9 @@ td.td-court .rangee { flex-wrap: nowrap; }
 
 /* Formulaires d'action (Répondre, Relancer le flux, campagne) : champs empilés, une action ; état de retour au-dessus. */
 .formulaire { display: grid; gap: var(--e-3); }
+/* Un groupe désactivable n'a ni cadre ni retrait du navigateur ; `.rg-fieldset` espace ses lignes comme `.formulaire`. */
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rg-fieldset { display: grid; gap: var(--e-3); }
 .formulaire .bouton { justify-self: start; }
 .formulaire .bouton:disabled, .formulaire .champ:disabled { cursor: not-allowed; opacity: 0.5; }
 .champ-etiquete { display: grid; gap: var(--e-1); }
