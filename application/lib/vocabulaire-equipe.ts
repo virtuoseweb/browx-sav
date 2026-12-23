@@ -40,7 +40,7 @@ export const NAVIGATION = {
   journal: 'Journal du jour',
   colisRevenus: 'Colis revenus', // STOCKS-RETOURS-1202 : retours lus à l'entrepôt
   commandesNonExpediees: 'Non expédiées', // COMMANDES-NON-EXPEDIEES-1219
-  litiges: 'Litiges Futurlog', // LITIGES-FUTURLOG-1222
+  litiges: 'Litiges', // LITIGES-FUTURLOG-1222 et LITIGES-SUIVI-1223
   stocks: 'Stocks', // STOCKS-RETOURS-1202 : stock de chaque produit à l'entrepôt
   parcours: 'Parcours', // éditeur de flux en blocs (2026-12-15) : chaque sujet et ses réponses, construits depuis le code
 } as const;

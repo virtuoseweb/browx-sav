@@ -18,6 +18,8 @@ export const nomUtilisable = (n: string | null | undefined): n is string => n !=
 const nomShopifyUtilisable = nomUtilisable;
 
 export type NomsClients = Record<string, NomDeClient> | null;
+// Clé du nom gardé d'une cliente (lectures_gardees).
+export const cleNomCliente = (empreinte: string): string => `noms:cliente:${empreinte}`;
 
 // Nom lu dans un message (en-tête From ou champ « Nom » du formulaire) : jamais une adresse, jamais un identifiant.
 // Même règle que le passage (jobs/entree.ts nomPlausible), recopiée pour garder ce fichier sans dépendance serveur.

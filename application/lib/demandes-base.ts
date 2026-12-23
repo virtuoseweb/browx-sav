@@ -275,19 +275,28 @@ export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
 export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
 
 // Groupe d'une demande ouverte où rien n'attend l'équipe (les trois dernières règles), partagé avec la réouverture des demandes closes en bloc (lib/rouvrir-en-attente.ts).
-export const groupeSuiteEnBase = (): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
-  when ${attendFuturlogEnBase} or ${futurlogDepuisEnBase} then 'futurlog'
+export const groupeSuiteEnBase = (futurlog = true): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case${futurlog ? sql`
+  when ${attendFuturlogEnBase} or ${futurlogDepuisEnBase} then 'futurlog'` : sql``}
   when (${reponsePrevueEnAttenteEnBase} and not ${derniereDecisionAttenteEnBase}) or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} then 'traitees'
   when ${reponseDepuisEnBase} or ${repondueDansGmailEnBase} then 'attente'
   else 'autre' end)`;
 
-export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
-  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase}) then 'aVous'
-  else coalesce((case ${suiteApresClotureEnBase} when 'cliente' then 'aVous' when 'futurlog' then (case when ${futurlogARepondu} then 'aVous' else 'futurlog' end) when 'equipe' then 'attente' end), (case
+// `futurlog` faux : le côté cliente seul (écran « Litiges ») — le logisticien ne répond ni ne fait attendre personne : ni « Futurlog a répondu », ni « écrit
+// à Futurlog depuis », ni « chez Futurlog » ; un message à Futurlog écrit après la clôture laisse la demande réglée pour la cliente. Même ordre sinon.
+const groupeSelon = (maintenant: Date, futurlog: boolean): SQL<GroupeDemandes> => {
+  const repondu = futurlog ? futurlogARepondu : sql`false`;
+  const depuis = futurlog ? futurlogDepuisEnBase : sql`false`;
+  const apresFuturlog = futurlog ? sql`(case when ${futurlogARepondu} then 'aVous' else 'futurlog' end)` : sql`'reglees'`;
+  return sql<GroupeDemandes>`(case
+  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase} and not ${depuis}) then 'aVous'
+  else coalesce((case ${suiteApresClotureEnBase} when 'cliente' then 'aVous' when 'futurlog' then ${apresFuturlog} when 'equipe' then 'attente' end), (case
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
-  when ${futurlogARepondu} then 'aVous'
-  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase} then 'aVous'
-  else ${groupeSuiteEnBase()} end)) end)`;
+  when ${repondu} then 'aVous'
+  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} and not ${depuis} then 'aVous'
+  else ${groupeSuiteEnBase(futurlog)} end)) end)`;
+};
+export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => groupeSelon(maintenant, true);
+export const groupeClienteEnBase = (maintenant: Date): SQL<GroupeDemandes> => groupeSelon(maintenant, false);
 
 // « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous ; la liste de l'accueil
 // (requeteAVousAccueil), son « Voir les N » et /dossiers?vue=a-vous lisent ce même ensemble.
