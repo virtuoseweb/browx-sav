@@ -575,7 +575,9 @@ function Repondre({ x }: { x: DonneesDemande }) {
         {prevue && <p className="caption marge-nulle" data-reponse-prevue>{REPONSE_PREVUE}</p>}
         <p id="reponse-aide" className="caption secondaire marge-nulle">{DEMANDE.signature}{ouvert ? ` ${jeton ? DEMANDE.departImmediat : DEMANDE.departTournee}` : ''}</p>
         <div className="dm-envoyer">
-          <BoutonAction className="bouton bouton-principal" disabled={!ouvert} decrit={raison === null ? undefined : 'reponse-raison'} attributs={{ 'data-envoyer': '' }}>
+          {/* Ce qui manque au texte et coupe « Envoyer » : posé ici par components/reponses-types.tsx, juste au-dessus du bouton. */}
+          <div id="reponse-manque" role="status" className="dm-statut" />
+          <BoutonAction className="bouton bouton-principal" disabled={!ouvert} decrit={raison === null ? 'reponse-manque-texte' : 'reponse-raison'} attributs={{ 'data-envoyer': '' }}>
             {BOUTONS.envoyer}
           </BoutonAction>
           {raison !== null && <p id="reponse-raison" className="dm-raison marge-nulle" data-raison>{raison}</p>}

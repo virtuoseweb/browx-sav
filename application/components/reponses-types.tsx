@@ -1,9 +1,10 @@
 'use client';
 // « Répondre » : réponses types, proposition de réponse et enregistrement d'une réponse type (lot « Répondre »). Ces trois gestes posent ou lisent
 // le texte du champ « Votre réponse » (#reponse-texte, components/conversation-client.tsx) ; aucun n'envoie quoi que ce soit : l'envoi reste le
-// bouton Envoyer du formulaire. Une variable non remplie (« {prenom} »…) reste écrite dans le texte, est dite sous le champ et coupe le bouton
+// bouton Envoyer du formulaire. Une variable non remplie (« {prenom} »…) reste écrite dans le texte, est dite au-dessus du bouton Envoyer et coupe le bouton
 // Envoyer ; le serveur la refuse aussi (lib/envoi-manuel.ts, validerTexte).
 import { startTransition, useActionState, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ListeModeles, apercu } from './liste-modeles.tsx';
 import { proposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
 import type { EtatProposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
@@ -32,6 +33,7 @@ const PROPOSER_VIDE: EtatProposer = { statut: 'repos', texte: '', message: '', r
 const TRADUIRE_VIDE: EtatTraduction = { statut: 'repos', texte: '', message: '', version: 0 };
 
 const zone = (): HTMLTextAreaElement | null => document.getElementById('reponse-texte') as HTMLTextAreaElement | null;
+const emplacementManque = (): HTMLElement | null => document.getElementById('reponse-manque'); // app/(app)/dossiers/[id]/vue-equipe.tsx
 const filCourant = (): string => (document.querySelector('form[data-envoi-manuel] [name="fil"]') as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
 
 // Lot K6 : id de la réponse tirée de ce que le service sait, posté avec le formulaire d'envoi ; le serveur en recalcule l'origine. Vidé dès qu'un
@@ -199,9 +201,10 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
         )}
         {etatProp.statut === 'refus' && <p className="dm-raison marge-nulle" data-refus-proposition>{etatProp.message}</p>}
         {dit !== null && etatProp.statut !== 'ok' && <p className="secondaire marge-nulle">{dit}</p>}
-        {restantes.length > 0 && <Completer restantes={restantes} />}
         {enregistree !== null && <p className="marge-nulle" data-enregistree>{enregistree}</p>}
       </div>
+      {/* La raison à côté du bouton qu'elle coupe : dans le formulaire, au-dessus d'« Envoyer » (cases sans nom, jamais postées). */}
+      {restantes.length > 0 && emplacementManque() !== null && createPortal(<Completer restantes={restantes} />, emplacementManque()!)}
       <Retouches dossierId={dossierId} />
       {ouvert && <PanneauEnregistrement valeurs={valeurs} onAnnuler={() => setOuvert(false)} onEnregistree={(m) => { setOuvert(false); setEnregistree(m); }} />}
     </div>
@@ -218,7 +221,7 @@ function Completer({ restantes }: { restantes: string[] }) {
   };
   return (
     <div data-variables-restantes>
-      <p className="dm-raison marge-nulle">{REPONDRE.restantes(restantes)}</p>
+      <p id="reponse-manque-texte" className="dm-raison marge-nulle">{REPONDRE.restantes(restantes)}</p>
       <div className="form-ligne">
         {restantes.map((n) => (
           <label key={n} className="champ-etiquete">

@@ -26,7 +26,9 @@ export const BOUTONS_ETAT: Readonly<Record<Exclude<EtatLitige, 'a_reclamer'>, st
   sans_suite: 'Sans suite',
 };
 
-export const euros = (centimes: number): string => `${Math.floor(centimes / 100)},${String(centimes % 100).padStart(2, '0')} €`;
+// Espace insécable avant « € » : au téléphone, le montant ne se coupe jamais entre le nombre et son unité.
+export const montantEnSaisie = (centimes: number): string => `${Math.floor(centimes / 100)},${String(centimes % 100).padStart(2, '0')}`;
+export const euros = (centimes: number): string => `${montantEnSaisie(centimes)}\u00a0€`;
 
 export const LITIGES = {
   titre: 'Litiges',
@@ -34,7 +36,11 @@ export const LITIGES = {
   intro: 'Chaque litige, jusqu’à l’indemnisation. Rien n’est envoyé à Futurlog ni à la cliente depuis cet écran.',
   onglets: { libelle: 'Vues des litiges', futurlog: 'Avec Futurlog', clientes: 'Avec les clientes', regles: 'Réglés' },
   filtres: { libelle: 'Filtrer les tickets', attente: 'En attente de notre réponse', chezFuturlog: 'En cours chez Futurlog', tous: 'Tous' },
-  etatTicket: { attente_nous: 'En attente de notre réponse', en_cours: 'Ouvert', attente_futurlog: 'En attente', resolu: 'Résolu', autre: 'Autre état' },
+  etatTicket: { attente_nous: 'En attente de notre réponse', en_cours: 'En cours', attente_futurlog: 'En cours', resolu: 'Résolu', autre: 'Autre état' },
+  aFuturlog: 'À Futurlog de répondre',
+  colonnes: { statut: 'Statut', ticket: 'Ticket', litige: 'Litige', commande: 'Commande', message: 'Dernier message', cliente: 'Cliente' },
+  aucunLitige: 'Aucun litige noté',
+  voirLitige: 'Voir le litige',
   cliente: {
     aVous: 'Cliente : à répondre', attente: 'Cliente : en attente d’elle', reglees: 'Cliente : réglé', traitees: 'Cliente : le service s’en occupe',
     futurlog: 'Cliente : attend Futurlog', autre: 'Cliente : rien à répondre', aucune: 'Pas de demande liée',
@@ -43,10 +49,11 @@ export const LITIGES = {
   videTickets: 'Aucun ticket ici.',
   videClientes: 'Aucune demande de cliente en litige.',
   videResolus: 'Aucun ticket résolu ces 60 derniers jours.',
-  numeroTicket: (n: string): string => `Ticket n° ${n}`,
+  legendeTickets: 'Tickets Futurlog',
+  numeroTicket: (n: string): string => `N° ${n}`,
   lienCommande: (c: string): string => `Commande ${c}`,
   commandeInconnue: 'Commande non lue',
-  dernierMessage: (qui: 'futurlog' | 'marchand', quand: string): string => `Dernier message : ${qui === 'futurlog' ? 'Futurlog' : 'nous'}, le ${quand}`,
+  dernierMessage: (qui: 'futurlog' | 'marchand', quand: string): string => `${qui === 'futurlog' ? 'Futurlog' : 'Nous'}, le ${quand}`,
   aucunMessage: 'Aucun message lu',
   ouvertDepuis: (n: number): string => (n < 1 ? 'Ouvert aujourd’hui' : n === 1 ? 'Ouvert depuis 1 jour' : `Ouvert depuis ${n} jours`),
   majLe: (date: string): string => `Mis à jour le ${date}`,

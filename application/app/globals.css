@@ -334,6 +334,8 @@ td.nombre, th.nombre { text-align: right; }
    colonnes tiennent dans la largeur utile ; horodatages, identifiants et nombres restent sur une ligne. */
 .empilable td, .empilable th { white-space: normal; }
 .empilable td.code, .empilable td.nombre { white-space: nowrap; }
+/* Détail d'une alerte : il passe à la ligne, sinon la colonne Action collante couvre « Acquittée ». */
+.empilable td.code.td-detail { white-space: normal; overflow-wrap: break-word; }
 /* Tableau des décisions (§7) : une ligne de 40 px ; le message seul peut passer à la ligne, les marqueurs restent sur une ligne. */
 .tableau-decisions .td-message { min-width: 240px; }
 .tableau-decisions .td-marque, .tableau-decisions .td-dossier { white-space: nowrap; }
@@ -390,6 +392,8 @@ td.nombre, th.nombre { text-align: right; }
 .fort { font-weight: 500; }
 .coupe { overflow-wrap: anywhere; min-width: 0; }
 .pile { display: grid; gap: var(--e-4); }
+.pile-serree { display: grid; gap: var(--e-1); justify-items: start; }
+.ancre { scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
 .deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-6); align-items: start; }
 .rangee-serree { gap: var(--e-1) var(--e-2); }
 .rangee-haut { align-items: flex-start; }

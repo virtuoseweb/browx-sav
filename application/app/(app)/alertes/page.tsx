@@ -46,8 +46,8 @@ export default async function Alertes({ searchParams }: { searchParams: Promise<
                 <tr key={a.id} data-alerte={a.id}>
                   <td data-libelle="Type" title={a.type}><StatutMarqueur s={TYPE_ALERTE[a.type]} /></td>
                   <td data-libelle="Flux">{a.flux === null ? <Vide>tous</Vide> : <span title={a.flux}>{libelleFlux(a.flux)}</span>}</td>
-                  <td data-libelle="Détail" className="code identifiant">{a.detail}</td>
-                  <td data-libelle="Créée" className="code">{dateParis(a.creeLe)}</td>
+                  <td data-libelle="Détail" className="code identifiant td-detail">{a.detail}</td>
+                  <td data-libelle="Créée"><span className="code">{dateParis(a.creeLe)}</span></td>
                   <td data-libelle="Envoyée">{a.envoyeeLe ? <span className="code">{dateParis(a.envoyeeLe)}</span> : <Vide>non envoyée</Vide>}</td>
                   <td data-libelle="Acquittée">{a.acquitteeLe
                     ? <><span className="code" title={a.acquitteePar === null ? undefined : `acquittée par ${a.acquitteePar}`}>{dateParis(a.acquitteeLe)}</span>

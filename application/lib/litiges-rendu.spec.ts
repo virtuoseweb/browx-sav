@@ -50,7 +50,7 @@ type Bloc = { LitigeDemande: (p: { dossierId: number; commandes: readonly string
 const bloc = (await import(new URL('../app/(app)/dossiers/[id]/litige.tsx', import.meta.url).href)) as Bloc;
 const rendre = async (q: Record<string, string> = {}): Promise<string> => renderToStaticMarkup((await page.default({ searchParams: Promise.resolve(q) })) as never);
 const rendreBloc = (p: Parameters<Bloc['LitigeDemande']>[0]): string => renderToStaticMarkup(createElement(bloc.LitigeDemande as never, p));
-const texte = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+const texte = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' '); // \s : l'espace insécable des montants aussi
 const section = (html: string, cle: string): string => new RegExp(`data-litiges="${cle}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? '';
 
 describe('menu, périmètre, mots et journal', () => {
@@ -61,7 +61,7 @@ describe('menu, périmètre, mots et journal', () => {
     assert.equal(perimetreEcran('/litiges'), 'beta');
   });
   it('aucun mot interdit pour l’équipe (« ticket » excepté : le mot de la page d’une demande), aucun tiret cadratin', () => {
-    const tous = [LITIGES.intro, LITIGES.aideAVerifier, LITIGES.texteAide, LITIGES.noterAide, LITIGES.indisponible, LITIGES.sansMontant(2), LITIGES.ticket, LITIGES.ordre, LITIGES.videClientes, ...Object.values(LITIGES.onglets), ...Object.values(LITIGES.filtres), ...Object.values(LITIGES.etatTicket), ...Object.values(LITIGES.cliente),
+    const tous = [LITIGES.intro, LITIGES.aideAVerifier, LITIGES.texteAide, LITIGES.noterAide, LITIGES.indisponible, LITIGES.sansMontant(2), LITIGES.ticket, LITIGES.aFuturlog, LITIGES.voirLitige, LITIGES.aucunLitige, ...Object.values(LITIGES.colonnes), LITIGES.ordre, LITIGES.videClientes, ...Object.values(LITIGES.onglets), ...Object.values(LITIGES.filtres), ...Object.values(LITIGES.etatTicket), ...Object.values(LITIGES.cliente),
       ...Object.values(CAUSES), ...Object.values(ETATS), ...Object.values(BOUTONS_ETAT), ...Object.values(LITIGES.notes).map((n) => n.texte), LITIGES.texte.debut, LITIGES.texte.fin];
     for (const t of tous) {
       assert.deepEqual(trouverMotsInterdits(t).filter((m) => m.regle !== 'ticket'), [], t);
@@ -88,7 +88,7 @@ describe('écran « Litiges Futurlog » rendu pour de vrai', { skip: URL_BASE ? 
 
   it('rien : trois totaux à zéro, sections vides dites, aucun texte à copier', async () => {
     const html = await rendre();
-    for (const [cle, v] of [['a_reclamer', '0,00 €'], ['reclame', '0,00 €'], ['regle', '0,00 €']]) assert.match(html, new RegExp(`data-total="${cle}"><p class="carte-libelle">[^<]*</p><p class="valeur marge-nulle">${v}</p>`), cle);
+    for (const [cle, v] of [['a_reclamer', '0,00 €'], ['reclame', '0,00 €'], ['regle', '0,00 €']]) assert.match(html, new RegExp(`data-total="${cle}"><p class="carte-libelle">[^<]*</p><p class="valeur marge-nulle">${v!.replace(' ', '\u00a0')}</p>`), cle);
     assert.match(texte(html), /Rien à vérifier\./);
     assert.match(texte(html), /Rien à réclamer\./);
     assert.equal(section(html, 'texte'), '');
@@ -123,9 +123,9 @@ describe('écran « Litiges Futurlog » rendu pour de vrai', { skip: URL_BASE ? 
     await va(regle, 'reclame', 'regle', 2500);
     const html = await rendre({ litige: 'ajoute' });
     assert.match(texte(html), /Litige noté\./);
-    assert.match(html, /data-total="a_reclamer"><p class="carte-libelle">À réclamer<\/p><p class="valeur marge-nulle">12,50 €<\/p>/);
-    assert.match(html, /data-total="reclame">.*?20,00 €/);
-    assert.match(html, /data-total="regle">.*?25,00 €/);
+    assert.match(html, /data-total="a_reclamer"><p class="carte-libelle">À réclamer<\/p><p class="valeur marge-nulle">12,50\u00a0€<\/p>/);
+    assert.match(html, /data-total="reclame">.*?20,00\u00a0€/);
+    assert.match(html, /data-total="regle">.*?25,00\u00a0€/);
     assert.match(texte(html), /1 litige sans montant/);
     assert.doesNotMatch(section(html, 'a_verifier'), /data-proposition/, 'déjà noté : plus proposé');
     const boutons = (s: string) => [...s.matchAll(/data-etat-litige="([a-z_]+)"/g)].map((m) => m[1]);
@@ -135,8 +135,9 @@ describe('écran « Litiges Futurlog » rendu pour de vrai', { skip: URL_BASE ? 
     const regles = await rendre({ vue: 'regles' });
     assert.deepEqual(boutons(section(regles, 'clos')), []);
     assert.match(texte(section(regles, 'clos')), /#15403 · Colis perdu · Réglé 30,00 € · Reçu : 25,00 € · Clos le 22\/12\/2026/);
-    const copie = /<textarea[^>]*data-texte-futurlog[^>]*>([\s\S]*?)<\/textarea>/.exec(html)![1]!;
-    assert.match(copie, /- Commande #15400 : colis perdu, 12,50 € \(ticket 400001\)\n- Commande #15401 : colis perdu, montant à préciser\n/);
+    const copie = /<div[^>]*data-texte-futurlog[^>]*>([\s\S]*?)<\/div>/.exec(html)![1]!;
+    assert.match(copie, /L’équipe Brow\.X$/, 'la signature est dans le bloc');
+    assert.match(copie, /- Commande #15400 : colis perdu, 12,50\u00a0€ \(ticket 400001\)\n- Commande #15401 : colis perdu, montant à préciser\n/);
     assert.doesNotMatch(copie, /#15402|#15403/);
     assert.match(html, /name="attendu" value="reclame"/);
     assert.match(await rendre({ litige: '"><img x>' }), /data-note-litige="&quot;&gt;&lt;img x&gt;">Rien n’a été noté\./, 'code inconnu : échappé, message fixe');
@@ -185,7 +186,7 @@ describe('suivi des litiges : trois vues sur base jetable', { skip: URL_BASE ? f
     insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, dernier_message_le, dernier_auteur, dernier_message_empreinte, releve_le, dossier_id)
     values (${numero}, ${statut}, 'open', ${commande}, ${jours(o.cree ?? 5)}, ${jours(o.maj ?? 1)}, 1, ${o.dernier === undefined ? null : jours(o.dernier)}, ${o.dernier === undefined ? null : (o.auteur ?? 'futurlog')},
       ${o.dernier === undefined ? null : 'a'.repeat(64)}, now(), ${o.dossier ?? null})`;
-  const ligne = (html: string, numero: string): string => new RegExp(`data-ticket="${numero}"[\\s\\S]*?(?=data-ticket="|</ul>)`).exec(html)?.[0] ?? '';
+  const ligne = (html: string, numero: string): string => new RegExp(`data-ticket="${numero}"[\\s\\S]*?(?=data-ticket="|</tbody>)`).exec(html)?.[0] ?? '';
   const numeros = (html: string): string[] => [...html.matchAll(/data-ticket="(\d+)"/g)].map((m) => m[1]!);
   const demandes = (html: string): number[] => [...html.matchAll(/data-demande="(\d+)"/g)].map((m) => Number(m[1]));
   const onglet = (html: string, vue: string): string => texte(new RegExp(`data-vue="${vue}"[^>]*>([\\s\\S]*?)</a>`).exec(html)?.[1] ?? '').replace(/ /g, ' ').trim();
@@ -225,16 +226,21 @@ describe('suivi des litiges : trois vues sur base jetable', { skip: URL_BASE ? f
     assert.deepEqual(numeros(await rendre({ filtre: 'chezFuturlog' })), ['500001', '500002']);
     assert.match(ligne(html, '112195'), /href="https:\/\/my\.futurlog\.com\/Support\/112195" target="_blank" rel="noopener noreferrer"/);
     assert.match(ligne(html, '112195'), /href="\/api\/commande-shopify\?numero=%2318289" target="_blank"/);
-    assert.match(texte(ligne(html, '112195')), /En attente de notre réponse Pas de demande liée Dernier message : Futurlog, le .*Ouvert depuis 5 jours/);
-    assert.match(texte(ligne(html, '500001')), /Ouvert Cliente : à répondre Dernier message : nous/);
-    assert.match(texte(ligne(html, '500002')), /Commande non lue En attente Pas de demande liée Aucun message lu/);
+    assert.match(texte(ligne(html, '112195')), /En attente de notre réponse N° 112195 ↗ .*#18289 ↗ Futurlog, le .*Ouvert depuis 5 jours Pas de demande liée/);
+    assert.match(texte(ligne(html, '500001')), /En cours À Futurlog de répondre N° 500001 .* Nous, le .* Cliente : à répondre/);
+    assert.match(texte(ligne(html, '500002')), /En cours À Futurlog de répondre N° 500002 .*Commande non lue Aucun message lu .*Pas de demande liée/);
     assert.doesNotMatch(ligne(html, '500002'), /data-noter-ticket/);
     assert.match(ligne(html, '500003'), new RegExp(`href="/dossiers/${ids.nouvelle}"`), 'deux demandes sur la commande : celle qui est ouverte');
-    assert.match(texte(ligne(html, '500003')), /Autre état Cliente : à répondre/);
+    assert.match(texte(ligne(html, '500003')), /Autre état N° 500003 .*Cliente : à répondre/);
     assert.match(ligne(html, '500003'), /data-noter-ticket="500003"/);
     assert.match(texte(ligne(html, '113742')), /Colis abîmé · À réclamer · 7,00 €/, 'litige sans ticket : la première ligne de la commande');
     assert.doesNotMatch(texte(ligne(html, '112195')), /7,00/);
     assert.match(texte(ligne(html, '500001')), /Colis perdu · Réclamé · 15,00 €/);
+    const id = /data-litige-ticket="(\d+)"/.exec(ligne(html, '500001'))![1]!;
+    assert.match(ligne(html, '500001'), new RegExp(`href="/litiges#litige-${id}"`));
+    assert.match(html, new RegExp(`<li id="litige-${id}"`), 'le lien mène à la carte du litige');
+    assert.doesNotMatch(html.slice(html.indexOf('data-tickets'), html.indexOf('</table>')), /data-etat-litige/, 'aucun geste d’argent dans le tableau');
+    assert.equal(html.split('data-etat-litige="reclame"').length - 1, html.split('data-etat="a_reclamer"').length - 1, '« Je l’ai réclamé » une seule fois par litige');
   });
 
   it('Avec les clientes : ticket, litige noté ou sujet de litige ; une demande close ou sans litige n’y est pas', async () => {
@@ -251,27 +257,26 @@ describe('suivi des litiges : trois vues sur base jetable', { skip: URL_BASE ? f
     assert.equal(await reglerDemandes(base.db, { auteur: 'a@exemple.test', dossierIds: [ids.regler!] }), 1);
     assert.deepEqual(await etat(), avant);
     const html = await rendre();
-    assert.match(texte(ligne(html, '500001')), /Ouvert Cliente : réglé/);
-    assert.match(ligne(html, '500001'), /data-etat-litige="regle"/);
-    assert.match(section(html, 'reclames'), /#20001/);
+    assert.match(texte(ligne(html, '500001')), /En cours À Futurlog de répondre .*Cliente : réglé/);
+    assert.match(section(html, 'reclames'), /#20001[\s\S]*data-etat-litige="regle"/);
     assert.equal(demandes(await rendre({ vue: 'clientes' })).includes(ids.regler!), false);
     // Futurlog attend notre réponse : la cliente, elle, reste réglée.
     await base.sql`update tickets_portail set statut = 'attente_nous', dernier_auteur = 'futurlog' where ticket_futurlog = '500001'`;
-    assert.match(texte(ligne(await rendre(), '500001')), /En attente de notre réponse Cliente : réglé/);
+    assert.match(texte(ligne(await rendre(), '500001')), /En attente de notre réponse .*Cliente : réglé/);
     // Demande ouverte où rien n'est à répondre à la cliente : la question de Futurlog ne la met pas « à répondre ».
     await dossier('calme', '#20005');
     await ticket('500004', 'attente_nous', '#20005', { dernier: 1 });
-    assert.match(texte(ligne(await rendre(), '500004')), /En attente de notre réponse Cliente : rien à répondre/);
+    assert.match(texte(ligne(await rendre(), '500004')), /En attente de notre réponse .*Cliente : rien à répondre/);
     // Demande ouverte dont la seule suite est chez Futurlog : présente dans « Avec les clientes » ; réglée, elle en sort et son ticket reste.
     await dossier('chez', '#20006');
     await ticket('500005', 'en_cours', '#20006', { dernier: 1, auteur: 'marchand' });
     const vues = demandes(await rendre({ vue: 'clientes' }));
     assert.ok(vues.includes(ids.calme!) && vues.includes(ids.chez!), 'ticket seul : en cours ou à nous');
-    assert.match(texte(ligne(await rendre(), '500005')), /Ouvert Cliente : attend Futurlog/);
+    assert.match(texte(ligne(await rendre(), '500005')), /En cours À Futurlog de répondre .*Cliente : attend Futurlog/);
     assert.equal(await reglerDemandes(base.db, { auteur: 'a@exemple.test', dossierIds: [ids.calme!, ids.chez!] }), 2);
     const apres = demandes(await rendre({ vue: 'clientes' }));
     assert.equal(apres.includes(ids.calme!) || apres.includes(ids.chez!), false);
-    assert.match(texte(ligne(await rendre(), '500005')), /Ouvert Cliente : réglé/);
+    assert.match(texte(ligne(await rendre(), '500005')), /En cours À Futurlog de répondre .*Cliente : réglé/);
   });
 
   it('Réglés : 60 jours, 50 par page, litiges clos avec le montant reçu', async () => {
