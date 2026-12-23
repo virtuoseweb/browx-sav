@@ -704,8 +704,8 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
         assert.ok(t?.ticket_futurlog, 'ticket F1 créé');
         await h.horloge.avancer(2 * JOUR_MS);
         repondre(m, c, 'r', 'Merci, avez-vous des nouvelles de mon colis ?', 'suivi_colis', null);
-        await h.horloge.avancer(90 * 60000);
-        // Passage « fil » : décide et planifie T66, n'envoie aucune ligne due.
+        // Passage « fil » à 21 h, hors de la fenêtre d'envoi : décide et planifie T66 pour le lendemain (dans la fenêtre, « Actualiser » l'enverrait tout de suite, ACTUALISER-TRAITE-1223).
+        await h.horloge.avancer(10 * 3600_000);
         if ((await passer(h, m, { mode: 'fil', fil: c.fil })).code !== 0) p.manquements.push('passage_fil_en_echec');
         p.manquements.push(...(await invariants(h, m)));
         await fermer(m, c, String(t!.ticket_futurlog));

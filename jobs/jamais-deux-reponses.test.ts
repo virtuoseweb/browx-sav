@@ -131,13 +131,25 @@ describe('jamais deux réponses au niveau du dossier (Postgres réel jetable)', 
   }
   const exceptions = async () => (await base.sql`select fil_id, motif from decisions where route = 'exception' order by id`).map((r) => `${r.fil_id}:${r.motif}`);
 
-  it('application : un message manuel est refusé sur A (son envoi automatique) ET sur B (réponse en cours sur un autre fil du dossier)', async () => {
+  it('application : refusé sur B (réponse en cours sur un autre fil du dossier) ; sur A, la réponse de l\'équipe remplace l\'envoi automatique encore planifié (REPONSE-REMPLACEE-1223)', async () => {
     const { dossierId } = await decor();
     const depot = depotEnvoiManuelReel(base.db);
     const q = (filId: string) => ({ auteur: 'equipe@browx.test', dossierId, filId, texte: TEXTE, maintenant: HORLOGE });
-    assert.deepEqual(await preparerEnvoiManuel(depot, outilsApp(), q(A)), { issue: 'refus', code: 'reponse_automatique_en_attente', detail: null });
     assert.deepEqual(await preparerEnvoiManuel(depot, outilsApp(), q(B)), { issue: 'refus', code: 'reponse_en_cours_autre_fil', detail: null });
     assert.equal((await base.sql`select count(*)::int as n from envois_manuels`)[0]!.n, 0, 'aucune intention écrite');
+    assert.equal((await preparerEnvoiManuel(depot, outilsApp(), q(A))).issue, 'accepte');
+    assert.deepEqual((await base.sql`select fil_id, statut, detail from envois`).map((r) => `${r.fil_id}:${r.statut}:${r.detail}`), [`${A}:annule:remplace_equipe`]);
+    // Une seule réponse en route pour le dossier : B reste refusé, un second message sur A aussi.
+    assert.deepEqual(await preparerEnvoiManuel(depot, outilsApp(), q(B)), { issue: 'refus', code: 'reponse_en_cours_autre_fil', detail: null });
+    assert.equal((await base.sql`select count(*)::int as n from envois_manuels`)[0]!.n, 1);
+  });
+
+  it('application : sur A, un envoi automatique déjà pris par un passage (`prevu`) n\'est jamais remplacé', async () => {
+    const { dossierId } = await decor();
+    await base.sql`update envois set statut = 'prevu' where fil_id = ${A}`;
+    const q = { auteur: 'equipe@browx.test', dossierId, filId: A, texte: TEXTE, maintenant: HORLOGE };
+    assert.deepEqual(await preparerEnvoiManuel(depotEnvoiManuelReel(base.db), outilsApp(), q), { issue: 'refus', code: 'reponse_automatique_en_attente', detail: null });
+    assert.deepEqual((await base.sql`select statut from envois`).map((r) => r.statut), ['prevu']);
   });
 
   it('passage : manuel sur B (écrit avant la garde) et automatique `planifie` sur A : le geste humain part, l\'automatique est annulé avec exception, une seule réponse', async () => {
