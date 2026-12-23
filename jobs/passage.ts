@@ -50,7 +50,7 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, entreeDeReprise, etatDesRetours, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
@@ -2663,7 +2663,10 @@ export async function redactionEnvoiDuPassage(
       ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
       message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true,
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
-    }, compteur, c.compter, { commandeAncree: (n) => { ancre.commande = n; } });
+    }, compteur, c.compter, {
+      commandeAncree: (n) => { ancre.commande = n; },
+      retours: async (n) => etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date()), // FAITS-RETOUR-1223
+    });
     const l = await lireRedactionDeSimulation(db, simulation);
     if (l === null) return null;
     const refus = redactionEnvoyable(l);

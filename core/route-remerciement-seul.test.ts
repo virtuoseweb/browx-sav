@@ -128,6 +128,12 @@ describe('un merci après la réponse de l\'équipe ne lui rend pas la demande',
     delete neuf.contexte.relanceDossierSuivi;
     assert.notEqual(router(neuf).motif, MOTIF_MERCI);
   });
+  it('merci seul en anglais ou en espagnol (503), même lu comme un suivi ; une demande avec : l\'équipe', () => {
+    for (const t of ['Hi Myriam, Thanks for the quick update regards Basheer', 'Thank you so much!', 'Hola, muchas gracias por su respuesta. Un saludo']) {
+      assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), `aucune_action>aucune_action/${MOTIF_MERCI}`, t);
+    }
+    for (const t of ['Thanks, when will it arrive', 'Thanks but I need a refund', 'Thank you?', 'Hi, thanks for the update, please cancel my order', 'Gracias, pero no ha llegado']) assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), RENDU, t);
+  });
   it('une demande, un manque, un doute ou une pièce : toujours l\'équipe', () => {
     for (const t of [
       'Merci, et mon colis ?', 'Merci pour votre réponse mais je veux être remboursée', 'Merci, je n\'ai toujours rien reçu', 'Merci de me rembourser', 'Merci, j\'attends votre retour',

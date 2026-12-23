@@ -466,6 +466,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   classification_absente: LECTURE_EN_ECHEC, preuve_invalide: PAS_COMPRIS,
   // Précision (T9), les cinq motifs de la demande de précision à la cliente.
   precision_divergente: QUESTION, seconde_t9_interdite: QUESTION, t9_pas_premier_envoi: QUESTION, t9_reprise_impossible: QUESTION, t9_precision: QUESTION,
+  // MERCI-APRES-REPONSE-1223 (core/route.ts MOTIF_MERCI).
+  remerciement_apres_reponse: 'La cliente vous remercie : il n’y a rien à répondre.',
   // Brouillon de suivi refusé au passage de 19 h 30 (code `brouillon_t1_a_16h` conservé), hors 11 h.
   brouillon_t1_a_16h: REPORTEE, brouillon_t1_hors_11h: REPORTEE,
   // État logistique inconnu, États incohérents.

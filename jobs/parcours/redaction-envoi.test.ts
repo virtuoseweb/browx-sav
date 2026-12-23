@@ -600,6 +600,28 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     }
   });
 
+  // FAITS-RETOUR-1223 (468) : l'IA écrivait « nous vérifions la réception de votre retour » alors que le relevé Futurlog le dit arrivé.
+  it('32 bis. colis de retour lu chez Futurlog : la cliente sait où il en est ; arrivé, la demande reste à l\'équipe pour le remboursement', async () => {
+    const ARRIVE = 'Votre colis de retour est bien arrivé à notre entrepôt. Le remboursement se fait après le contrôle des produits.';
+    const ROUTE = 'Votre retour est bien enregistré, le colis n\'est pas encore arrivé à notre entrepôt. Le remboursement se fait après sa réception et le contrôle des produits.';
+    const cas = async (code: number | null, fait: string, corps: string) => jouer({
+      ...QUAND, redaction: redige(`Merci pour votre message. ${corps}`, { faits_cites: [fait] }), prefixe: conversation(PREMIER),
+      avant: async (hh) => {
+        await hh.sql`delete from retours_futurlog`;
+        if (code !== null) await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', ${code}, '[]', now(), now())`;
+      },
+    });
+    const arrive = await cas(215, 'retour_arrive', ARRIVE);
+    assert.match(faitsDonnes(arrive), /- retour_arrive : /);
+    assert.deepEqual([arrive.m.envoyes.length, arrive.aTraiter], [1, 1], JSON.stringify(arrive.comptes));
+    assert.ok(arrive.m.envoyes[0]!.texte.includes(ARRIVE));
+    const route = await cas(210, 'retour_en_route', ROUTE);
+    assert.deepEqual([route.m.envoyes.length, route.aTraiter, route.comptes.redaction_retour_en_route], [1, 0, 1], JSON.stringify(route.comptes));
+    const sans = await cas(null, 'retour_arrive', ARRIVE);
+    assert.doesNotMatch(faitsDonnes(sans), /retour_/);
+    assert.equal(sans.m.envoyes.length, 0, 'aucun retour relevé : la phrase est refusée');
+  });
+
   it('21. remboursement seulement à l\'étude chez l\'équipe : la même phrase de l\'IA est refusée, rien ne part', async () => {
     const i = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: annonce('Bonjour, si le colis nous revient, nous procéderons au remboursement après contrôle. Myriam') });
     assert.doesNotMatch(faitsDonnes(i), /déjà annoncé/);
@@ -653,6 +675,17 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       assert.equal(i.exceptions, 1, 'la route du jour reste l\'exception : aucun modèle ne part');
       assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify([p, i.comptes]));
     }
+  });
+
+  // CASSE-PROCEDURE-1223 (825, 827).
+  it('25 bis. produit cassé avec une photo : ce qui manque est demandé en une fois, et la demande attend la cliente', async () => {
+    const casse = { textes: ['Bonjour, j\'ai reçu mon produit complètement cassé et le colis était ouvert, quelle est la procédure ?'], sortie: { intention: 'produit_defectueux' as const } };
+    const i = await jouer({
+      ...casse, reglages: { redaction_envoi: 'envoi', lecture_pieces_active: 'oui' }, piece: { ...PHOTO, defaut_visible: 'oui' },
+      redaction: redige('Nous sommes désolés que votre produit soit arrivé cassé. Pour étudier votre demande, pourriez-vous nous transmettre une photo de l\'étiquette ou du numéro de lot du produit et une photo du carton reçu ?', { faits_cites: ['piece_recue', 'casse_a_documenter'] }),
+    });
+    assert.match(faitsDonnes(i), /- piece_recue : [\s\S]*- casse_a_documenter : /, JSON.stringify(i.comptes));
+    assert.deepEqual([i.m.envoyes.length, i.aTraiter], [1, 0], JSON.stringify(i.comptes));
   });
 
   it('26. pièce d\'identité ou consigne écrite dans l\'image : fermée comme avant, rien ne part', async () => {

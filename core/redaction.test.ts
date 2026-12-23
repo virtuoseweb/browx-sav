@@ -15,12 +15,12 @@ import {
   EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
-import type { ControleRedaction, DemandeRedaction, DepotRedaction, ModeleConnu } from './redaction.ts';
+import type { ControleRedaction, DemandeRedaction, DepotRedaction, FaitRedaction, ModeleConnu } from './redaction.ts';
 import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { FAITS_REDACTION, annonceUneSuite, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { FAITS_REDACTION, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -771,5 +771,63 @@ describe('ELAGAGE-REDACTION-1222 : rediger', () => {
   it('hors envoi seul : le refus reste', async () => {
     const r = await rediger(client(redige(corps), JUGE_OK), DEMANDE);
     assert.notEqual(r.issue, 'ok');
+  });
+});
+
+describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : ce que le service sait déjà se dit à la cliente', () => {
+  const T = new Date('2026-12-22T19:00:00Z');
+  const ret = (etatCode: number | null, annonceLe = '2026-12-08T09:00:00Z') => ({ etatCode, annonceLe: new Date(annonceLe) });
+  const dire = (corps: string, fait: FaitRedaction | null, disponibles: FaitRedaction[] = fait === null ? [] : [fait]) =>
+    controlerRedaction({ corps, acte: corps.includes('?') ? 'question_precision' : 'information', faitsCites: fait === null ? [] : [fait], disponibles, noms: [] });
+
+  it('état des retours : en route, arrivé, un sur deux ; code inconnu, relevé vide ou retour annoncé après le passage : rien', () => {
+    assert.equal(etatDesRetours([ret(200)], T), 'en_route');
+    assert.equal(etatDesRetours([ret(210), ret(200)], T), 'en_route');
+    assert.equal(etatDesRetours([ret(215)], T), 'arrive');
+    assert.equal(etatDesRetours([ret(300), ret(215)], T), 'arrive');
+    assert.equal(etatDesRetours([ret(215), ret(210, '2026-12-13T09:00:00Z')], T), 'partiel');
+    assert.equal(etatDesRetours([ret(210), ret(215, '2026-12-23T09:00:00Z')], T), 'en_route');
+    for (const x of [[], [ret(null)], [ret(215), ret(999)], [ret(215, '2026-12-23T09:00:00Z')]]) assert.equal(etatDesRetours(x, T), null);
+  });
+
+  it('les phrases du retour passent avec leur fait cité, et « arrivé » est refusé sans lui', () => {
+    const route = 'Votre retour est bien enregistré, le colis n\'est pas encore arrivé à notre entrepôt. Le remboursement se fait après sa réception et le contrôle des produits.';
+    const arrive = 'Votre colis de retour est bien arrivé à notre entrepôt. Le remboursement se fait après le contrôle des produits.';
+    const partiel = 'Un colis de retour est bien arrivé à notre entrepôt, un autre n\'est pas encore arrivé. Le remboursement se fait après la réception et le contrôle des produits.';
+    assert.equal(dire(route, 'retour_en_route').issue, 'ok');
+    assert.equal(dire(arrive, 'retour_arrive').issue, 'ok');
+    assert.equal(dire(partiel, 'retours_partiels').issue, 'ok');
+    assert.deepEqual(dire(arrive, null).regles, ['etat_non_etaye', 'etat_recu']);
+    assert.equal(dire(arrive, 'retour_en_route').issue, 'etat_non_etaye');
+    assert.equal(dire(arrive, null, ['retour_arrive']).issue, 'etat_non_etaye', 'fait non cité');
+    for (const x of ['Votre remboursement a été effectué.', 'Vous serez remboursée dès demain.']) assert.notEqual(dire(`${arrive} ${x}`, 'retour_arrive').issue, 'ok', x);
+  });
+
+  it('un remboursement qui reste à faire laisse la demande à l\'équipe ; un retour encore en route, non', () => {
+    const g = 'Bonjour {prenom},\n\nVotre colis de retour est bien arrivé à notre entrepôt.';
+    assert.equal(annonceUneSuite({ gabarit: g, faitsCites: ['retour_arrive'] }), true);
+    assert.equal(annonceUneSuite({ gabarit: g, faitsCites: ['remboursement_choisi'] }), true);
+    assert.equal(annonceUneSuite({ gabarit: 'Bonjour {prenom},\n\nLe colis n\'est pas encore arrivé.', faitsCites: ['retour_en_route'] }), false);
+  });
+
+  it('casse : dite dans le message ou lue, une seule fois ; rien quand l\'équipe a déjà demandé les photos', () => {
+    assert.equal(casseADocumenter('j’ai reçu mon produit complètement cassé et le colis était ouvert', ['erreur_preparation']), true);
+    assert.equal(casseADocumenter('même avec le bouchon bien fermé, le produit fuit de partout', ['autre_sav']), true);
+    assert.equal(casseADocumenter('Le flacon ne marche pas.', ['produit_defectueux']), true);
+    assert.equal(casseADocumenter('Où est mon colis ?', ['suivi_colis']), false);
+    assert.equal(casseADocumenter('Le flacon est cassé', ['produit_defectueux'], 'Cliente : Bonjour\n\nÉquipe : Pourriez-vous nous envoyer des photos ?'), false);
+    assert.equal(casseADocumenter('Le flacon est cassé', ['produit_defectueux'], 'Cliente : voici une photo\n\nÉquipe : Nous vous remercions.'), true);
+    const demande = 'Nous sommes désolés que votre produit soit arrivé cassé. Pour étudier votre demande, pourriez-vous nous transmettre une photo de l\'étiquette ou du numéro de lot du produit et une photo du carton reçu ?';
+    assert.equal(dire(demande, 'casse_a_documenter').issue, 'ok');
+    assert.equal(annonceUneSuite({ gabarit: demande, faitsCites: ['casse_a_documenter'] }), false);
+  });
+
+  it('remboursement choisi : réponse courte à notre question, un seul choix nommé', () => {
+    const q = 'Cliente : Bonjour\n\nÉquipe : Pourriez-vous nous indiquer si vous préférez :\n• Le renvoi des produits ;\n• Un échange ;\n• Un remboursement.\nPouvez-vous nous répondre ?';
+    assert.equal(remboursementChoisi(q, 'le remboursement merci'), true);
+    for (const x of ['le renvoi merci', 'le remboursement ou un échange', 'pas de remboursement', 'le remboursement ? quand ?', 'merci']) assert.equal(remboursementChoisi(q, x), false, x);
+    assert.equal(remboursementChoisi('Équipe : Votre remboursement est à l\'étude. Avez-vous une photo ?', 'le remboursement merci'), false);
+    assert.equal(remboursementChoisi(undefined, 'le remboursement merci'), false);
+    assert.equal(dire('Merci pour votre réponse. Nous prenons bien en compte votre choix du remboursement.', 'remboursement_choisi').issue, 'ok');
   });
 });

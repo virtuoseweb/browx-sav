@@ -616,10 +616,19 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
 const MERCI_MOTS_MAX = 60;
 // Lu sur le texte replié (plier), où une lettre doublée est réduite (« attends » : « atends »).
 const RESTE_A_FAIRE = /\b(?:mais|toujours|pas|jamais|rien|encore|atend\w*|besoin|pouvez|pouriez|peux|pourais|voudrais|veux|aimerais|manque\w*|probleme\w*|soucis?|sinon|je souhait\w*|merci d(?:e|) (?!votre|vos|m avoir|nous avoir))\b/;
+// Merci seul en anglais ou en espagnol (503 : « Hi X, Thanks for the quick update regards Y », que A lisait comme une question de suivi) : la phrase
+// entière, un nom au plus après la salutation et après la formule de fin.
+const MERCI_ETRANGER = /^(?:(?:hi|helo|hey|dear|hola|bonjour)(?: \p{L}+){0,3} )?(?:(?:ok|okay|perfect|great|perfecto) )?(?:many thanks|thanks|thank you|muchas gracias|gracias)(?: (?:so|very) much| a lot)?(?: for (?:the|your) (?:(?:quick|fast|prompt|kind) )?(?:update|reply|response|answer|help|mesage))?(?: por (?:la|su|tu) (?:respuesta|ayuda))?(?:(?: (?:kind|best|warm))? regards| un saludo| saludos)?(?: \p{L}+){0,2}$/u;
+const DEMANDE_ETRANGERE = /\b(?:please|but|stil|not|no|when|where|how|what|ned|want|refund|order|por favor|pero|cuando|donde|quiero|necesito|pedido|reembolso)\b/;
+const merciEtranger = (corps: string): boolean => {
+  const t = plier(corps);
+  return MERCI_ETRANGER.test(t) && !DEMANDE_ETRANGERE.test(t);
+};
 export const MOTIF_MERCI = 'remerciement_apres_reponse';
 export function merciApresReponse(e: Pick<Entree, 'messages' | 'imagesEnLigneKo' | 'piecesJointes' | 'texteMasque' | 'A' | 'B'>): boolean {
   if (e.messages.length === 0 || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO) || e.texteMasque.trim() !== '') return false;
-  if (e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes }))) return true;
+  if (e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes })
+    || (!m.texte.includes('?') && plier(texteSousCitation(m.texte)) === '' && merciEtranger(stripQuoted(m.texte))))) return true;
   if (e.A?.intention !== 'sans_demande' || e.B?.intention !== 'sans_demande') return false;
   if ([e.A, e.B].some((c) => c.signaux.length > 0 || c.intentionSeconde != null || c.instructionDetectee === true)) return false;
   const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n');
