@@ -142,8 +142,11 @@ export function libelleMessageSeul(m: Pick<MessageLu, 'adresse' | 'brouillon'>, 
 // lib/exceptions-traitees.spec.ts (plusieurs décisions, exception puis aucune_action, clôture silencieuse, décision bloquée).
 export function exceptionsATraiter(chronologie: ElementChronologie[]): { id: number; le: Date; urgente: boolean }[] {
   const effets = chronologie.flatMap((e) => (e.genre === 'envoi' || e.genre === 'envoi_manuel' ? [{ le: e.le, statut: e.statut }] : []));
+  // DEJA-REPONDU-1223 : une re-décision du même message garde l'instant de sa première lecture (store/tableau.ts premiereLecture).
+  const lues = new Map<string, Date>();
+  for (const e of chronologie) if (e.genre === 'decision' && !(lues.get(e.messageGmail)! <= e.le)) lues.set(e.messageGmail, e.le);
   return chronologie
-    .filter((e): e is DecisionLue => e.genre === 'decision' && e.routeAujourdhui === 'exception' && !suiteApres(e.le, effets))
+    .filter((e): e is DecisionLue => e.genre === 'decision' && e.routeAujourdhui === 'exception' && !suiteApres(lues.get(e.messageGmail) ?? e.le, effets))
     .sort((a, b) => a.le.getTime() - b.le.getTime() || a.id - b.id)
     .map((d) => ({ id: d.id, le: d.le, urgente: d.urgente }));
 }

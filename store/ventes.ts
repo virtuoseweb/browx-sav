@@ -416,6 +416,20 @@ export async function lireProduitsDesCommandes(db: Pick<Db, 'select'>, numeros: 
   return resultat;
 }
 
+// Montant remboursé par Shopify, par n° de commande (clé hachée) : seules les commandes au remboursement positif. Lecture seule, pour les litiges
+// (store/litiges.ts) : la table des ventes ne se lit que d'ici.
+export async function lireRembourseDesCommandes(
+  db: Pick<Db, 'select'>, numeros: readonly string[], cle: (numero: string) => string,
+): Promise<Map<string, number>> {
+  const parCle = new Map<string, string>();
+  for (const n of numeros) if (normaliserNumeroCommande(n) !== null) parCle.set(cle(n), n);
+  if (parCle.size === 0) return new Map();
+  const v = ventesCommandes;
+  const lus = await db.select({ cle: v.cleCommande, centimes: v.rembourseCentimes }).from(v)
+    .where(and(inArray(v.cleCommande, [...parCle.keys()]), gt(v.rembourseCentimes, 0)));
+  return new Map(lus.map((x) => [parCle.get(x.cle!)!, x.centimes!]));
+}
+
 // Jours à relire pour la maturité des remboursements : jour <= aujourd'hui − 90 et calculé moins de 90 jours après sa date (date de Paris de calcule_le <
 // jour + 90), du plus ancien au plus récent, `limite` au plus.
 export async function joursAMaturer(db: Pick<Db, 'select'>, aujourdhui: string, limite: number): Promise<string[]> {

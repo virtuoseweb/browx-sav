@@ -47,11 +47,12 @@ const MAINTENANT = new Date('2026-11-10T15:20:00Z');
 const ecrits = (r: Requete[], t: string): Requete[] => r.filter((x) => /^(insert|update)/.test(x.sql) && table(x.sql) === t);
 
 describe('disjoncteur : dépôt réel par le vrai drizzle', () => {
-  // Décisions de la fenêtre : 4 désaccords A ≠ B sur 6 décisions classées, hier ; réponse seulement si la fenêtre les contient.
+  // Décisions de la fenêtre : 4 dossiers en désaccord A ≠ B sur 10 classés, hier (dont un dossier à deux messages) ; réponse seulement si la fenêtre les contient.
   const HIER = new Date(MAINTENANT.getTime() - 86_400_000);
   const decisionsHier = [
-    ...Array.from({ length: 4 }, () => ['exception', null, 'intentions_divergentes', 'suivi_colis', 'retractation', 100]),
-    ...Array.from({ length: 2 }, () => ['flux_1_A2', 'T3', 'colisee_en_attente', 'suivi_colis', 'suivi_colis', 100]),
+    ...Array.from({ length: 4 }, (_, i) => ['exception', null, 'intentions_divergentes', 'suivi_colis', 'retractation', 100, i + 1]),
+    ['exception', null, 'intentions_divergentes', 'suivi_colis', 'retractation', 100, 4],
+    ...Array.from({ length: 6 }, (_, i) => ['flux_1_A2', 'T3', 'colisee_en_attente', 'suivi_colis', 'suivi_colis', 100, i + 10]),
   ];
   const repondre = (o: { fermeLe?: Date; etats?: [string, string][] } = {}) => (sql: string, params: unknown[]): unknown[][] => {
     if (/^select "cree_le" from "alertes"/.test(sql)) return o.fermeLe ? [[o.fermeLe.toISOString()]] : [];
@@ -61,7 +62,7 @@ describe('disjoncteur : dépôt réel par le vrai drizzle', () => {
     return [[1]];
   };
 
-  it('A ≠ B au-delà de 25 % : tous les flux passent à ouvert et l\'alerte est écrite, dans UNE transaction, avant tout autre effet', async () => {
+  it('A ≠ B au-delà de 35 % des dossiers : tous les flux passent à ouvert et l\'alerte est écrite, dans UNE transaction, avant tout autre effet', async () => {
     const m = fauxPostgres(repondre());
     const faites = await controlerDisjoncteur(depotDisjoncteurReel(m.db), MAINTENANT);
     assert.deepEqual(faites.map((o) => o.flux), [[...FLUX]]);
@@ -69,7 +70,7 @@ describe('disjoncteur : dépôt réel par le vrai drizzle', () => {
     assert.deepEqual(reglages.map((r) => r.params.slice(0, 2)), FLUX.map((f) => [`disjoncteur_${f}`, 'ouvert']));
     const alerte = ecrits(m.requetes, 'alertes');
     assert.equal(alerte.length, 1);
-    assert.deepEqual(alerte[0]!.params, ['disjoncteur_ouvert', null, 'desaccord_ab 4/6 > 25 % sur 3 j']);
+    assert.deepEqual(alerte[0]!.params, ['disjoncteur_ouvert', null, 'desaccord_ab 4/10 dossiers > 35 % sur 3 j']);
     assert.ok([...reglages, ...alerte].every((r) => r.transaction), 'réglage et alerte dans la même transaction');
   });
 

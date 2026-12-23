@@ -3,10 +3,11 @@
 // puis `id` décroissant, sans filtre sur l'exécuteur), et si la demande est traitée : close (store/vue-client.ts, estOuvert) ou dernière décision
 // marquée « C'est réglé » après elle (lib/demandes-base.ts, marquesDesDecisions). Les gardes et les mots sont dans lib/enquete-equipe.ts.
 // Lue par la page de la demande et par l'outil `lire_enquete` de l'agent (lib/agent-sav.ts) : mêmes gardes, mêmes mots. Rien d'écrit.
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { estCodeRedaction } from '../../core/redaction.ts';
 import type { Db } from '../../store/db.ts';
 import { enqueteActive } from '../../store/enquetes.ts';
-import { decisions, dossiers, enquetes } from '../../store/schema.ts';
+import { decisions, dossiers, enquetes, envois } from '../../store/schema.ts';
 import { estOuvert } from '../../store/vue-client.ts';
 import { marquesDesDecisions } from './demandes-base.ts';
 import type { LectureEnquete } from './enquete-equipe.ts';
@@ -24,5 +25,7 @@ export async function lireEnqueteDemande(db: Db, dossierId: number, maintenant: 
   const derniereDecisionId = d?.id ?? null;
   const close = dossier !== undefined && !estOuvert(dossier, maintenant);
   const reglee = !close && derniereDecisionId !== null && (await marquesDesDecisions(db, [derniereDecisionId])).has(derniereDecisionId);
-  return { active, enquete: e ?? null, derniereDecisionId, traitee: close || reglee };
+  // Réponse de l'IA (voie C) partie ou prête à partir (comme application/lib/demandes.ts reponduParIA) pour cette décision : le conseil « reprenez la demande vous-même » n'est plus vrai (RESUME-REPONSE-IA-1222).
+  const partis = derniereDecisionId === null ? [] : await db.select({ code: envois.codeMessage }).from(envois).where(and(eq(envois.decisionId, derniereDecisionId), inArray(envois.statut, ['envoye', 'prevu', 'planifie'])));
+  return { active, enquete: e ?? null, derniereDecisionId, traitee: close || reglee, repondueParIA: partis.some((x) => estCodeRedaction(x.code)) };
 }

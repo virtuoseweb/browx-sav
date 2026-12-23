@@ -148,6 +148,11 @@ describe('exceptions à traiter (en-tête du dossier)', () => {
     assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6, 'ambigu')]), []);
   });
 
+  it('DEJA-REPONDU-1223 : une reprise du même message garde sa première lecture : la réponse partie entre les deux reste une suite', () => {
+    assert.deepEqual(exceptionsATraiter([dec(1, 5, 'm1', 'exception'), manuel(7, 6, 'envoye'), dec(2, 7, 'm1', 'exception')]), []);
+    assert.deepEqual(exceptionsATraiter([dec(1, 5, 'm1', 'exception'), manuel(7, 6, 'envoye'), dec(2, 7, 'm2', 'exception')]), [un(2, 7)], 'un message neuf reste à traiter');
+  });
+
   it('deux exceptions sans réponse : les deux, dans l\'ordre du temps ; une réponse entre elles ne retire que la première', () => {
     assert.deepEqual(exceptionsATraiter([dec(2, 6, 'm2', 'exception'), dec(1, 5, 'm1', 'exception')]), [un(1, 5), un(2, 6)]);
     assert.deepEqual(exceptionsATraiter([dec(1, 5, 'm1', 'exception'), envoi(9, 6, 1), dec(2, 7, 'm2', 'exception')]), [un(2, 7)]);

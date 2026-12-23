@@ -72,6 +72,8 @@ import { adresseShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
 import { Rembourser } from './rembourser.tsx';
+import { LitigeDemande } from './litige.tsx';
+import { litigesDeLaDemande, tableLitigesPresente } from '../../../../../store/litiges.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from '../../remboursements/commandes-remboursement.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 import { gestesDuDossier } from '../../../../../store/gestes.ts';
@@ -207,6 +209,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const pLues = lireCartes(db, fils).catch(() => []);
   const pEchantillon = lireCartesAVerifierGardees(db, new Date()).catch(() => []);
   const pFiches = fichesDuDossier(db, d.id).catch(() => null);
+  // Litiges Futurlog notés (LITIGES-FUTURLOG-1222) : table absente ou lecture en échec, le bloc ne s'affiche pas.
+  const pLitiges = tableLitigesPresente(db).then((ok) => (ok ? litigesDeLaDemande(db, d.id, d.commandes) : null)).catch(() => null);
   const pGestes = gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null);
   const pRenvoi = lancee(reglagesRenvoi(db));
   const pValidations = validationsDuDossier(db, d.id).catch(() => []);
@@ -300,6 +304,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
   const fichesRemboursement = await pFiches;
+  const litigesNotes = await pLitiges;
   const [gestesDemande, renvoi] = await Promise.all([pGestes, pRenvoi]);
   const modes = fichesRemboursement === null ? new Map<number, ModeDeFiche>() : await modesDesFiches(db, fichesRemboursement);
   const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement, modes).catch(() => new Map<number, ReponseRendue>());
@@ -335,7 +340,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         marketing={<MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
-        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
+        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><LitigeDemande dossierId={d.id} commandes={d.commandes} litiges={litigesNotes} retour={typeof recherche.litige === 'string' ? recherche.litige : null} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

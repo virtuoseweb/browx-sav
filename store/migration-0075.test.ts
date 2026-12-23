@@ -18,13 +18,14 @@ const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
 
 describe('migration 0075 : fichier, journal et schéma', () => {
-  it('deux ordres additifs ; liste du CHECK égale aux faits de la voie C sans piece_recue ; le schéma dit la même contrainte', () => {
+  it('deux ordres additifs ; liste du CHECK égale aux faits de la voie C, sauf ceux du seul passage qui répond ; le schéma dit la même contrainte', () => {
     const ordres = montee(SQL).split('--> statement-breakpoint').map((x) => x.trim()).filter((x) => x !== '');
     assert.equal(ordres.length, 2);
     assert.equal(ordres[0], 'ALTER TABLE "simulations" ADD COLUMN IF NOT EXISTS "faits_redaction" text[];');
     const liste = [...(/<@ array\[([^\]]*)\]/.exec(ordres[1]!)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1]!);
     assert.deepEqual(liste, [...FAITS_REDACTION_BASE]);
-    assert.deepEqual([...FAITS_REDACTION_BASE], Object.keys(FAITS_REDACTION).filter((f) => f !== 'piece_recue'));
+    assert.deepEqual([...FAITS_REDACTION_BASE], Object.keys(FAITS_REDACTION).filter((f) => !['piece_recue', 'commande_connue', 'suivi_joint', 'remboursement_annonce', 'commande_remboursee',
+      'retour_en_route', 'retour_arrive', 'retours_partiels', 'casse_a_documenter', 'casse_photo_recue', 'remboursement_choisi'].includes(f)));
     assert.match(ordres[1]!, /cardinality\("simulations"\."faits_redaction"\) <= 7/);
     assert.doesNotMatch(montee(SQL), /\b(DELETE|UPDATE|INSERT|TRUNCATE|DROP)\b/);
     assert.match(lire('./schema-simulations.ts'), /check\('simulations_faits_redaction', sql`\$\{t\.faitsRedaction\} is null or \(cardinality\(\$\{t\.faitsRedaction\}\) <= 7 and \$\{t\.faitsRedaction\} <@ array\[\$\{liste\(FAITS_REDACTION_BASE\)\}\]::text\[\]\)`\)/);

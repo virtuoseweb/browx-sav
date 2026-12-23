@@ -208,7 +208,7 @@ export async function faitsFreresDuManuel(db: Pick<Db, 'execute'>, id: number, d
 export function requeteFilsReprisSansNumero(id: number, depuis: Date): SQL {
   return sql`select distinct "rs_d"."fil_id" as "fil_id" from "envois" as "rs_e"
     inner join "decisions" as "rs_d" on "rs_d"."demandeur_hache" = "rs_e"."demandeur_hache" and "rs_d"."fil_id" <> "rs_e"."fil_id"
-    where "rs_e"."id" = ${id} and "rs_e"."demandeur_hache" is not null and "rs_d"."motif" = 'fil_humain' and cardinality("rs_d"."numeros_extraits") = 0
+    where "rs_e"."id" = ${id} and "rs_e"."demandeur_hache" is not null and "rs_d"."motif" in ('fil_humain', 'relance_dossier_suivi') and cardinality("rs_d"."numeros_extraits") = 0
       and "rs_d"."decide_le" >= ${iso(depuis)}
     order by 1`;
 }

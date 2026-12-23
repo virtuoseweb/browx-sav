@@ -50,6 +50,7 @@ export interface LectureEnquete {
   enquete: EnqueteLue | null; // dernière version écrite pour le dossier
   derniereDecisionId: number | null; // dernière décision du dossier, même ordre que le passage
   traitee: boolean; // demande close, ou dernière décision marquée « C'est réglé » (après la décision)
+  repondueParIA?: boolean; // RESUME-REPONSE-IA-1222 : réponse de l'IA (voie C) partie pour la dernière décision
 }
 
 export interface EnqueteEquipe {
@@ -83,7 +84,9 @@ export function faitEnMots(id: string): string | null {
 }
 
 // Contexte du rendu : `traitee` tait l'action et la réponse type ; `lignesCommande` (la page rend des lignes par commande) écarte leurs faits.
-export interface ContexteEnquete { traitee: boolean; lignesCommande: boolean }
+// `repondueParIA` : les deux actions qui demandent de répondre deviennent « l'IA a répondu, reste-t-il un geste ? » ; les autres (réclamation…) restent.
+export interface ContexteEnquete { traitee: boolean; lignesCommande: boolean; repondueParIA?: boolean }
+const ACTIONS_DE_REPONSE: ReadonlySet<string> = new Set<ActionEnquete>(['reprise_equipe', 'repondre_client']);
 
 // L'enquête en mots ; null si son état n'a pas de mot (rien de partiel : sans état, pas de panneau).
 export function enqueteEnMots(e: EnqueteLue, c: ContexteEnquete): EnqueteEquipe | null {
@@ -106,7 +109,8 @@ export function enqueteEnMots(e: EnqueteLue, c: ContexteEnquete): EnqueteEquipe 
     // « indetermine » dit déjà l'incertitude : jamais suivi de « à confirmer ».
     aConfirmer: e.etat !== 'indetermine' && !(e.confiance >= SEUIL_A_CONFIRMER),
     faits,
-    action: !c.traitee && possede(ACTIONS, e.prochaineAction) ? ACTIONS[e.prochaineAction as ActionEnquete] : null,
+    action: c.traitee || !possede(ACTIONS, e.prochaineAction) ? null
+      : c.repondueParIA === true && ACTIONS_DE_REPONSE.has(e.prochaineAction) ? ENQUETE_EQUIPE.repondueParIA : ACTIONS[e.prochaineAction as ActionEnquete],
     modele,
     luLe: e.luLe,
   };
@@ -136,5 +140,5 @@ export function lignesAPlat(l: LignesEnquete, avecHeure = true): string[] {
 // Tout le chemin : la lecture, les gardes, puis les mots ; null : aucun panneau.
 export function enqueteDeLaDemande(l: LectureEnquete | null, lignesCommande: boolean): EnqueteEquipe | null {
   const e = enqueteAffichable(l);
-  return e === null ? null : enqueteEnMots(e, { traitee: l!.traitee, lignesCommande });
+  return e === null ? null : enqueteEnMots(e, { traitee: l!.traitee, lignesCommande, repondueParIA: l!.repondueParIA === true });
 }
