@@ -357,8 +357,8 @@ async function lireUneFois(config: ConfigPortail, url: string, init: RequestInit
   return corps.Data;
 }
 
-// Liste paginée, au plus `pagesMax` pages de LIMITE_PAGE_PORTAIL tickets, dans l'ordre rendu par le portail (ordre par défaut INCONNU : hypothèse
-// ouverte, les plus récents d'abord n'est pas vérifié). Arrêt sur une page courte ou vide, ou à `pagesMax`, JAMAIS sur le total : `TotalRequests`
+// Liste paginée, au plus `pagesMax` pages de LIMITE_PAGE_PORTAIL tickets, dans l'ordre rendu par le portail : création décroissante, mesurée le
+// 2026-12-23 sur 450 tickets lus (n° 101087 et plus lus, 101075 et moins non lus ; les dates de mise à jour se chevauchent), jamais documentée. Arrêt sur une page courte ou vide, ou à `pagesMax`, JAMAIS sur le total : `TotalRequests`
 // annonçait 49 quand le portail rendait au moins 500 tickets (mesure du 2026-11-23), il est lu (forme) mais ne borne rien. `suiteInconnue` : arrêt à
 // `pagesMax` sur une page pleine, le nombre de pages restantes est inconnu.
 // PORTAIL-PAGE-EN-PANNE-1223 (production, 23 décembre 2026 : la page 53 en HTTP 500 trois fois de suite perdait les 52 lues) : une panne passagère qui dure sur une
