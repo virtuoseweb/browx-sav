@@ -31,7 +31,7 @@ registerHooks({
   },
 });
 type P = { attentes: readonly DossierEnAttente[] | null; libelles?: ReadonlyMap<number, string>; fiches: readonly FicheLue[] | null; maintenant: Date };
-const { SuiviClienteVue, attentesDe } = await import(new URL('../components/suivi-cliente.tsx', import.meta.url).href) as { SuiviClienteVue: ComponentType<P>; attentesDe: (l: readonly DossierEnAttente[], ids: readonly number[]) => DossierEnAttente[] };
+const { SuiviClienteVue } = await import(new URL('../components/suivi-cliente.tsx', import.meta.url).href) as { SuiviClienteVue: ComponentType<P> };
 const rendre = (p: P): string => renderToStaticMarkup(createElement(SuiviClienteVue, p));
 const MAINTENANT = new Date('2026-11-19T14:00:00Z');
 const j = (n: number) => new Date(MAINTENANT.getTime() - n * 86_400_000);
@@ -53,10 +53,10 @@ describe('suivi de la cliente : rendu', () => {
     assert.match(html, /data-fiche="3" data-etat="a_faire_shopify"><a [^>]*href="\/dossiers\/7"[^>]*><span class="dm-ligne-nom">Commande #15400 · 12,50\s€<\/span><span class="dm-ligne-sujet">Suivi du colis<\/span>[^]*il y a 1 jour[^]*À faire dans Shopify/);
     assert.match(html, /data-fiche="2" data-etat="sans_objet"><a [^>]*href="\/dossiers\/9"[^>]*><span class="dm-ligne-nom">Commande #15401<\/span>[^]*aujourd’hui[^]*Plus lieu d’être/);
   });
-  it('les attentes du service réduites à ses demandes', () => {
-    const a = (dossierId: number): DossierEnAttente => ({ dossierId, attenteDe: 'cliente', depuis: j(1), gelee: false, source: 'liste' });
-    assert.deepEqual(attentesDe([a(1), a(2), a(3)], [3, 1]).map((x) => x.dossierId), [1, 3]);
-    assert.deepEqual(attentesDe([a(1)], []), []);
+  it('ATTENTES-FICHE-1223 : une demande « À vous de répondre » est dite « Votre réponse », « À vous » ; l’aide sur Futurlog et les clientes n’y est pas', () => {
+    const html = rendre({ attentes: [{ dossierId: 12, attenteDe: 'equipe', depuis: j(1), gelee: false, source: 'liste' }], libelles: new Map([[12, 'Annulation']]), fiches: [], maintenant: MAINTENANT });
+    assert.match(html, /data-attente="equipe" data-demande="12"><a href="\/dossiers\/12">[^]*Annulation[^]*Votre réponse<[^]*depuis 1 jour[^]*À vous</);
+    assert.doesNotMatch(html, /Rien n’attend pour elle|data-attentes-aide/);
   });
   it('états vides et illisibles, dits en mots', () => {
     const vide = rendre({ attentes: [], fiches: [], maintenant: MAINTENANT });
@@ -69,13 +69,15 @@ describe('suivi de la cliente : rendu', () => {
   it('branché dans les deux fiches ; une empreinte valide sans demande a un état vide, jamais une page introuvable', () => {
     const empreinte = readFileSync(new URL('../app/(app)/clients/[empreinte]/page.tsx', import.meta.url), 'utf8');
     const shopify = readFileSync(new URL('../app/(app)/clients/shopify/[id]/page.tsx', import.meta.url), 'utf8');
-    assert.equal((empreinte.match(/<SuiviCliente ids=\{dossiers\.map\(\(d\) => d\.id\)\}/g) ?? []).length, 2, 'vue de l’équipe et de l’administration');
+    // FICHE-COMMUNE-1223 : une seule vue pour les deux rôles, les détails techniques repliés pour l'administration seule.
+    assert.equal((empreinte.match(/<SuiviCliente ids=\{dossiers\.map\(\(d\) => d\.id\)\}/g) ?? []).length, 1);
+    assert.match(empreinte, /\{role === 'admin' && <DetailsTechniques /);
     assert.match(shopify, /<SuiviCliente ids=\{visibles\.map\(\(d\) => d\.id\)\}/);
     assert.match(empreinte, /if \(propres\.length === 0\) return <SansDemande \/>;/);
     assert.doesNotMatch(empreinte, /length === 0\) notFound\(\)/);
-    // CRM-FICHE-EMPREINTE-RELIEE : les autres adresses du même client Shopify, et la phrase qui le dit, dans les deux vues.
+    // CRM-FICHE-EMPREINTE-RELIEE : les autres adresses du même client Shopify, et la phrase qui le dit.
     assert.match(empreinte, /empreintesReliees\(base\(\)\.db, empreinte\)/);
-    assert.equal((empreinte.match(/FICHE_CLIENTE\.autresAdressesIncluses/g) ?? []).length, 2, 'vue de l’équipe et de l’administration');
+    assert.equal((empreinte.match(/FICHE_CLIENTE\.autresAdressesIncluses/g) ?? []).length, 1);
   });
   it('revue adverse : la fiche d’une cliente ne dit pas la phrase de l’onglet (ni « cet onglet », ni le Journal du jour)', () => {
     const html = rendre({ attentes: [{ dossierId: 9, attenteDe: 'cliente', depuis: j(2), gelee: false, source: 'liste' }], fiches: [], maintenant: MAINTENANT });

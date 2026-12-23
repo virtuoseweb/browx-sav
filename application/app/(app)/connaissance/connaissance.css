@@ -27,7 +27,7 @@
 .kc-formulaire .champ { height: 40px; width: 100%; }
 .kc-formulaire textarea.champ { height: auto; padding-top: var(--e-2); padding-bottom: var(--e-2); line-height: 20px; resize: vertical; }
 .kc-version-texte > summary { cursor: pointer; color: var(--body); }
-.kc-version-texte[open] { display: grid; gap: var(--e-2); }
+.kc-version-texte > :not(summary) { margin-top: var(--e-2); }
 .kc-version-texte p { white-space: pre-line; }
 .kc-sources li { overflow-wrap: anywhere; }
 .kc-details > summary { cursor: pointer; }

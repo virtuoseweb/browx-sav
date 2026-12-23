@@ -138,8 +138,10 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
   intitulé « Espace Simon » (`caption` en `body`), seul groupe titré, dont les lignes portent les compteurs : à droite de la ligne
   (exceptions urgentes sur 7 jours, alertes non acquittées), `caption`, chiffres tabulaires, famille `etat-echec` ou `etat-attention`,
   absent à zéro, « ? » en échec si la lecture échoue.
-- **Détails techniques** : bloc repliable (`<details>`, carte de rayon 8 px, titre « Détails techniques ») réservé à l'administration ; il
-  porte codes, motifs, règles, modèles, fils et empreintes. Il n'est jamais rendu pour l'équipe, même replié : le vérificateur des mots
+- **Détails techniques** : bloc repliable (`<details className="dm-details">`, `app/globals.css`), posé en bas de page sous un filet `hairline`,
+  chevron à gauche, titre « Détails techniques » puis, en `body`, ce qu'il contient ; un seul motif pour tous les écrans (revue de design du
+  2026-12-23, remplace la carte sans chevron de l'accueil et des clientes). Réservé à l'administration et replié à l'ouverture : l'écran
+  d'équipe se lit d'abord, le même pour les deux rôles. Il porte codes, motifs, règles, modèles, fils et empreintes. Il n'est jamais rendu pour l'équipe, même replié : le vérificateur des mots
   (`scripts/verifier-mots-equipe.ts`) échoue s'il le trouve dans une page de l'équipe.
 - **Panneau de l'agent** (« Demander à l'agent ») : au bureau, panneau fixe de 420 px à droite, posé **sous la barre** (haut à 56 px, jusqu'au
   bas de la fenêtre), fond `canvas`, sans rayon, niveau 5, non modal : la page reste utilisable ; il s'ouvre depuis le champ unique, le

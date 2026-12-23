@@ -1,11 +1,12 @@
 /* Écran Aujourd'hui (lot U3, docs/ux-equipe.md §3.1). Jetons et classes de docs/design.md (app/globals.css) ; ce fichier n'ajoute que la mise
    en page de l'écran. Une colonne de lecture (760 px au plus) : c'est une note du matin, pas un tableau de bord ; les lignes de texte restent
-   sous 80 caractères. Les détails techniques de l'administration, ajoutés par la page, gardent toute la largeur. */
+   sous 80 caractères. Les détails techniques de l'administration, ajoutés par la page et repliés, gardent toute la largeur. */
 
 .aujourdhui { display: grid; gap: var(--e-6); max-width: 760px; min-width: 0; }
 
-/* Salutation et date : le titre de la page, la date à droite sur la même ligne (au téléphone, dessous). */
-.aj-entete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-4); }
+/* Salutation et date dessous, d'un bloc ; le geste de la page à droite (au téléphone, dessous). */
+.aj-titre { display: grid; gap: var(--e-1); min-width: 0; }
+.aj-entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-1) var(--e-4); }
 .aj-date { margin: 0; color: var(--body); }
 
 /* Phrase longue d'état : l'équipière parle, en body-md. En pause ou illisible : un avis de la famille échec (§7, États du SAV). */
@@ -69,10 +70,6 @@
 .aj-colis > summary:hover { text-decoration: underline; text-underline-offset: 2px; }
 .aj-colis-autres { color: var(--body); }
 .aj-colis-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-1) var(--e-3); max-width: 320px; }
-
-/* Détails techniques de l'administration : séparés de l'écran de l'équipe par un filet. */
-.aj-details { padding-top: var(--e-6); border-top: 1px solid var(--hairline); gap: var(--e-4); }
-.aj-details .entete-section h3 { margin: 0; }
 
 /* Téléphone (§8) : tout en une colonne ; le bouton prend la largeur et 44 px de haut (cible tactile). */
 @media (max-width: 600px) {

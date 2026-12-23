@@ -864,6 +864,7 @@ export const ATTENTES_CONVERSATION = {
   nomEnCours: 'Recherche du nom',
   illisible: 'Les attentes du service n’ont pas pu être lues.',
   type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
+  votreReponse: 'Votre réponse', // ATTENTES-FICHE-1223 : une demande « À vous de répondre », sur la fiche de la cliente
   qui: { cliente: 'La cliente', futurlog: 'Futurlog', equipe: 'À vous', evenement: 'Le service' },
   prise: 'votre équipe s’en occupe',
   demande: 'Demande', // sujet inconnu : jamais un numéro de demande

@@ -541,8 +541,10 @@ export function Aujourdhui({ role, prenom, maintenant, recents = false, reglages
   return (
     <div className="aujourdhui">
       <header className="aj-entete">
-        <h1 className="display-md">{salutation(prenom)}</h1>
-        <p className="aj-date"><time dateTime={maintenant.toISOString()}>{dateDuJour(maintenant)}</time></p>
+        <div className="aj-titre">
+          <h1 className="display-md">{salutation(prenom)}</h1>
+          <p className="aj-date"><time dateTime={maintenant.toISOString()}>{dateDuJour(maintenant)}</time></p>
+        </div>
         {/* Passage forcé (PASSAGE-FORCE-1215) : relit Gmail, Futurlog et Shopify maintenant, avec l'écran de progression. */}
         <form action={toutActualiser} className="aj-actualiser">
           <BoutonAction className="bouton bouton-secondaire">Tout actualiser maintenant</BoutonAction>

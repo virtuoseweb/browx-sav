@@ -15,6 +15,9 @@
 .dm-regle-confirmer summary { cursor: pointer; list-style: none; }
 .dm-regle-confirmer summary::-webkit-details-marker { display: none; }
 .dm-regle-confirmer[open] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+/* Gestes rares d'une demande (rembourser, noter un litige) : leurs boutons sur une ligne ; ouvert, ou avec un message à lire, chacun prend la largeur. */
+.dm-gestes-rares { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--e-2); }
+.dm-gestes-rares > :has(> details[open]), .dm-gestes-rares > :has(> :not(details)) { flex-basis: 100%; }
 .dm-main { color: var(--body); }
 
 .dm-colonnes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-6); align-items: start; }
@@ -154,19 +157,6 @@
 }
 @keyframes dm-entree { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-/* Détails techniques (administration) : replié sous la page, filet en haut. */
-.dm-details { border-top: 1px solid var(--hairline); padding-top: var(--e-4); }
-.dm-details-resume {
-  list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); cursor: pointer; border-radius: var(--r-sm); color: var(--body);
-}
-.dm-details-resume::-webkit-details-marker { display: none; }
-.dm-details-resume::before {
-  content: ''; width: 6px; height: 6px; margin: 0 var(--e-1); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg); transition: transform 120ms; flex: none;
-}
-.dm-details[open] > .dm-details-resume::before { transform: rotate(45deg); }
-.dm-details-resume:hover { color: var(--ink); }
-.dm-details-corps { display: grid; gap: var(--e-6); padding-top: var(--e-4); }
 
 /* --- Liste des demandes --- */
 .dm-liste-outils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); }
@@ -312,13 +302,16 @@
 /* Ancre du retour d'avis (#avis-simulation-N) : sous la barre collante, avec une marge. */
 .dm-service-avis { display: grid; gap: var(--e-2); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
 .dm-service-carte, .dm-message[id] { scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
-.dm-service-avis form { display: grid; gap: var(--e-2); }
+/* « C'est juste » et « À corriger » : deux boutons de même taille sur une ligne ; la correction ouverte prend toute la largeur dessous. */
+.dm-service-avis form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .dm-service-boutons { display: flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
-.dm-service-corriger { display: grid; gap: var(--e-2); }
-.dm-service-corriger summary { cursor: pointer; min-height: var(--cible-tactile); display: flex; align-items: center; }
+.dm-service-corriger[open] { flex-basis: 100%; min-width: 0; }
+/* Contenu déplié : ::details-content est un bloc, une grille posée sur <details> n'écarte pas ses enfants ; la marge le fait partout. */
+.dm-service-corriger > :not(summary), .dm-futurlog-garder > :not(summary) { margin-top: var(--e-3); }
+.dm-service-corriger > summary { width: fit-content; cursor: pointer; list-style: none; }
+.dm-service-corriger > summary::-webkit-details-marker { display: none; }
 /* Choix déjà donné : visible sans lire la phrase (aria-pressed sur « C'est juste », data-choisi sur « À corriger »). */
 .dm-service-boutons .bouton[aria-pressed='true'], .dm-service-corriger[data-choisi] > summary { box-shadow: inset 0 0 0 2px var(--ink); font-weight: 500; }
-.dm-service-corriger[data-choisi] > summary { padding: 0 var(--e-2); border-radius: var(--r-sm); width: fit-content; }
 .dm-service-comparaison { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--e-1) var(--e-3); }
 .dm-service-comparaison dt { font-weight: 500; }
 .dm-service-comparaison dd { margin: 0; }
@@ -345,7 +338,7 @@
 }
 /* TRADUCTION-1215 : message traduit, original replié dessous ; bouton « Traduire » sous un message pas encore traduit. */
 .dm-original { margin-top: var(--e-2); }
-.dm-original summary { cursor: pointer; min-height: var(--cible-tactile); display: flex; align-items: center; }
+.dm-original summary { cursor: pointer; min-height: var(--cible-tactile); display: list-item; align-content: center; }
 [data-traduire] { margin-top: var(--e-2); }
 
 /* REPONSE-PRETE-1216 : réponse préparée posée dans le champ, passages à vérifier surlignés. */
@@ -484,8 +477,6 @@
 .dm-attente[data-envoi-etat='en-cours'] { box-shadow: inset 4px 0 0 var(--warning); }
 .dm-attente[data-envoi-etat='partie'] { box-shadow: inset 4px 0 0 var(--success); background: var(--success-soft); }
 .dm-attente-texte { flex-basis: 100%; margin: 0; padding: var(--e-3); border-radius: var(--r-sm); background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* « À corriger » (Votre avis) a l'allure d'un bouton ; « Envoyer la correction » est noir plein (.bouton-encre, globals.css). */
-.dm-service-corriger > summary { width: fit-content; padding: 0 var(--e-3); border: 1px solid var(--ink); border-radius: var(--r-sm); font-weight: 600; }
 
 /* Notes de la demande (NOTES-EQUIPE-1221) : note de la commande dans Shopify et notes internes de l'équipe, dans la colonne de droite. */
 .dm-notes { gap: var(--e-2); padding: var(--e-3); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
@@ -495,7 +486,7 @@
 .dm-note-ajout summary { cursor: pointer; font-weight: 500; }
 .dm-note-ajout form { display: grid; gap: var(--e-2); margin-top: var(--e-2); justify-items: start; }
 .dm-note-ajout .champ-etiquete, .dm-note-ajout textarea { width: 100%; }
-@media (max-width: 600px) { .dm-note-ajout summary, .dm-note-pied button { min-height: var(--cible-tactile); } .dm-note-ajout summary { display: flex; align-items: center; } }
+@media (max-width: 600px) { .dm-note-ajout summary, .dm-note-pied button { min-height: var(--cible-tactile); } .dm-note-ajout summary { display: list-item; align-content: center; } }
 
 /* Produits cochables d'un message à Futurlog. */
 .dm-pleine { flex-basis: 100%; min-width: 0; }

@@ -34,22 +34,22 @@ describe('profil de la cliente', () => {
 describe('horloge des passages (heure de Paris)', () => {
   it('heures et moments en heure de Paris, quel que soit le fuseau', () => {
     const d = new Date('2026-12-21T18:30:00Z'); // 19 h 30 à Paris (hiver)
-    assert.equal(heureParis(d), '19 h 30');
-    assert.equal(heureParis(new Date('2026-12-21T10:00:00Z')), '11 h');
-    assert.equal(momentParis(new Date('2026-12-22T10:00:00Z'), d), 'demain à 11 h');
+    assert.equal(heureParis(d), '19\u00a0h\u00a030');
+    assert.equal(heureParis(new Date('2026-12-21T10:00:00Z')), '11\u00a0h');
+    assert.equal(momentParis(new Date('2026-12-22T10:00:00Z'), d), 'demain à 11\u00a0h');
   });
   it('dans combien de temps', () => {
     assert.equal(dansCombien(30_000), 'dans moins d’une minute');
-    assert.equal(dansCombien(12 * 60_000), 'dans 12 min');
-    assert.equal(dansCombien(125 * 60_000), 'dans 2 h 05');
+    assert.equal(dansCombien(12 * 60_000), 'dans 12\u00a0min');
+    assert.equal(dansCombien(125 * 60_000), 'dans 2\u00a0h\u00a005');
   });
   it('lundi soir après 19 h 30 : prochain passage demain à 11 h ; dernier passage en cours pendant 15 minutes', () => {
     const maintenant = new Date('2026-12-21T18:40:00Z'); // lundi 19 h 40 à Paris
     const h = horlogePassages(maintenant, new Date('2026-12-21T18:30:00Z'));
-    assert.equal(h.maintenant, '19 h 40');
-    assert.equal(h.dernier, 'aujourd’hui à 19 h 30');
+    assert.equal(h.maintenant, '19\u00a0h\u00a040');
+    assert.equal(h.dernier, 'aujourd’hui à 19\u00a0h\u00a030');
     assert.equal(h.enCours, true);
-    assert.equal(h.prochain, 'demain à 11 h, dans 15 h 20');
+    assert.equal(h.prochain, 'demain à 11\u00a0h, dans 15\u00a0h\u00a020');
     assert.equal(horlogePassages(new Date('2026-12-21T19:00:00Z'), new Date('2026-12-21T18:30:00Z')).enCours, false);
     assert.equal(horlogePassages(maintenant, null).dernier, null);
   });

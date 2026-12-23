@@ -38,7 +38,7 @@
   .md-boutons .bouton, .md-enregistrer, .md-version form .bouton { width: 100%; min-height: var(--cible-tactile); }
   .md-lien { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
   .md-editeur .rg-case { min-height: var(--cible-tactile); align-items: center; }
-  summary { min-height: var(--cible-tactile); display: flex; align-items: center; }
+  summary { min-height: var(--cible-tactile); display: list-item; align-content: center; } /* list-item : le triangle natif reste */
 }
 
 /* Lot L13 : à 320 px, ni le marqueur de la version active (auteur et date, `nowrap` du marqueur), ni le chemin du fichier du dépôt, ni l'empreinte ne doivent
@@ -54,7 +54,7 @@
 .rt-groupe-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .rt-groupe-tete h2 { margin: 0; }
 .rt-liste { list-style: none; margin: 0; padding: 0; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); overflow: hidden; }
-.rt-liste li + li { border-top: 1px solid var(--hairline); }
+.rt-liste > li + li { border-top: 1px solid var(--hairline); }
 .rt-ligne { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-4); min-height: 48px; padding: var(--e-3) var(--e-4); color: var(--ink); text-decoration: none; }
 .rt-ligne:hover { background: var(--canvas-soft-2); }
 .rt-ligne:focus-visible { outline-offset: -2px; }
@@ -115,7 +115,7 @@
 .rt-motif .champ-etiquete { flex: 1 1 280px; }
 .rt-motif .champ { width: 100%; }
 .rt-motif-aide { flex-basis: 100%; }
-.rt-equipe-gerer > summary { cursor: pointer; color: var(--body); display: inline-flex; align-items: center; }
+.rt-equipe-gerer > summary { cursor: pointer; color: var(--body); display: list-item; align-content: center; }
 .rt-equipe-gerer[open] > summary { margin-bottom: var(--e-2); }
 .rt-depart-texte { max-height: 220px; overflow: auto; padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--canvas-soft); box-shadow: var(--o-1); }
 @media (max-width: 600px) {
@@ -128,8 +128,8 @@
 .ct-filtre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); margin-bottom: var(--e-4); }
 .ct-manques { margin: var(--e-1) 0 0; padding-left: var(--e-6); display: grid; gap: var(--e-1); font-size: 14px; line-height: 20px; color: var(--body); }
 .ct-ligne { display: grid; gap: var(--e-1); }
-/* Marqueurs à personnaliser d'un modèle appris (voie C) : la liste imbriquée dans une ligne de .rt-liste ne reprend pas son filet entre lignes. */
-.rt-equipe-ligne .ct-manques li + li { border-top: 0; }
+/* Ce qu'il manque, sous une ligne du catalogue : aligné sur le nom de la réponse, jamais collé au bord de la carte. */
+.ct-detail { padding: 0 var(--e-4) var(--e-3); }
 .rt-equipe-ligne [data-ne-part-pas] { margin-top: var(--e-1); }
 .ct-validation { max-width: 760px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); }
 @media (max-width: 600px) {
@@ -148,7 +148,7 @@
 
 /* Toutes les informations des textes (components/informations-textes.tsx) : repliées par défaut, une ligne par information. */
 .it-cadre { display: grid; gap: var(--e-2); margin-block-start: var(--e-3); }
-.it-cadre > summary { cursor: pointer; min-height: var(--cible-tactile); display: flex; align-items: center; }
+.it-cadre > summary { cursor: pointer; min-height: var(--cible-tactile); display: list-item; align-content: center; }
 .it-groupe { display: grid; gap: var(--e-1); }
 .it-titre { margin: var(--e-2) 0 0; font-size: inherit; font-weight: 600; }
 .it-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }

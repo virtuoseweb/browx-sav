@@ -80,8 +80,10 @@ describe('section « Ce que le service attend » (VUE-ATTENTES-CONVERSATION)', (
     assert.doesNotMatch(seule, /<ul/, 'rien à lister : aucune liste vide');
   });
 
-  it('comptes par attente, dans l’ordre équipe, cliente, Futurlog, événement', () => {
-    const html = rendre([...l, a(11, 'cliente', 1)]);
+  it('onglet : comptes par attente, dans l’ordre équipe, cliente, Futurlog, événement ; la fiche d’une cliente ne les répète pas (FICHE-SANS-DOUBLON-1223)', () => {
+    const attentes = [...l, a(11, 'cliente', 1)];
+    assert.doesNotMatch(rendre(attentes), /data-attente-compte/);
+    const html = renderToStaticMarkup(createElement(mod.AttentesConversation, { attentes, maintenant: MAINTENANT, tri: 'recentes', cadre: 'onglet' }));
     assert.deepEqual([...html.matchAll(/data-attente-compte="(\w+)"><dt>[^<]*<\/dt><dd>(\d+)/g)].map((m) => `${m[1]}=${m[2]}`), ['equipe=1', 'cliente=2', 'futurlog=1', 'evenement=1']);
   });
 

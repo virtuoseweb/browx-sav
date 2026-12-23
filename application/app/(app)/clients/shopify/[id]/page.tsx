@@ -152,9 +152,9 @@ function DetailsTechniques({ f, activiteLue, a, dossiers, futurlog, depuis, main
   const ouverts = dossiers.filter((d) => estOuvert(d, maintenant));
   const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
   return (
-    <details className="carte fc-details" data-details-techniques>
-      <summary className="fort">Détails techniques</summary>
-      <div className="pile">
+    <details className="dm-details" data-details-techniques>
+      <summary className="dm-details-resume"><span className="fort">Détails techniques</span><span className="secondaire">identifiants, dossiers et tickets</span></summary>
+      <div className="dm-details-corps">
         <dl className="paires-ligne">
           <div><dt>Identifiant</dt><dd className="code">{c.id}</dd></div>
           <div><dt>Tags</dt><dd><Tags tags={c.tags} /></dd></div>

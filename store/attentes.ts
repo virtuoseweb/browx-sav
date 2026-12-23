@@ -16,7 +16,8 @@ type Lecteur = Pick<Db, 'select'>;
 // ouverts seulement : conversations avec une attente (une réclamation ouverte compte en attente de Futurlog depuis son ouverture, même sous une question
 // à la cliente), et tickets Futurlog sans réponse (`cree`, ou `prevu` et `ambigu` d'issue inconnue), qui existent avant toute conversation.
 // `source` : la conversation (tranche 3c, en ombre aujourd'hui) ou un ticket Futurlog sans réponse ; `liste` : la demande du groupe « En attente de la
-// cliente » de la liste (application/lib/demandes-base.ts lireAttentesDuService), jamais produite ici.
+// cliente » de la liste (application/lib/demandes-base.ts lireAttentesDuService), ou, sur la fiche d'une cliente, sa demande « À vous de répondre » ou chez
+// Futurlog (lireAttentesDeLaCliente) ; jamais produite ici.
 // `fiche` (H9, tranche 5) : fiche de remboursement réelle ouverte (store/remboursements.ts), « un geste de votre équipe », sauf si la conversation de la même
 // demande attend déjà l'équipe (comptée une fois).
 export interface DossierEnAttente { dossierId: number; attenteDe: Exclude<AttenteDe, 'aucune'>; depuis: Date; gelee: boolean; source: 'conversation' | 'ticket' | 'fiche' | 'liste' }

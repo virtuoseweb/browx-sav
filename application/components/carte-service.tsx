@@ -101,8 +101,8 @@ function Avis({ c, dossierId, retour }: { c: CarteVue; dossierId: number; retour
           <button type="submit" name="verdict" value="juste" formNoValidate className="bouton bouton-secondaire" aria-pressed={juste} data-choisi={juste ? '' : undefined}>{CARTE.juste}</button>
         </div>
         <details className="dm-service-corriger" open={mon?.verdict === 'a_corriger' || correctionRefusee} data-choisi={mon?.verdict === 'a_corriger' ? '' : undefined}>
-          <summary>{CARTE.aCorriger}</summary>
-          <label className="champ-etiquete"><span className="caption-mono secondaire">{CARTE.quAuraitIlFallu}</span>
+          <summary className="bouton bouton-secondaire">{CARTE.aCorriger}</summary>
+          <label className="champ-etiquete"><span className="dm-etiquette">{CARTE.quAuraitIlFallu}</span>
             {/* required : « À corriger » sans choix est arrêté par le navigateur, le texte saisi reste ; « C'est juste » a formNoValidate. */}
             <select name="attendu" className="champ" required defaultValue={(correctionRefusee ? retour.attendu : null) ?? mon?.attendu ?? ''}>
               <option value="">{CARTE.choisir}</option>
@@ -112,7 +112,7 @@ function Avis({ c, dossierId, retour }: { c: CarteVue; dossierId: number; retour
             </select>
           </label>
           {/* Lot S2 : la phrase de 280 caractères devient « Ce que vous auriez fait à la place » (consigne, 1 000 caractères) ; une ancienne note la préremplit. */}
-          <label className="champ-etiquete"><span className="caption-mono secondaire">{CORRECTION.champTexte}</span>
+          <label className="champ-etiquete"><span className="dm-etiquette">{CORRECTION.champTexte}</span>
             <textarea name="texte" className="champ sv-correction-champ" rows={4} maxLength={TEXTE_CONSIGNE_MAX} defaultValue={corr.texte ?? mon?.note ?? ''}
               autoComplete="off" aria-describedby={`aide-texte-${c.cle}`} />
             <span className="caption secondaire" id={`aide-texte-${c.cle}`}>{CORRECTION.aideTexte}</span>

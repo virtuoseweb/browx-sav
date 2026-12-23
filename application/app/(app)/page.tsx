@@ -143,22 +143,24 @@ async function DerniersPassages() {
   );
 }
 
-// Détails techniques de l'administration : l'ancien tableau de bord, inchangé.
+// Détails techniques de l'administration : l'ancien tableau de bord, replié (docs/design.md) : l'équipe partage ce compte et n'en a pas l'usage.
 function DetailsTechniques() {
   return (
-    <section className="section aj-details" aria-labelledby="titre-details">
-      <h2 id="titre-details" className="display-sm">Détails techniques</h2>
-      <Suspense fallback={<SqueletteCartes />}>
-        <Synthese />
-      </Suspense>
-      <div className="entete-section">
-        <h3 id="titre-passages" className="carte-libelle">Derniers passages</h3>
-        <Link href="/passages">Tous les passages</Link>
+    <details className="dm-details" data-details-techniques>
+      <summary className="dm-details-resume"><span className="fort">Détails techniques</span><span className="secondaire">synthèse et derniers passages</span></summary>
+      <div className="dm-details-corps">
+        <Suspense fallback={<SqueletteCartes />}>
+          <Synthese />
+        </Suspense>
+        <div className="entete-section">
+          <h2 id="titre-passages" className="carte-libelle">Derniers passages</h2>
+          <Link href="/passages">Tous les passages</Link>
+        </div>
+        <Suspense fallback={<SqueletteTableau />}>
+          <DerniersPassages />
+        </Suspense>
       </div>
-      <Suspense fallback={<SqueletteTableau />}>
-        <DerniersPassages />
-      </Suspense>
-    </section>
+    </details>
   );
 }
 
