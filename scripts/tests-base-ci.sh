@@ -157,7 +157,7 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
-    jobs/parcours/redaction-envoi.test.ts) echo 41 ;;
+    jobs/parcours/redaction-envoi.test.ts) echo 42 ;;
     jobs/parcours/suite-futurlog.test.ts) echo 7 ;;
     jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;

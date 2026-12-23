@@ -1412,7 +1412,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     compter(`redaction_commande_ancree_${ecrite!.source}`);
     o.commandeAncree?.(ecrite!.numero);
   }
-  const faits = faitsDisponibles(d.entree, f);
+  // Annulée : jamais dit pour une commande que le routeur n'avait pas retenue (dossier 711 : l'équipe la refait, la cliente confirmait seulement son adresse).
+  const faits = faitsDisponibles(d.entree, f).filter((x) => f === lus || x !== 'commande_annulee');
   const pieceRecue = levees.some((l) => l.startsWith('piece_lue_'));
   if (pieceRecue) faits.push('piece_recue');
   if (commandeConnue(d.entree, f)) faits.push('commande_connue');

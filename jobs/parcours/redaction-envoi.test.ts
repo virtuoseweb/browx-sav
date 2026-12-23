@@ -481,6 +481,16 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
   });
 
+  it('31 quater. commande annulée, la cliente parle d\'autre chose : l\'IA ne le sait pas et ne peut pas l\'écrire', async () => {
+    const i = await jouer({
+      ...NOUVELLES, redaction: redige('Merci pour votre message. Nous vous confirmons que votre commande a bien été annulée.', { faits_cites: ['commande_annulee'] }),
+      prefixe: conversation(PREMIER, { etat: 6, commande: { annuleeLe: new Date(Date.now() - 86_400_000).toISOString() } }),
+    });
+    assert.equal(i.comptes.redaction_commande_ancree_conversation, 1, JSON.stringify(i.comptes));
+    assert.doesNotMatch(faitsDonnes(i), /annulée/);
+    assert.equal(i.m.envoyes.length, 0, JSON.stringify(i.comptes));
+  });
+
   const REMBOURSEE = 'Le remboursement de votre commande a bien été effectué de notre côté. Il apparaît sur votre compte selon les délais de votre banque.';
   const QUAND = {
     textes: ['Bonjour, quand vais-je recevoir mon remboursement ?'], sortie: { intention: 'autre_sav' as const, passages: ['quand vais-je recevoir mon remboursement'] },

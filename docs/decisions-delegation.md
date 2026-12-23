@@ -1623,6 +1623,7 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - La décision du routeur ne change pas ; ses refus (identité infirmée, n° douteux, autre n° retenu) tiennent. La ligne d'envoi porte ce n° : l'état et le lien sont relus à l'envoi, comme avant. Shopify en panne : rédigé sans, compté.
 - Fait `commande_remboursee` : remboursement entier (`REFUNDED`) de 14 jours au plus à la date du message. Phrase fermée tirée de T114, sans montant ni date. Partiel ou plus ancien : à l'équipe. Jamais appris comme modèle.
 - Trou fermé : « le remboursement de votre commande a bien été effectué » et « nous avons effectué votre remboursement » passaient le filtre sans preuve (seul le juge les arrêtait).
+- « Annulée » n'est jamais dit pour cette commande : au dossier 711, la cliente confirmait son adresse pour un renvoi et l'essai lui annonçait une annulation.
 - Commande absente de la lecture de Futurlog (état 0) : plus jamais dite « en préparation ».
 
 ## LITIGES-FUTURLOG-1222 (2026-12-22, demande de Brow.X)
