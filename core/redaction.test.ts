@@ -884,10 +884,33 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     assert.deepEqual([undefined, lue('photo_colis_etiquette'), lue('capture_ecran', true), lue('facture'), { lues: [], nonLue: 'pdf_long' }, { lues: [], nonLue: null }].map(photoDuProduitRecue), [false, false, false, false, false, false]);
   });
 
+  it('retour déjà arrivé : « nous vérifions la réception de votre retour » est refusé, le reste passe (771)', () => {
+    const arrive = new Set(['retour_arrive']);
+    for (const t of ['Nous vérifions la réception de votre retour et nous étudions votre demande de remboursement.', 'Nous attendons l’arrivée de votre colis de retour.', 'Nous vérifions actuellement la bonne réception des produits.']) {
+      assert.deepEqual(redemandeDuDejaDonne(t, arrive), ['retour_deja_arrive'], t);
+      assert.deepEqual(redemandeDuDejaDonne(t, new Set(['retour_en_route'])), [], t);
+    }
+    for (const t of ['Votre colis de retour est bien arrivé à notre entrepôt. Nous étudions votre demande de remboursement.', 'Nous vérifions le contenu de votre retour.', 'Nous vous confirmons la réception de votre retour.']) {
+      assert.deepEqual(redemandeDuDejaDonne(t, arrive), [], t);
+    }
+  });
+
+  it('« vous avez bien reçu votre commande » : permis avec le fait commande livrée, refusé sans lui (763)', () => {
+    const c = (corps: string, cites: FaitRedaction[]) => controlerRedaction({ corps, acte: 'information', faitsCites: cites, disponibles: cites, noms: [] }).issue;
+    const t = 'Merci pour votre message. Nous sommes heureux de savoir que vous avez bien reçu toute votre commande.';
+    assert.equal(c(t, ['commande_identifiee', 'commande_livree']), 'ok');
+    assert.equal(c(t, ['commande_identifiee']), 'etat_non_etaye');
+    assert.equal(c('Merci pour votre message. Nous avons bien reçu votre colis.', ['commande_identifiee', 'commande_livree']), 'etat_non_etaye');
+  });
+
   it('politesse : le vœu de fin est retiré, le reste de la réponse part (763)', () => {
     const n = (t: string) => normaliserRedaction(t, 'information').corps;
     assert.equal(n('Merci pour votre message. Nous sommes ravis que vous ayez bien reçu toute votre commande, et nous vous souhaitons une belle journée.'), 'Merci pour votre message. Nous sommes ravis que vous ayez bien reçu toute votre commande.');
     assert.equal(n('Merci pour votre message. Nous vous souhaitons une bonne fin de journée.'), 'Merci pour votre message.');
+    assert.equal(n('Merci pour votre message. Belle journée à vous.'), 'Merci pour votre message.');
+    assert.equal(n('Merci pour votre message. Bonne soirée !'), 'Merci pour votre message.');
+    assert.equal(n('Belle journée à vous.'), 'Belle journée à vous.');
+    assert.equal(n('Merci pour votre message. Belle journée de formation en vue.'), 'Merci pour votre message. Belle journée de formation en vue.');
     assert.equal(n('Merci, vous souhaitez une belle teinte brune.'), 'Merci, vous souhaitez une belle teinte brune.');
     assert.equal(n('Nous vous souhaitons une belle journée.'), 'Nous vous souhaitons une belle journée.');
   });

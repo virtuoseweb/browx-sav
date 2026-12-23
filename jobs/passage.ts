@@ -492,7 +492,7 @@ export interface ContexteDecision {
   // planifie (ligne `REDACTION`) au lieu de rien. Absent : l'exception reste à l'équipe.
   redaction?: RedactionRetenue;
 }
-// COMMANDE-CONVERSATION-1223 : `commande` = n° écrit dans la conversation et relu, quand le routeur n'en a retenu aucun.
+// COMMANDE-CONVERSATION-1223 : `commande` = commande des faits remis au rédacteur (n° retenu par le routeur, sinon écrit dans la conversation et relu).
 export interface RedactionRetenue { id: number; commande?: string }
 // REPRISE-APRES-DEMANDE-1203 : la décision du jour qu'une reprise en ombre a remplacée dans la ligne de décision (mesure) ; tout effet en reste tiré.
 export interface DecisionDuJour { entree: Entree; sortie: Sortie; intentions: { A: string | null; B: string | null } }

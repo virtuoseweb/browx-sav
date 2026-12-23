@@ -1198,7 +1198,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN' && !estRedactionDeReprise(l)) return non('fil_repris');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return non(`refuse_${refus}`);
-    const numero = numeroDuCas(c) ?? commande ?? null; // COMMANDE-CONVERSATION-1223 : commande écrite dans la conversation, relue avec la même adresse
+    const numero = commande ?? numeroDuCas(c) ?? null; // COMMANDE-CONVERSATION-1223 : la commande des faits remis à l'IA d'abord (elle seule porte le texte et le suivi)
     if (corpsRedaction(l.gabarit!, null, numero, []) === null) return non('rendu');
     const ligne = {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,

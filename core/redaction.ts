@@ -270,10 +270,13 @@ export function photoDuProduitRecue(pieces: { lues: readonly { codes: { type_pie
 }
 const PHOTO_DU_PRODUIT = /\bphotos?(?: \p{L}+)? (?:du|des|de (?:votre|vos|ce|ces|l)) ?(?:produits?|flacons?|articles?|defaut|casse)\b/u;
 const DESCRIPTION_DU_PROBLEME = /\b(?:description|descriptif|decrire|detailler)\b/;
+// Même répétition (771) : « votre colis de retour est bien arrivé » puis « nous vérifions la réception de votre retour ».
+const RETOUR_A_VERIFIER = /\b(?:verifi|atten|suiv)\p{L}*\s+(?:\p{L}+\s+){0,4}?(?:reception|arrivee)\s+(?:de |du |des |d )(?:votre |vos |ce )?(?:colis de )?(?:retours?|produits|colis)\b/u;
 export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<string>): string[] {
-  if (!disponibles.has('casse_photo_recue') && !disponibles.has('casse_a_documenter')) return [];
-  const questions = corps.split(/(?<=[.!?])\s+|\n+/).filter((p) => p.includes('?')).map(plie);
   const r: string[] = [];
+  if (disponibles.has('retour_arrive') && RETOUR_A_VERIFIER.test(plie(corps))) r.push('retour_deja_arrive');
+  if (!disponibles.has('casse_photo_recue') && !disponibles.has('casse_a_documenter')) return r;
+  const questions = corps.split(/(?<=[.!?])\s+|\n+/).filter((p) => p.includes('?')).map(plie);
   if (disponibles.has('casse_photo_recue') && questions.some((q) => PHOTO_DU_PRODUIT.test(q))) r.push('photo_deja_recue');
   if (questions.some((q) => DESCRIPTION_DU_PROBLEME.test(q))) r.push('description_deja_donnee');
   return r;
@@ -473,7 +476,7 @@ export function raisonAbstention(s: Pick<SortieRedaction, 'couverte' | 'corps' |
 // bloquant en ombre, bloquant à l'envoi réel. Abstention : santé, message vide ou sans sens, seulement.
 // MOINS-A-L-EQUIPE-1222 : exemples écrits ici, sans aucune donnée de cliente ; chacun passe les contrôles du code (core/redaction.test.ts).
 export const EXEMPLES_DE_TON: readonly string[] = [
-  'retour envoyé, pas encore remboursée : « Nous comprenons votre impatience au sujet des produits que vous nous avez renvoyés. Nous vérifions la réception de votre retour et nous étudions votre demande de remboursement. »',
+  'retour envoyé, rien dans <faits> sur ce retour, pas encore remboursée : « Nous comprenons votre impatience au sujet des produits que vous nous avez renvoyés. Nous vérifions la réception de votre retour et nous étudions votre demande de remboursement. »',
   'colis introuvable au point relais : « Nous sommes désolés que le point relais ne retrouve pas votre colis. Nous vérifions sa situation auprès du transporteur. »',
   'échange demandé : « Nous avons bien noté que vous souhaitez un autre produit. Nous étudions votre demande d\'échange. »',
   'adresse confirmée et question de délai : « Merci pour la confirmation de votre adresse. Nous vérifions l\'avancement de votre commande pour répondre à votre question sur le délai. »',
@@ -602,6 +605,8 @@ export const SYSTEME_SECONDE = [
   '  « votre demande » et, au présent, que nous vérifions la demande (jamais un marqueur pour une décision de fond) ;',
   '- code etat_recu : n\'écris pas que nous avons reçu un colis, un retour ou un paiement ; écris « nous prenons en compte votre demande » ;',
   '- code numero_deja_connu : ne demande pas le numéro de commande et n\'écris pas ces mots ; la commande est déjà connue, dis ce que nous vérifions ;',
+  '- code retour_deja_arrive : <faits> dit que le colis de retour est arrivé ; dis-le, et n\'écris pas que nous vérifions ou attendons sa réception ;',
+  '- codes photo_deja_recue et description_deja_donnee : la cliente l\'a déjà envoyé ou écrit ; ne le redemande pas ;',
   '- code repond_partie : le juge du service a estimé que le modèle ne répondait qu\'à une partie du message ; nomme CHAQUE demande de la cliente,',
   '  réponds à celles que <faits>, <base> ou <modeles_proches> permettent et, pour les autres, écris au présent que nous les vérifions, sans marqueur ;',
   '- code repond_non : le juge a estimé que le modèle ne répondait pas au message ; repars de ce que la cliente demande vraiment, dans son dernier message ;',
@@ -671,8 +676,10 @@ const CLASSES_ETAT = ['etat_expedie', 'etat_livre', 'etat_annule', 'etat_prepara
 // des affirmations jamais permises.
 const PIECE = String.raw`(?:pieces? jointes?|photos?|documents?|captures?(?: d ecran)?|fichiers?|images?|justificatifs?)`;
 const ACCUSE_DE_LA_PIECE = new RegExp(String.raw`\b(?:avons )?(?:bien )?recu (?:votre|vos|la|les) ${PIECE}\b|\b${PIECE} (?:que vous (?:nous )?avez )?(?:envoyee?s?|jointe?s?|transmise?s?)\b`, 'g');
+// « Vous avez bien reçu toute votre commande » (763) : la commande est livrée, pas un colis reçu par nous ; permis avec le fait `commande_livree` seul.
+const RECUE_PAR_LA_CLIENTE = /\b(?:vous avez|vous ayez|avoir) bien recu (?:toute |l integralite de |l ensemble de )?votre (?:commande|colis)\b(?! de retour)/g;
 const texteDesEtats = (corps: string, pieceRecue: boolean): string => {
-  const t = plie(corps).replace(ACCUSE_DU_MESSAGE, ' ');
+  const t = plie(corps).replace(ACCUSE_DU_MESSAGE, ' ').replace(RECUE_PAR_LA_CLIENTE, ' commande livree ');
   return pieceRecue ? t.replace(ACCUSE_DE_LA_PIECE, ' ') : t;
 };
 export const affirmationsEtat = (corps: string, pieceRecue = false): (readonly FaitRedaction[])[] => {
@@ -832,8 +839,10 @@ const PRENOM_APOSTROPHE = /(?<!\p{L})([Mm]erci|[Bb]onjour|[Cc]h[eè]re?)\s+\p{Lu
 // POLITESSE-1223 (763) : « … et nous vous souhaitons une belle journée » faisait refuser une bonne réponse (règle `signature`), deux fois de suite. Le code
 // signe déjà le message : le vœu est retiré, sauf s'il est tout le texte.
 const VOEU = /(?:^|(?<=[.!?]\s*)|\s*,?\s+et\s+|\s*,\s+)(?:nous\s+)?vous\s+souhait(?:ons|ant)\s+(?:une|de)\s+(?:tr[eè]s\s+)?(?:belles?|bonnes?|excellentes?|agr[eé]ables?)\s+(?:fin\s+de\s+)?(?:journ[eé]e|soir[eé]e|semaine|f[eê]tes)[^.!?]*(?<fin>[.!?]?)/giu;
+// « Belle journée à vous. » : la phrase entière, jamais un mot dans une phrase.
+const VOEU_SEUL = /(?<=[.!?]\s*)(?:une\s+)?(?:tr[eè]s\s+)?(?:belle|bonne|excellente|agr[eé]able)\s+(?:fin\s+de\s+)?(?:journ[eé]e|soir[eé]e|semaine|continuation)(?:\s+[aà]\s+vous)?\s*[.!]*\s*$/iu;
 const sansVoeu = (t: string): string => {
-  const reste = t.replace(VOEU, (m: string, ...a: unknown[]) => (/^[\s,]/.test(m) || /^\s*et\s/i.test(m) ? (a.at(-1) as { fin: string }).fin : '')).replace(/[ \t]{2,}/g, ' ').trim();
+  const reste = t.replace(VOEU_SEUL, '').replace(VOEU, (m: string, ...a: unknown[]) => (/^[\s,]/.test(m) || /^\s*et\s/i.test(m) ? (a.at(-1) as { fin: string }).fin : '')).replace(/[ \t]{2,}/g, ' ').trim();
   return reste === '' ? t : reste;
 };
 export interface Normalisation { corps: string; acte: Acte; corrections: string[] }
@@ -1552,7 +1561,6 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const f = ancrerCommandeEcrite(lus, ecrite?.numero ?? null);
   if (f !== lus) {
     compter(`redaction_commande_ancree_${ecrite!.source}`);
-    o.commandeAncree?.(ecrite!.numero);
   }
   // Commande annulée (Shopify ou Futurlog) que le routeur n'avait pas retenue : ni l'annulation, ni un état du colis ne sont dits (dossier 711 : l'équipe la
   // refait, la cliente confirmait seulement son adresse) ; son remboursement, si.
@@ -1563,6 +1571,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (commandeConnue(d.entree, f)) faits.push('commande_connue');
   // Déjà fait, en tout ou en partie : « nous procédons au remboursement » serait en retard (468 : le geste annoncé était parti, elle attendait celui du retour).
   const n = ancree(f);
+  // La commande des faits, retenue par le routeur ou lue dans la conversation, est celle de la ligne d'envoi (762 : elle manquait, le suivi ne partait pas).
+  if (n !== null) o.commandeAncree?.(n);
   const dejaRembourse = n !== null && d.entree.commandes[n]?.remboursement === true;
   if (remboursementAnnonce(d.echanges) && !dejaRembourse) faits.push('remboursement_annonce');
   else if (remboursementChoisi(d.echanges, d.texte) && !dejaRembourse) faits.push('remboursement_choisi');

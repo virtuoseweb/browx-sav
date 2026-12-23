@@ -1673,6 +1673,9 @@ Demande : « pour chaque cas présent dans à traiter corrige […] que le syst�
 - `annonceUneSuite` : un fait qui attend un geste (retour arrivé, remboursement choisi ou annoncé) garde la demande à l'équipe après la réponse.
 - `PLUS-DE-CAS-1223`, réponses types (`REPONSES-TYPES-1223`) : cinq réponses types ajoutées (T190 à T194), sans envoi automatique, à relire par Brow.X.
 
+Répétition de trois passages sur la copie (2026-12-23), trois défauts corrigés avec un test chacun : la ligne d'envoi porte la commande des faits remis à l'IA, même retenue par le routeur (762 : la réponse avec suivi
+s'annulait, `redaction_suivi`) ; un retour arrivé ne se dit plus « en cours de vérification » (771, refus `retour_deja_arrive`) ; « vous avez bien reçu votre commande » est permis quand la commande est livrée (763).
+
 Revue indépendante du lot (2026-12-23) : dix constats, tous corrigés avec un test chacun. « Pas encore arrivé » ne se dit que d'un relevé Futurlog de moins de 48 heures.
 
 Reste à une personne, volontairement : un montant à rembourser, un refus de Futurlog (207, 214), un partenariat (758). Impossible aujourd'hui : l'étiquette de retour (815). Ni l'API de Futurlog ni Shopify ne la donnent, et le portail de

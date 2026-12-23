@@ -580,6 +580,17 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
   });
 
+  // Répétition du 2026-12-23 (762) : le routeur avait déjà retenu le n°, la ligne d'envoi partait sans lui et s'annulait (`redaction_suivi`).
+  it('31 sexies. n° déjà retenu par le routeur dans une conversation reprise : la ligne d\'envoi le porte, l\'état et le lien partent', async () => {
+    const i = await jouer({
+      ...NOUVELLES, textes: ['Bonjour, ma commande 28746 devait être livrée la semaine dernière, je ne l\'ai toujours pas reçue.'], reglages: LEVEES,
+      sortie: { intention: 'suivi_colis' as const, numero: '28746', passages: ['je ne l\'ai toujours pas reçue'] }, prefixe: conversation(PREMIER, { etat: 60 }),
+    });
+    assert.equal(i.comptes.redaction_commande_ancree_message, undefined, 'le n° vient du routeur');
+    assert.deepEqual([...await h.sql`select commande, statut from envois`].map((x) => [x.commande, x.statut]), [['#28746', 'envoye']], JSON.stringify(i.comptes));
+    assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
+  });
+
   it('31 quinquies. réponse à la notification d\'une ancienne commande, une plus récente existe : ni état, ni lien de l\'ancienne', async () => {
     const ancienne = (m: Monde, fil: string, cliente: string): void => {
       conversation('Bonjour, une question.')(m, fil, cliente);
@@ -634,7 +645,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       ...QUAND, redaction: redige(`Merci pour votre message. ${corps}`, { faits_cites: [fait] }), prefixe: conversation(PREMIER),
       avant: async (hh) => {
         await hh.sql`delete from retours_futurlog`;
-        if (code !== null) await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', ${code}, '[]', now(), now())`;
+        if (code !== null) await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', ${code}, '[]', now(), ${creneauSuivant(new Date(), 11).toISOString()})`; // relevé du passage même
       },
     });
     const arrive = await cas(215, 'retour_arrive', ARRIVE);
