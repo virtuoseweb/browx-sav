@@ -1639,3 +1639,12 @@ Choix (`core/litiges.ts`, `store/litiges.ts`, migration 0105, écran `/litiges`)
 - Transitions : à réclamer vers réclamé ou sans suite ; réclamé vers accepté, refusé, réglé ou sans suite ; accepté vers réglé ou sans suite ; refusé vers réclamé ou sans suite. « Réglé » demande le montant reçu (0 permis).
 
 Mesuré : contrôle des types (racine et application), `node --test` à la racine (6 611 sur 6 611), `npm test` dans l'application (2 411 sur 2 411), les trois fichiers de test neufs qui lisent une base, les fichiers de `store/` qui en lisent une, ceux de `application/lib/` et ceux de `jobs/` et `scripts/` (chacun sur base neuve), huit mutants tués. Un test chronométré de `core/enquete.test.ts` (Shopify lent) a échoué une fois pendant que les tests sur base tournaient en parallèle, puis a passé. Écran vu en démonstration locale (données fictives), ordinateur et téléphone : noter, écarter, réclamer, réglé, bloc d'une demande. Le total minimal 2 603 est calculé (2 580 plus 23), la CI le mesure.
+
+## Le disjoncteur compte par dossier (`DISJONCTEUR-1223`, 2026-12-23, garde assouplie : la fusion vaut accord de Simon)
+
+- Constat : le 21 décembre à 9 h 54, deux messages d'un même dossier sur 3 décisions (`desaccord_ab 2/3 > 25 %`) ont coupé le flux 1 pendant deux jours et annulé deux bonnes réponses.
+- Mesure du 23 novembre au 23 décembre : 31 dossiers sur 209 en désaccord (15 %), dont 30 déjà rendus à l'équipe sans rien envoyer. Sur trois jours glissants, le régime normal monte à 28 % (6 décembre) et 33 %
+  (20 décembre) dès que le volume baisse : le seuil de 25 % aurait coupé tous les flux sans aucune anomalie.
+- Règle : une mesure compte les dossiers, jamais les messages. Désaccord : plus de 35 % (25 % avant), au moins 3 dossiers en cause, et au moins 10 dossiers classés pour la portée globale. Preuves invalides : plus de
+  3 %, au moins 3 dossiers (2 décisions avant). Sous un plancher, une alerte sans coupure. Les pannes du classifieur, l'arrêt manuel et la réouverture par Simon seul ne changent pas.
+- Ce qui protège toujours la cliente : une preuve invalide ou une divergence qui change la réponse sort en exception, message par message, sans attendre le disjoncteur.
