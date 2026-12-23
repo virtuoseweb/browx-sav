@@ -13,9 +13,10 @@ import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { constatLuOuvert } from './constats-lus.ts';
 import { ecrireDecision, requeteParametre } from './db.ts';
+import { etatsFuturlogDe } from './etats-futurlog.ts';
 import { lireFilsGardes } from './fils-gardes.ts';
 import type { Db } from './db.ts';
-import { decisions, enquetes, enquetesAppels, enquetesExamens, etatsFuturlog, mailsFuturlog, parametres, tickets } from './schema.ts';
+import { decisions, enquetes, enquetesAppels, enquetesExamens, mailsFuturlog, parametres, tickets } from './schema.ts';
 
 export async function enqueteActive(db: Db): Promise<boolean> {
   const [l] = await requeteParametre(db, CLE_INTERRUPTEUR);
@@ -85,7 +86,7 @@ export function depotEnqueteReel(db: Db, boite: string | null = null): DepotEnqu
     appelsDuJour: (maintenant) => appelsDuJour(db, maintenant),
     async donnees(d) {
       const ts = await db.select({ code: tickets.codeAction, statut: tickets.statut }).from(tickets).where(eq(tickets.dossierId, d.dossierId));
-      const [etat] = d.commande === null ? [] : await db.select({ expeditions: etatsFuturlog.expeditions }).from(etatsFuturlog).where(eq(etatsFuturlog.commande, d.commande));
+      const [etat] = d.commande === null ? [] : (await etatsFuturlogDe(db, [d.commande])).lignes; // RENVOI-SUIVI-1223 : le renvoi, s'il y en a un
       // ENQUETE-MAIL-PAR-TICKET : chaque e-mail avec le code du ticket qui le porte (même n° Futurlog, même dossier).
       const mails = await db.select({ statut: mailsFuturlog.statut, ticket: tickets.codeAction }).from(mailsFuturlog)
         .leftJoin(tickets, and(eq(tickets.ticketFuturlog, mailsFuturlog.ticketFuturlog), eq(tickets.dossierId, mailsFuturlog.dossierId)))

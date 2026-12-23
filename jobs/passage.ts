@@ -67,7 +67,7 @@ import type { Fait } from '../core/faits.ts';
 import { creneauDeLInstant, memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import type { NomPassage } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
-import { clesSuivies, commandeDeBase } from '../core/renvoi.ts';
+import { clesSuivies, commandeDeBase, entreesSuivies } from '../core/renvoi.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ErreurGmail, accessToken, getAttachment, getThread, getThreadAvecSpam, listThreads, listerMessages } from '../connectors/gmail.ts';
 import { PAGES_SPAM, PAR_PAGE_SPAM, REQUETE_SPAM, SPAM_REPONSE_MAX_MS, remonterSpam } from './spam.ts';
@@ -858,6 +858,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const expeditions = await sources.lireExpeditions(fenetre);
   const index = indexerParNumero(expeditions);
   const suivie = clesSuivies(index); // RENVOI-SUIVI-1223 : la commande, ou son dernier renvoi
+  const entrees = entreesSuivies(index); // … et ce que Futurlog en dit
   const erreurs = sources.lireErreursCommandes ? await sources.lireErreursCommandes() : null;
   const vues = [...index].map(([n, liste]) => vueDeExpeditions(n, liste)).filter((v): v is VueColis => v !== null);
   const observations = await stockage.observer(vues, maintenant);
@@ -990,12 +991,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (s === null) continue; // introuvable : le routeur sort en exception numero_introuvable s'il retient ce n°
       const casEnregistre = rejeu === null && await stockage.autreCasSurCommande(f.filId, numero, fenetre);
       commandes[numero] = commandeLue({
-        numero, shopify: s, expeditions: index.get(suivie(numero)), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(suivie(numero)) ?? null, premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur,
+        numero, shopify: s, expeditions: entrees(numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(suivie(numero)) ?? null, premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur,
         autresLues, casEnregistre, maintenant,
       });
     }
     const cites = new Set([...numeros, ...(deja?.cites ?? [])]);
-    const autres = historique.filter((c) => !cites.has(c.numero)).map((c) => autreCommande(c, index.get(suivie(c.numero)), maintenant));
+    const autres = historique.filter((c) => !cites.has(c.numero)).map((c) => autreCommande(c, entrees(c.numero), maintenant));
     return { commandes, autres, historique, autresLues, cites: [...cites] };
   }
 
@@ -1274,7 +1275,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           ...equipeAilleurs,
         };
       const commandeSeuleDuClient = seule === null ? undefined : commandeLue({
-        numero: seule.numero, shopify: seule, expeditions: index.get(suivie(seule.numero)), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(suivie(seule.numero)) ?? null,
+        numero: seule.numero, shopify: seule, expeditions: entrees(seule.numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(suivie(seule.numero)) ?? null,
         premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur, autresLues: lectures.autresLues, casEnregistre: false, maintenant,
       });
       let base: Omit<ParametresEntree, 'A' | 'B' | 'doublons' | 'stocke'> = {
@@ -1579,7 +1580,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       await p.apresDecision({
         passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie, ...avecRedaction,
         rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
-        commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : index.get(suivie(numero)) ?? [],
+        commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : entrees(numero) ?? [],
         intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
         ...(jour === null ? {} : { preparationDuJour: jour }),
       });

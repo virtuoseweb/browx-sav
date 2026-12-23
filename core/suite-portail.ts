@@ -30,6 +30,9 @@ const NIEE = /\b(?:pas (?!ete recuper)|jamais|aucune?|n\w{0,4} (?:\w+ ){0,2}plus
 // Rien n'est encore arrivé au colis : la phrase nie, attend ou suppose.
 const INCERTAIN = /\b(?:pas (?:encore|pu|de nouvele)|ne (?:pouvons|peut|peuvent|sait|savons)|s il|si (?:le|la|vous|jamais)|je vais (?:voir|verifier|regarder)|en atente|des que)\b/;
 
+// Une nouvelle supposée (« le colis devrait être livré », « semble avoir été livré ») : personne ne sait encore, une personne lit.
+const SUPPOSEE = /\b(?:(?:devr|aur|ser|pour)ai(?:t|ent)|semble\w*|aparem\w*|probablement|sans doute|normalement)\b/;
+
 // `commande` : celle du ticket (`#19541`). Un message qui en nomme une autre parle peut-être d'une autre cliente : à l'équipe.
 // `nonRecu` : la cliente dit ne pas avoir reçu un colis indiqué livré : « il est livré » n'est pas une nouvelle pour elle, une personne répond.
 export function sorteReponseFuturlog(texte: string, commande: string | null, nonRecu = false): SorteReponseFuturlog {
@@ -37,9 +40,9 @@ export function sorteReponseFuturlog(texte: string, commande: string | null, non
   if (lues.length === 0) return 'vide';
   if (lues.some((x) => FUSION.test(x))) return 'accuse'; // ticket réuni à un autre : la réponse suit là-bas
   if (lues.some((x) => INTERNE.test(x))) return 'interne';
-  const numeros = [...sansSignatureFuturlog(texte).matchAll(/(?<![\p{L}\d])#?(\d{4,6})(?:BIS)?(?![\p{L}\d])/giu)].map((m) => `#${m[1]}`);
+  const numeros = [...sansSignatureFuturlog(texte).matchAll(/(?<![\p{L}\d])#?(\d{4,6})(?:BIS[BIS\d]*)?(?![\p{L}\d])/giu)].map((m) => `#${m[1]}`);
   if (sansSignatureFuturlog(texte).includes('?') || lues.some((x) => EQUIPE.test(x)) || numeros.some((n) => n !== commande) || (nonRecu && lues.some((x) => LIVRE.test(x))) ||
-    lues.some((x) => NOUVELLE.test(x) && COLIS.test(x) && NIEE.test(x) && !INCERTAIN.test(x))) return 'equipe';
+    lues.some((x) => NOUVELLE.test(x) && COLIS.test(x) && (SUPPOSEE.test(x) || (NIEE.test(x) && !INCERTAIN.test(x))))) return 'equipe';
   return lues.some((x) => NOUVELLE.test(x) && COLIS.test(x) && !INCERTAIN.test(x)) ? 'nouvelle' : 'accuse';
 }
 

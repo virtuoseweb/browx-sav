@@ -184,9 +184,11 @@ describe('réclamations des campagnes `message` (L9, voie B) : porte, une récla
     m.suivis.set('#15401', etatsDe([{ ...REFERENCE[0]!, colis: [{ ...REFERENCE[0]!.colis[0]!, codeEtat: 90 }] }], '#15401')); // livré depuis le clic
     m.commandes.set('#15403', { annulee: true });
     m.suivis.set('#15404', new ErreurFuturlog(503, 'indisponible', 'reseau', null));
+    intention(m, { id: 5, fil: 5, commande: '#15405' });
+    m.suivis.set('#15405', { ...etatsDe(REFERENCE, '#15405')!, renvoi: true }); // renvoyée depuis le clic (RENVOI-SUIVI-1223)
     ouvrir(m);
     await ecriture(m).reclamationsCampagnes!();
-    assert.deepEqual(m.intentions.map((i) => i.issue), ['etat_change', 'etat_change', 'commande_deja_traitee', 'suivi_illisible']);
+    assert.deepEqual(m.intentions.map((i) => i.issue), ['etat_change', 'etat_change', 'commande_deja_traitee', 'suivi_illisible', 'etat_change']);
     assert.deepEqual(appelsFuturlog(m), []);
     assert.deepEqual(m.tickets, []);
   });

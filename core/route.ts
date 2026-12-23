@@ -2374,6 +2374,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // réclamation reste l'exception d'avant.
   reclamationLue = suiteReclamation || reclamationDe(numeroRetenu) !== undefined;
   const rec = reclamationDe(numeroRetenu);
+  // RENVOI-SUIVI-1223 : la réclamation porte sur le premier colis, la commande a été renvoyée depuis : « réclamation en cours » (T66) serait faux.
+  if (rec !== undefined && cmd.renvoi === true) return exception('etat_sans_ligne', 'série 5, T66, commande renvoyée depuis (RENVOI-SUIVI-1223)');
   if (rec !== undefined) return reponseReclamation(rec, prenomPour(cmd, voie1));
   if (suiteReclamation) {
     reclamationLue = false;

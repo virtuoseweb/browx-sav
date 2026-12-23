@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ExpeditionShopify, LivraisonShopify } from '../../connectors/shopify.ts';
 import type { ColisGarde } from '../../store/schema.ts';
-import { SANS_SUIVI, suiviPourReponse } from './suivi-reponse.ts';
+import { SANS_SUIVI, futurlogDesCommandes, suiviPourReponse } from './suivi-reponse.ts';
 
 const lien = (n: string): string => `https://www.laposte.fr/outils/suivre-vos-envois?code=${n}`;
 const exp = (numero: string | null, creeeLe: string, statut = 'SUCCESS', url: string | null = numero === null ? null : lien(numero)): ExpeditionShopify =>
@@ -39,5 +39,10 @@ describe('suiviPourReponse', () => {
     assert.deepEqual([s.numero, s.lien], ['8R12345678901', lien('8R12345678901')]);
     assert.deepEqual(suiviPourReponse([], [], []), SANS_SUIVI);
     assert.deepEqual(suiviPourReponse([commande(exp('S1', '2026-12-10T10:00:00Z'))], [], renvoi), SANS_SUIVI);
+  });
+  it('n° cité qui n\'est pas à la cliente : son suivi et son renvoi ne sortent jamais', () => {
+    const lignes = [{ commande: '#1' }, { commande: '#2', renvoi: '2BIS' }, { commande: '#3', renvoi: '3BIS' }];
+    assert.deepEqual(futurlogDesCommandes(lignes, ['#1', '#3']), { lignes: [lignes[0], lignes[2]], renvois: [lignes[2]] });
+    assert.deepEqual(futurlogDesCommandes(lignes, []), { lignes: [], renvois: [] });
   });
 });

@@ -262,7 +262,7 @@ const MOTIFS: Record<string, string> = {
   historique_colisage_insuffisant: 'Date de remise au transporteur incertaine',
   historique_insuffisant: 'En transit, historique insuffisant',
   mouvement_recent_cas_b: 'En transit, mouvement récent',
-  etat_sans_ligne: 'Suivi : état de commande non prévu',
+  etat_sans_ligne: 'État de commande non prévu',
   intention_sans_ligne: 'Demande sans traitement prévu pour cet état',
   parcel_lines_inconnues: 'Contenu des colis inconnu',
   ecriture_futurlog_ambigue: 'Réclamation déjà tentée, issue inconnue',

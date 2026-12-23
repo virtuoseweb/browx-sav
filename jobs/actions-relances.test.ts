@@ -229,6 +229,10 @@ describe('relances Futurlog par l’exécuteur (décision de Brow.X du 2026-11-3
     assert.equal((await sans.passer()).relances_futurlog_rendu_impossible, 1);
     assert.equal(sans.appels.length + sans.lignes.length, 0);
     assert.deepEqual(sans.exceptions.map((e) => e.motif), ['relance_futurlog_rendu_impossible']);
+    // RENVOI-SUIVI-1223 : le n° relu serait celui du renvoi, le ticket parle du premier colis.
+    const renvoyee = monde({ suivi: { etats: [60, 60], colise: false, colis: [{ numeroSuivi: 'SUIVI0002', url: null, dateExpedition: '2026-11-25' }], renvoi: true } });
+    assert.equal((await renvoyee.passer()).relances_futurlog_rendu_impossible, 1);
+    assert.deepEqual([renvoyee.appels.length + renvoyee.lignes.length, renvoyee.exceptions.map((e) => e.motif)], [0, ['relance_futurlog_rendu_impossible']]);
     const f2Vide = monde({ ticket: { code: 'F2', codeAction: 'F2' } });
     f2Vide.etat.variablesF2 = null;
     assert.equal((await f2Vide.passer()).relances_futurlog_rendu_impossible, 1);

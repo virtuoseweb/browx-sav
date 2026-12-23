@@ -2846,7 +2846,13 @@ describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', 
   it('RENVOI-SUIVI-1223 : commande renvoyée, l\'état relu avant l\'envoi est celui du renvoi', async () => {
     reessaisFuturlog.attenteBaseMs = 0;
     const { suivi } = lecteur([{ ...expedition, State: 'Annulée', StateCode: 6 }, { ...expedition, OrderNumber: '15400BIS' }]);
-    assert.deepEqual((await suivi('#15400'))?.etats, [25]);
+    const s = await suivi('#15400');
+    assert.deepEqual([s?.etats, s?.renvoi], [[25], true]);
+    const { suivi: simple } = lecteur();
+    assert.equal('renvoi' in (await simple('#15400'))!, false);
+    // Premier colis encore en route : deux colis, aucun état à dire.
+    const { suivi: deux } = lecteur([{ ...expedition, StateCode: 60 }, { ...expedition, OrderNumber: '15400BIS' }]);
+    assert.equal(await deux('#15400'), null);
   });
 
   it('une lecture en échec est oubliée : l\'appel suivant relit Futurlog', async () => {

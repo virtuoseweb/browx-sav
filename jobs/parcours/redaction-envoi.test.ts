@@ -493,6 +493,13 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const dans = (jours: number) => new Date(Date.now() + jours * 86_400_000);
     assert.equal((await livraisonsAAnnoncer(h.db, new Date())).length, 1);
     assert.equal((await livraisonsAAnnoncer(h.db, dans(4))).length, 0, 'aucun rattrapage du passé');
+    // RENVOI-SUIVI-1223 : premier colis livré, renvoi encore en route : rien ; renvoi livré : une annonce ; renvoi annulé : celle du premier colis.
+    const renvoi = (etat: number, livre: boolean) => h.sql`insert into observations_colis (commande, etat, colise, etat_depuis, premiere_vue, derniere_vue, livree_vue_le) values ('#28746BIS', ${etat}, false, now(), now(), now(), ${livre ? new Date().toISOString() : null})
+      on conflict (commande) do update set etat = excluded.etat, livree_vue_le = excluded.livree_vue_le`;
+    for (const [etat, livre, attendu] of [[60, false, 0], [90, true, 1], [6, false, 1]] as const) {
+      await renvoi(etat, livre);
+      assert.equal((await livraisonsAAnnoncer(h.db, new Date())).length, attendu, `renvoi à l'état ${etat}`);
+    }
     assert.equal(i.m.envoyes.length, 1);
   });
 

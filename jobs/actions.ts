@@ -106,7 +106,7 @@ import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
-import { clesSuivies } from '../core/renvoi.ts';
+import { clesSuivies, entreesSuivies } from '../core/renvoi.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, montantsDeCommande, obtenirJeton } from '../connectors/shopify.ts';
@@ -632,6 +632,7 @@ export interface SuiviRelu {
   etats: number[]; // état de la commande puis de chaque colis, à l'échelle de etatFuturlog (35 lu 30, 50 lu 55), comme le routeur
   colise: boolean;
   colis: { numeroSuivi: string | null; url: string | null; dateExpedition: string | null; transporteur?: string | null }[]; // dateExpedition : ShippingDate (garde de T11 à l'état 40) ; transporteur : CarrierCode (T58)
+  renvoi?: true; // RENVOI-SUIVI-1223 : ces colis sont ceux d'un renvoi (`#19387BIS`), pas ceux de la commande d'origine
 }
 
 // Entrées Futurlog d'un n° : null si la commande est absente, a plusieurs entrées ou un code illisible (etatFuturlog, règle du routeur, R14 a).
@@ -1031,7 +1032,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (e instanceof ErreurAuthFuturlog) throw e;
         return { refus: 'suivi_illisible' };
       }
-      if (suivi === null || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
+      // RENVOI-SUIVI-1223 : commande renvoyée depuis, la réclamation parlerait du premier colis avec l'état du second.
+      if (suivi === null || suivi.renvoi === true || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
     }
     const id = await x.reserver();
     if (typeof id !== 'number') return { reservation: id };
@@ -3202,7 +3204,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (arretFuturlog(e)) throw e;
       return { manque: 'suivi_illisible' };
     }
-    const n = suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
+    // RENVOI-SUIVI-1223 : le ticket F1 porte sur le premier colis ; commande renvoyée depuis, le n° relu serait celui du renvoi : une personne relance, ou clôt.
+    const n = suivi?.renvoi !== true && suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
     return n === null || n === undefined || n.trim() === '' ? { manque: 'rendu_impossible' } : { ...base, numero_suivi: n };
   }
   async function pisteDuTicket(f: FaitsTicketRelance): Promise<Piste | 'arret'> {
@@ -3726,7 +3729,8 @@ export function lecteurSuivi(lire: () => Promise<ExpeditionFuturlog[]>): (comman
       throw e;
     });
     const index = await expeditions;
-    return suiviDe(index.get(clesSuivies(index)(commande))); // RENVOI-SUIVI-1223 : même colis que la décision
+    const suivi = suiviDe(entreesSuivies(index)(commande)); // RENVOI-SUIVI-1223 : même colis que la décision
+    return suivi !== null && clesSuivies(index)(commande) !== commande ? { ...suivi, renvoi: true } : suivi;
   };
 }
 

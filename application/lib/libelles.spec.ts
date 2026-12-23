@@ -62,7 +62,7 @@ describe('libellés du routeur', () => {
     assert.equal(libelleMotif('etat_non_relu'), 'État de la commande non relu'); // dossier F3 et étape « Commande lue »
     assert.equal(libelleMotif('brouillon_t1_a_16h'), 'Brouillon de suivi refusé au passage de 19 h 30'); // exception, pas un brouillon
     assert.equal(libelleMotif('brouillon_t1_hors_11h'), 'Brouillon de suivi refusé hors du passage de 11 h');
-    assert.equal(libelleMotif('etat_sans_ligne'), 'Suivi : état de commande non prévu'); // ligne de la table §3.1, pas un article
+    assert.equal(libelleMotif('etat_sans_ligne'), 'État de commande non prévu'); // table §3.1 (suivi) et réclamation d'une commande renvoyée : aucune branche nommée
     assert.equal(libelleMotif('intention_sans_ligne'), 'Demande sans traitement prévu pour cet état');
   });
 

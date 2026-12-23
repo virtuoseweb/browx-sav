@@ -5,6 +5,8 @@ const ANNULEE = 6; // état « annulée » de Futurlog
 
 export const commandeDeBase = (numero: string): string => numero.replace(/^(#?\d+)BIS[BIS\d]*$/i, '$1');
 
+const LIVREE = 90;
+
 // Rend, pour une commande, la clé à lire dans l'index : son dernier renvoi non annulé (`#19387BIS`), ou la commande elle-même.
 export function clesSuivies(index: ReadonlyMap<string, readonly { codeEtat: number | null }[]>): (numero: string) => string {
   const renvois = new Map<string, string>();
@@ -15,4 +17,17 @@ export function clesSuivies(index: ReadonlyMap<string, readonly { codeEtat: numb
     if (deja === undefined || cle.length > deja.length || (cle.length === deja.length && cle > deja)) renvois.set(base, cle);
   }
   return (numero) => renvois.get(numero) ?? numero;
+}
+
+// Entrées qui disent l'état d'une commande. Renvoyée alors que son premier colis roule encore (ni annulé ni livré) : les deux entrées, le renvoi d'abord ;
+// deux colis en route n'ont pas UN état (`etatFuturlog` rend null), le service n'en dit aucun et une personne répond (production, 2026-12-23 : 4 commandes sur 88).
+export function entreesSuivies<E extends { codeEtat: number | null }>(index: ReadonlyMap<string, E[]>): (numero: string) => E[] | undefined {
+  const suivie = clesSuivies(index);
+  return (numero) => {
+    const cle = suivie(numero);
+    const entrees = index.get(cle);
+    if (cle === numero || entrees === undefined) return entrees;
+    const premier = index.get(numero) ?? [];
+    return premier.some((e) => e.codeEtat !== ANNULEE && e.codeEtat !== LIVREE) ? [...entrees, ...premier] : entrees;
+  };
 }

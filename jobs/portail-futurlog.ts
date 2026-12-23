@@ -45,6 +45,8 @@ export async function portailOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
   return valeurEffective(CLE_PORTAIL_FUTURLOG, l?.valeur ?? null) === 'oui';
 }
 
+const LISTE_REMONTE_MS = 30 * 24 * 3600_000; // production, 2026-12-23 : 183 tickets créés en 30 jours, un passage en lit 600
+
 const codeDe = (e: unknown): string => (e instanceof ErreurPortail ? e.code : 'interne');
 
 // Un relevé. Rend ses comptes (vide si coupé). Ne lève jamais.
@@ -129,10 +131,11 @@ export async function releverPortail(
     }
     const rattachements = await rattachementsDesTickets(db, [...sansDetail, ...aLire], maintenant);
     await ecrireListe(db, [...sansDetail, ...aLire], rattachements, maintenant);
-    // La liste fait foi (store/tickets-commande.ts) si aucune page n'a manqué, ou si les pages lues remontent avant la liste précédente (tickets créés depuis tous vus :
-    // le portail rend les plus récents d'abord).
+    // La liste fait foi (store/tickets-commande.ts) si elle a été lue jusqu'au bout, ou si les pages lues remontent avant la liste précédente (tickets créés depuis tous
+    // vus : le portail rend les plus récents d'abord). Première liste, ou pages arrêtées (panne, borne de 60) : elle doit remonter à LISTE_REMONTE_MS.
     const precedente = await listePortailLue(db);
-    if (liste.pageEnPanne === null || (precedente !== null && liste.tickets.some((t) => t.creeLe.getTime() < precedente.getTime()))) {
+    const jusqua = precedente?.getTime() ?? maintenant.getTime() - LISTE_REMONTE_MS;
+    if ((liste.pageEnPanne === null && !liste.suiteInconnue) || liste.tickets.some((t) => t.creeLe.getTime() < jusqua)) {
       await requeteEcrireParametre(db, CLE_LISTE_PORTAIL, maintenant.toISOString());
     }
     for (const t of sansDetail) compterRattachement(rattachements.get(t.ticket)!);

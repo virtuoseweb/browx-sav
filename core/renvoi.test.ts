@@ -1,7 +1,7 @@
 // RENVOI-SUIVI-1223 (core/renvoi.ts) : fonctions pures, n° inventés.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { clesSuivies, commandeDeBase } from './renvoi.ts';
+import { clesSuivies, commandeDeBase, entreesSuivies } from './renvoi.ts';
 import { lienSuiviConforme, lienSuiviReconstruit } from './route/lien-suivi.ts';
 
 const index = (...l: [string, number | null][]) => new Map(l.map(([n, codeEtat]) => [n, [{ codeEtat }]]));
@@ -17,6 +17,16 @@ describe('RENVOI-SUIVI-1223', () => {
     assert.equal(clesSuivies(index(['#1', 50], ['#1BIS', 6]))('#1'), '#1');
     assert.equal(clesSuivies(index(['#1', 50], ['#10BIS', 50]))('#1'), '#1');
     assert.equal(clesSuivies(index())('#1'), '#1');
+  });
+  it('état d\'une commande : le renvoi seul si le premier colis est annulé ou livré ; premier colis encore en route : les deux, donc aucun état dit', () => {
+    const codes = (...l: [string, number | null][]) => entreesSuivies(index(...l))('#1')?.map((e) => e.codeEtat);
+    assert.deepEqual(codes(['#1', 6], ['#1BIS', 90]), [90]);
+    assert.deepEqual(codes(['#1', 90], ['#1BIS', 60]), [60]);
+    assert.deepEqual(codes(['#1BIS', 60]), [60]);
+    assert.deepEqual(codes(['#1', 60], ['#1BIS', 90]), [90, 60]);
+    assert.deepEqual(codes(['#1', 80], ['#1BIS', 90]), [90, 80]);
+    assert.deepEqual(codes(['#1', 60]), [60]);
+    assert.equal(codes(['#2', 60]), undefined);
   });
   it('lien reconstruit : accepté par la règle des liens de suivi ; Colis Privé, transporteur inconnu ou n° douteux : aucun', () => {
     for (const t of ['MRE_24R', 'CHR_13H', 'COL_DOM', 'UPS_STD', 'DHL_EXP', 'GLS_BP']) {

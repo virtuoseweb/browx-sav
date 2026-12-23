@@ -52,9 +52,19 @@ describe('tickets Futurlog d\'une commande sur Postgres', { skip: URL_BASE ? fal
   it('ticket sur le renvoi, ou sans commande unique mais dont un message la cite : compte pour la commande', async () => {
     await portail('#301BIS', 'en_cours', 1);
     await portail('#302BIS2', 'resolu', 1);
-    await base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('990001', 'en_cours', 'x', null, ${il(1)}, ${il(1)}, 1, ${il(0)})`;
+    await base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le, detail_maj_le) values ('990001', 'en_cours', 'x', null, ${il(1)}, ${il(1)}, 1, ${il(0)}, ${il(1)})`;
     await base.sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values ('990001', '1', ${il(1)}, 'marchand', 'Bonjour, commandes 30301 et #30302BIS, merci. Réf 303035')`;
     assert.deepEqual(await etats('#301', '#302', '#30301', '#30302', '#30303', '#0303'), { '#301': 'ouvert', '#302': 'recent', '#30301': 'ouvert', '#30302': 'ouvert', '#30303': 'aucun', '#0303': 'aucun' });
+  });
+  it('ticket ouvert sans commande, détail pas encore lu : il peut porter n\'importe laquelle, « inconnu » ; détail lu ou ticket résolu : non', async () => {
+    const muet = (statut: string, detail: string | null) => base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le, detail_maj_le)
+      values ('990002', ${statut}, 'x', null, ${il(1)}, ${il(1)}, 1, ${il(0)}, ${detail}) on conflict (ticket_futurlog) do update set statut = excluded.statut, detail_maj_le = excluded.detail_maj_le`;
+    await muet('en_cours', null);
+    assert.deepEqual(await etats('#101', '#104'), { '#101': 'ouvert', '#104': 'inconnu' });
+    await muet('resolu', null);
+    assert.deepEqual(await etats('#104'), { '#104': 'aucun' });
+    await muet('en_cours', il(1));
+    assert.deepEqual(await etats('#104'), { '#104': 'aucun' });
   });
   it('dernière liste de plus d\'une heure, ou jamais lue en entier : un ticket connu reste ouvert, une commande sans ticket devient « inconnu »', async () => {
     await requeteEcrireParametre(base.db, CLE_LISTE_PORTAIL, il(0.05));

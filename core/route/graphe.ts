@@ -533,6 +533,7 @@ export const GRAPHE: readonly Etape[] = [
     diag: ['table'],
     noeuds: [
       // Série 5, T66 (lot conversation, D-C4) : réclamation F1, F2 ou F3 ouverte pour la commande, identité confirmée.
+      { id: 'reclamation-renvoi', condition: 'Réclamation ouverte, commande renvoyée depuis', sorties: [x('etat_sans_ligne', 'série 5, T66, commande renvoyée depuis (RENVOI-SUIVI-1223)')] },
       { id: 'reclamation-deja', condition: 'Réclamation ouverte : T66 déjà envoyée', sorties: [x('reclamation_deja_repondue', 'série 5, T66')], gardeFou: 'idempotence' },
       { id: 'reclamation-mail', condition: 'Réclamation ouverte : mail de Futurlog reçu depuis', sorties: [x('reclamation_mail_futurlog_recu', 'série 5, T66')] },
       { id: 'reclamation-faible', condition: 'Réclamation ouverte, n° non ancré', sorties: [x('reclamation_commande_non_ancree', 'série 5, T66')], gardeFou: 'preuve' },

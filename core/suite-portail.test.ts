@@ -22,6 +22,7 @@ describe('SUITE-PORTAIL-1223 : une vraie nouvelle du colis', () => {
     'Le colis a été retourné chez nous à Paris, nous le renvoyons.', 'le colis est en cours de livraison.', 'La commande 19541 a été livrée dans les temps.', 'elle a été terminée samedi elle part bien ce soir',
     'Le colis de votre cliente n\'a pas été récupéré au point relais dans les délais.', 'Le colis est bloqué en dédouanement depuis le 09/12.', 'Je demande une relivraison du colis au point relais.'])
     it(t, () => assert.equal(sorte(t), 'nouvelle'));
+  it('le renvoi de la commande du ticket', () => assert.equal(sorte('La commande 19541BISBIS est en cours de livraison.'), 'nouvelle'));
   it('« livré » à une cliente qui dit ne rien avoir reçu : une personne répond', () => assert.equal(sorte('La commande est livrée.', true), 'equipe'));
 });
 
@@ -30,6 +31,8 @@ describe('SUITE-PORTAIL-1223 : jamais dit à la cliente sans une personne', () =
     // Relecture du 2026-12-23 : signature coupée trop tôt, nouvelle niée, colis remis à quelqu'un d'autre.
     'Bloqué en agence. Le transporteur est responsable du colis perdu.', 'Bloqué en agence. Une personne chargée du dossier est absente, souhaitez-vous le renvoyer ?', 'Le colis n\'a pas été retrouvé.',
     'Le colis a été livré à une mauvaise adresse.', 'Le colis a été livré chez un autre client par erreur.', 'Le colis est introuvable, il n\'est plus localisé.', 'Le colis n\'est plus localisé en agence.',
+    // Deuxième relecture : nouvelle supposée, renvoi d'une autre commande.
+    'Le colis devrait être livré demain.', 'Le colis aurait été livré ce matin.', 'Le colis semble avoir été livré.', 'La commande 19666BISBIS est en cours de livraison.', 'La commande 19666BIS2 est en cours de livraison.',
     'La commande est bien annulée.', 'Mondial Relay ne reconnait pas la contestation de livraison.', 'Le colis est perdu.', 'La commande 19666 a été livrée.', 'J\'attends vos instructions.'])
     it(t, () => assert.equal(sorte(t), 'equipe'));
   for (const t of ['Le litige a été validé par notre partenaire. Le remboursement est en cours et l\'avoir apparaîtra sur la facture du mois en cours.', 'le colis a été retourné, nous vous avons remboursé les frais de transport.',

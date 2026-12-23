@@ -39,6 +39,9 @@ export async function ticketsDesCommandes(db: Pick<Db, 'select' | 'execute'>, co
     join messages_portail m on m.ticket_futurlog = p.ticket_futurlog join unnest(${sql.param(numeros)}::text[]) as n(numero) on m.texte ~* ('(^|[^0-9])' || ltrim(n.numero, '#') || '(bis[0-9]?)*($|[^0-9a-z])')
     where p.commande is null`) as unknown as { commande: string; statut: string; majLe: string | Date }[];
   portail.push(...cites.map((c) => ({ commande: c.commande, statut: c.statut, majLe: new Date(c.majLe) })));
+  // Un ticket ouvert dont ni le titre ni les messages ne disent encore la commande (détail pas encore lu) peut porter n'importe laquelle.
+  const [muets] = await db.select({ n: sql<number>`count(*)::int` }).from(ticketsPortail)
+    .where(and(isNull(ticketsPortail.commande), isNull(ticketsPortail.detailMajLe), ne(ticketsPortail.statut, 'resolu')));
   // Table vide et aucune liste lue : aucun relevé n'a jamais eu lieu (installation neuve, portail non branché), rien à attendre de lui.
   const perime = lue === null ? (connus?.n ?? 0) > 0 : maintenant.getTime() - lue.getTime() > RELEVE_FRAIS_MS;
   const r: Record<string, TicketsCommande> = {};
@@ -46,7 +49,7 @@ export async function ticketsDesCommandes(db: Pick<Db, 'select' | 'execute'>, co
     const siens = portail.filter((t) => t.commande === n);
     if (siens.some((t) => t.statut !== 'resolu') || ecrits.some((t) => t.commande === n)) r[n] = 'ouvert';
     else if (siens.some((t) => t.majLe.getTime() > depuis.getTime())) r[n] = 'recent';
-    else r[n] = perime ? 'inconnu' : 'aucun';
+    else r[n] = perime || (muets?.n ?? 0) > 0 ? 'inconnu' : 'aucun';
   }
   return r;
 }
