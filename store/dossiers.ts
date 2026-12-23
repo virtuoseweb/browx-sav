@@ -17,12 +17,13 @@
 // transmet jamais CLOS) ; un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos au
 // rattachement suivant (cloreInactifs). Un fil qui reprend après la clôture de son dossier en ouvre un autre.
 import type { CheminIdentite } from './schema.ts';
-import { and, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { EtatFil } from '../core/route/types.ts';
 import { ecrireEtatFilRequete, fluxDeDecision, ligneDecision, requeteDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
-import { decisions, dossiers, dossiersFils, fils } from './schema.ts';
+import { documentDeLEnvoi } from './document-redaction.ts';
+import { decisions, dossiers, dossiersFils, envois, fils } from './schema.ts';
 import { conversations } from './schema-conversations.ts';
 import { ETAPES, auReposPourFormule, rattacherTardif } from '../core/conversation.ts';
 import { ETATS_OUVERTS_GESTE } from '../core/gestes.ts';
@@ -268,10 +269,19 @@ export async function conversationDuFil(db: Pick<Db, 'select'>, filId: string, m
   const c = await lireConversation(db, d.id);
   if (c === null) return null;
   const e = c.etat;
+  const attend = !e.gelee && e.attenteDe === 'cliente' ? e.modeleAttendu : null;
   return {
-    attente: !e.gelee && e.attenteDe === 'cliente' && e.modeleAttendu !== null ? { modele: e.modeleAttendu, commande: d.commande } : null,
+    attente: attend === null ? null : { modele: attend, commande: await commandeDeLaQuestion(db, d, attend) },
     auRepos: auReposPourFormule(e) && d.reclamation !== true && d.fiche !== true,
   };
+}
+
+// DOCUMENTS-IA-1223 : commande du document joint à une réponse de l'IA (celle de l'envoi, posée sur le dossier sans commande quand il part : store/conversations.ts
+// produireEnvoi). Dossier d'une autre commande : null, aucune attente (une personne regarde).
+async function commandeDeLaQuestion(db: Pick<Db, 'select'>, d: { id: number; commande: string | null }, modele: string): Promise<string | null> {
+  const [q] = await db.select({ commande: envois.commande }).from(envois)
+    .where(and(eq(envois.dossierId, d.id), eq(envois.statut, 'envoye'), sqlBrut`${documentDeLEnvoi} = ${modele}`)).orderBy(desc(envois.envoyeLe), desc(envois.id)).limit(1);
+  return q === undefined || q.commande === d.commande ? d.commande : null;
 }
 
 export interface ContexteRattachement {

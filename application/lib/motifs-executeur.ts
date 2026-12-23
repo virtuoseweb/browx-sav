@@ -56,6 +56,7 @@ const CAUSES_SERVICE: Record<string, readonly [string, string]> = {
   redaction_a_personnaliser: ['la réponse rédigée garde une partie à compléter', 'la réponse rédigée est incomplète'],
   remplace_equipe: ['l\'équipe a répondu avant l\'envoi', 'l’équipe a répondu avant'],
   redaction_suivi: ['le suivi du colis a changé ou ne se lit plus', 'le suivi du colis a changé ou ne se lit plus'],
+  redaction_document: ['la commande a changé depuis, le document ne pouvait plus être envoyé', 'la commande a changé depuis, le document n’est pas parti'],
   redaction_rendu: ['la réponse rédigée ne passe plus les contrôles', 'la réponse rédigée ne passe plus les contrôles'],
   relance_coupee: ['la relance de la cliente est coupée', 'la relance de la cliente est coupée'],
   relance_non_validee: ['le texte de la relance n\'est pas validé', 'le texte de la relance n’est pas validé'],

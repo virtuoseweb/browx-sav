@@ -300,7 +300,7 @@ const interdit = (nom: string) => async (): Promise<never> => {
 // date du message (jobs/rejeu-fil.ts sourcesALaDate), en codes. Faits d'état de commande retirés quand un fait de la commande ou de Futurlog a été masqué
 // ou gardé non daté à cette étape (masques non vides), ou quand les masques ne sont pas relevés : un état n'est jamais donné s'il a pu naître après le
 // message. Seuls les faits de FAITS_REDACTION_BASE se gardent (contrainte de la table) : `piece_recue` et ceux du 2026-12-22 (n° connu, suivi joint,
-// remboursement annoncé) n'ont de sens qu'au passage qui répond. Null : pas d'entrée ou pas de reprise (aucun fait lu).
+// remboursement annoncé, document joint) n'ont de sens qu'au passage qui répond. Null : pas d'entrée ou pas de reprise (aucun fait lu).
 const FAITS_GARDES: ReadonlySet<string> = new Set(FAITS_REDACTION_BASE);
 const FAITS_ETAT: ReadonlySet<FaitRedaction> = new Set(['commande_en_preparation', 'commande_expediee', 'commande_livree', 'commande_annulee']);
 export function faitsRedactionDates(entree: Entree | null | undefined, reprise: FaitsReprise | undefined, masques: ReadonlySet<CodeMasque> | undefined): FaitRedaction[] | null {

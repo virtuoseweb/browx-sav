@@ -9,6 +9,7 @@ import { NomPiece } from './pieces-jointes.tsx';
 import { tailleLisible } from '../lib/pieces-jointes.ts';
 import type { MessageProposee, PieceProposee, RaisonPiece } from '../lib/validation-dossier.ts';
 import { RECLAMATION_EQUIPE, STATUT_TICKET_EQUIPE } from '../lib/vocabulaire-equipe.ts';
+import { AUTEUR_SERVICE } from '../../store/validations.ts';
 import type { ValidationDuDossier } from '../../store/validations.ts';
 
 type Action = (donnees: FormData) => void | Promise<void>;
@@ -56,7 +57,7 @@ export const FICHE = {
   indisponible: 'Validation indisponible : le service ne peut pas être lancé depuis l’application pour le moment.',
   priseEnMain: 'Vous vous occupez de cette demande : rendez-la au service pour valider la réclamation.',
   refusHumain: 'Ne pas valider ne fait rien partir : la demande reste à vous.',
-  validee: (nom: string, par: string, le: string) => `Réclamation (${nom}) validée par ${par}, ${le}`,
+  validee: (nom: string, par: string, le: string) => `Réclamation (${nom}) ${par === AUTEUR_SERVICE ? 'ouverte par le service après lecture des documents' : `validée par ${par}`}, ${le}`,
   enAttente: 'En attente du service',
   gardee: 'Gardée : l’envoi est coupé pour ce type de demande',
   annulee: 'Validation annulée',

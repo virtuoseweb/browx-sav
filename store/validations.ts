@@ -13,6 +13,8 @@ export type { CodeValidation, PieceValidee };
 
 export const PIECE_VALIDEE_MAX_OCTETS = 5 * 1024 * 1024; // plafond de CreateSupportRequest, le même que core/lecture-pieces.ts
 export const SIGNATURES_LIVRAISON = ['avec signature', 'sans signature'] as const;
+// DOCUMENTS-IA-1223 : validation écrite par le service lui-même (pièces demandées, lues conformes) ; jamais un nom de l'équipe.
+export const AUTEUR_SERVICE = 'service';
 export const FLUX_DU_TICKET: Readonly<Record<CodeValidation, 'flux_3' | 'flux_4'>> = { F2: 'flux_3', F3: 'flux_4' };
 
 // --- Saisie de l'équipe (fonction pure) ---

@@ -3,7 +3,7 @@
 // production de l'état dans la transaction qui passe l'envoi à `envoye`, gel sur un envoi manuel, réclamation à la création d'un ticket), le passage
 // (lecture d'une réponse de la cliente dans la transaction de sa décision, mail Futurlog « résolu »), le job d'échéance (jobs/echeances.ts, sous son
 // interrupteur), le gel et le retour au service (store/reglages.ts prendreLaMain, rendreAuService) et les tests. Jamais un texte de cliente.
-import { and, desc, eq, gt, inArray, isNotNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   CONVERSATION_INITIALE, RELANCE_DE, VERSION_CONVERSATION, apresEnvoi, apresMailFuturlogResolu, apresReponse, cleEvenement, conversationLue, DELAIS_DEFAUT,
   estCodeRelance, geler, rendreAuService as rendreEtat, sansReclamation, sujetDeSuite, sujetEnvoi,
@@ -11,6 +11,7 @@ import {
 import type { AttenteDe, Delais, EtatConversation, FaitsEcheance, FinAttente, LectureReponse, RefusEnvoi } from '../core/conversation.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 import type { Db } from './db.ts';
+import { documentDeLEnvoi } from './document-redaction.ts';
 import { codesValides } from './modeles.ts';
 import { dossiers, dossiersFils, envois, envoisManuels, fils, parametres, tickets } from './schema.ts';
 import { conversations, etapesConversation } from './schema-conversations.ts';
@@ -181,7 +182,7 @@ export async function faitsEcheanceEnBase(db: Lecteur, c: ConversationLue, valid
   const propres = code === undefined ? [c.etat.modeleAttendu ?? ''] : [c.etat.modeleAttendu ?? '', code];
   const [auto] = demande === null ? [] : await db.select({ id: envois.id }).from(envois)
     .where(and(inArray(envois.filId, memeDemandeur), inArray(envois.statut, ['planifie', 'prevu', 'envoye', 'ambigu']), sql`coalesce(${envois.envoyeLe}, ${envois.creeLe}) > ${demande.toISOString()}::timestamptz`,
-      or(notInArray(envois.codeMessage, propres as CodeMessage[]), sql`${envois.dossierId} is distinct from ${c.dossierId}::integer`))).limit(1);
+      or(and(notInArray(envois.codeMessage, propres as CodeMessage[]), sql`${documentDeLEnvoi} is distinct from ${c.etat.modeleAttendu ?? ''}`), sql`${envois.dossierId} is distinct from ${c.dossierId}::integer`))).limit(1);
   const [manuel] = demande === null ? [] : await db.select({ id: envoisManuels.id }).from(envoisManuels)
     .where(and(inArray(envoisManuels.filId, memeDemandeur), inArray(envoisManuels.statut, ['brouillon_prevu', 'planifie', 'prevu', 'envoye', 'ambigu']),
       sql`coalesce(${envoisManuels.envoyeLe}, ${envoisManuels.creeLe}) > ${demande.toISOString()}::timestamptz`)).limit(1);
@@ -218,6 +219,15 @@ const PREFIXE_LIVRAISON = 'livraison-'; // core/redaction.ts, non importé ici
 const estCodeRedaction = (code: string): boolean => code === 'REDACTION' || code.startsWith('REDACTION:');
 // Code écrit dans `etapes_conversation` (CHECK etapes_conversation_modele) : `REDACTION` pour toute rédaction, reprise comprise.
 const codeEtape = (code: string): string => (estCodeRedaction(code) ? 'REDACTION' : code);
+// DOCUMENTS-IA-1223 : une réponse de l'IA à laquelle le code a joint un document vaut la question de T7 ou de T4 : même attente, même relance unique.
+const codeDeLEtat = (e: { code: string; document: 'T7' | 'T4' | null }): string => (estCodeRedaction(e.code) ? e.document ?? e.code : e.code);
+// Attestation revenue incomplète (clé `complement-…`, une par conversation, store/complement-document.ts) : la réponse de la cliente a rendu la main à l'équipe ; cette
+// seule nouvelle demande repart d'une conversation sans attente (sinon `deux_questions`). Gelée : inchangée, donc refusée.
+const PREFIXE_COMPLEMENT = 'complement-'; // core/redaction.ts, non importé ici
+async function avantComplement(tx: Ecrivain, envoiId: number, code: string, etat: EtatConversation): Promise<EtatConversation> {
+  if (etat.gelee || etat.attenteDe !== 'equipe' || !estCodeRedaction(code) || (await versionDeRedaction(tx, envoiId, PREFIXE_COMPLEMENT)) === null) return etat;
+  return { ...etat, etape: 'initiale', attenteDe: 'aucune', modeleAttendu: null, demandeLe: null, echeanceLe: null, relances: 0 };
+}
 // SUITE-FUTURLOG-1222 : la suite d'une réponse de Futurlog (clé `reprise-futurlog-<id du mail>`) prend le sujet `mail_futurlog:<id du mail>` : la cliente
 // a déjà eu une réponse à son dernier message, l'événement nouveau est la réponse du logisticien (une seule suite par e-mail de Futurlog).
 const PREFIXE_SUITE_FUTURLOG = 'reprise-futurlog-';
@@ -229,7 +239,7 @@ const PREFIXE_SUITE_FUTURLOG = 'reprise-futurlog-';
 // le sujet devient la clé de l'événement SEULEMENT quand le dernier e-mail parti du dossier l'annonçait (core/conversation.ts sujetDeSuite) ; sinon
 // `sujet_pris`, comme sans suite. Absent : la règle d'avant, inchangée.
 export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, suite?: { evenement: string }): Promise<RefusReservation | null> {
-  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail }).from(envois).where(eq(envois.id, envoiId));
+  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail, document: documentDeLEnvoi }).from(envois).where(eq(envois.id, envoiId));
   // Lot L4 (D-C6) : une relance (T24, T27…) ne part que par son échéance ; sans dossier, elle n'a pas de conversation qui la justifie : refusée.
   if (e !== undefined && estCodeRelance(e.code)) return e.dossierId === null ? 'relance_hors_echeance' : reserverRelance(tx, e.dossierId, e.code, le);
   if (e === undefined || e.dossierId === null) return null;
@@ -239,7 +249,7 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   const reprise = estCodeRedaction(e.code as string) ? await redactionDeReprise(tx, envoiId) : null;
   const gelee = c?.etat.gelee === true && reprise !== null ? { ...c!.etat, gelee: false } : null;
   const etat = gelee ?? c?.etat ?? CONVERSATION_INITIALE;
-  const r = apresEnvoi(etat, e.code, le); // refuse aussi une conversation gelée (conversation_gelee)
+  const r = apresEnvoi(await avantComplement(tx, envoiId, e.code, etat), codeDeLEtat(e), le); // refuse aussi une conversation gelée (conversation_gelee)
   if ('refus' in r) return r.refus;
   const evenement = cleEnvoi(e.messageGmail, envoiId);
   const prisSur = async (sujet: string) => (await tx.select({ id: etapesConversation.id }).from(etapesConversation)
@@ -311,14 +321,18 @@ export async function libererEnvoi(tx: Ecrivain, envoiId: number): Promise<void>
 // est parti). Idempotent : l'état ne change que si la ligne du journal passe à `envoye` maintenant (une réconciliation rejouée ne produit rien deux
 // fois). Conversation gelée entre-temps : la ligne dit `envoye`, l'état reste gelé. Refus survenu entre la réservation et l'envoi : l'état reste tel quel.
 export async function produireEnvoi(tx: Ecrivain, envoiId: number, le: Date): Promise<void> {
-  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail, commande: envois.commande }).from(envois).where(eq(envois.id, envoiId));
+  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail, commande: envois.commande, document: documentDeLEnvoi }).from(envois).where(eq(envois.id, envoiId));
   if (e === undefined || e.dossierId === null) return;
   if (estCodeRelance(e.code)) return produireRelance(tx, e.dossierId, e.code, le);
+  // DOCUMENTS-IA-1223 : une réponse de l'IA part sur une exception, sans n° retenu ; le document demandé porte la commande de l'envoi, que la pièce au retour, la relance
+  // et la fin d'attente lisent sur le dossier, comme après T7 ou T4. Jamais remplacée si le dossier en a déjà une.
+  if (e.document !== null && e.commande !== null) await tx.update(dossiers).set({ commande: e.commande }).where(and(eq(dossiers.id, e.dossierId), isNull(dossiers.commande)));
   const c = await lireConversationVerrouillee(tx, e.dossierId);
   const etat = c?.etat ?? CONVERSATION_INITIALE;
   const delais = await lireDelais(tx);
+  const depart = await avantComplement(tx, envoiId, e.code, etat);
   const apresDe = (base: EtatConversation): EtatConversation => {
-    const r = base.gelee ? null : apresEnvoi(base, e.code, le, delais);
+    const r = base.gelee ? null : apresEnvoi(base === etat ? depart : base, codeDeLEtat(e), le, delais);
     return r === null || 'refus' in r ? base : r.etat;
   };
   let apres = apresDe(etat);

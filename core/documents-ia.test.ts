@@ -1,0 +1,87 @@
+// DOCUMENTS-IA-1223 : le document que le code joint à une réponse de l'IA, et la seule nouvelle demande quand l'attestation revient incomplète. Entrées typées,
+// données synthétiques seulement.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, piecesDuDocument } from './documents-ia.ts';
+import type { CodesPiece } from './route/pieces.ts';
+import type { CommandeLue, Entree } from './route/types.ts';
+
+const NUMERO = '#15432';
+const commande = (p: Partial<CommandeLue> = {}): CommandeLue => ({
+  numero: NUMERO, etat: 90, etatsColis: [90], carrierCode: 'GLS_DFR', etatRelu: true, livreeIlYaJours: 2, expedieeIlYaJours: 4, annulee: false, remboursement: false,
+  retourExistant: false, articleRembourse: false, prenom: null, ...p,
+}) as CommandeLue;
+const codes = (p: Partial<CodesPiece> = {}): CodesPiece => ({
+  type_piece: 'attestation', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
+  attestation_formulaire: 'non_reception_gls', attestation_remplie: 'oui', attestation_signee: 'oui', nom_concordant: 'sans_objet', ...p,
+});
+interface Options { commande?: Partial<CommandeLue>; intention?: string; pieces?: CodesPiece[]; nonLue?: string | null; etat?: string; tickets?: string; modele?: string | null; historique?: string[]; authentifie?: boolean }
+const entree = (o: Options = {}): Entree => ({
+  contexte: { ticketsFuturlog: { [NUMERO]: o.tickets ?? 'aucun' } },
+  commandes: { [NUMERO]: commande(o.commande) },
+  fil: { etat: o.etat ?? 'AUTO', numeroDossier: NUMERO, modeleDejaEnvoye: o.modele ?? null, dossierDejaTicket: false },
+  historiqueEnvois: (o.historique ?? []).map((modele) => ({ modele, ilYaJours: 1 })),
+  expediteur: { authentifie: o.authentifie ?? true, replyToDifferent: false },
+  piecesJointes: o.pieces === undefined ? 0 : 1,
+  ...(o.pieces === undefined ? {} : { pieces: { lues: o.pieces.map((c, i) => ({ rang: i + 1, format: 'jpeg', codes: c })), nonLue: o.nonLue ?? null } }),
+  A: { intention: o.intention ?? 'livre_non_recu' }, B: { intention: o.intention ?? 'livre_non_recu' },
+}) as unknown as Entree;
+const faits = (o: Options = {}, echanges?: string) => documentAJoindre(entree(o), { intention: (o.intention ?? 'livre_non_recu') as never }, NUMERO, echanges);
+
+describe('document joint à une réponse de l\'IA', () => {
+  it('livré non reçu, colis livré, aucune réclamation : l\'attestation du transporteur (T7)', () => {
+    assert.deepEqual(faits(), { code: 'T7', faits: [FAIT_ATTESTATION] });
+    assert.equal(piecesDuDocument('T7', 'GLS_DFR', 1).length, 1);
+    assert.match(paragrapheDocument([FAIT_ATTESTATION])!, /attestation sur l’honneur de non-réception jointe, complétée, datée et signée/);
+  });
+  it('erreur de préparation : photos et deux attestations (T4), sans redemander la photo déjà reçue', () => {
+    assert.deepEqual(faits({ intention: 'erreur_preparation' }), { code: 'T4', faits: [FAIT_JUSTIFICATIFS] });
+    const avecPhoto = faits({ intention: 'erreur_preparation', pieces: [codes({ type_piece: 'photo_produit', produit_visible: true, etiquette_lisible: 'oui' })] })!;
+    const p = paragrapheDocument(avecPhoto.faits)!;
+    assert.doesNotMatch(p, /photo/);
+    assert.match(p, /deux attestations/);
+    assert.equal(piecesDuDocument('T4', null, 1).length, 2);
+  });
+  it('au moindre doute, aucun document : colis en route, ticket ouvert ou non relu, commande remboursée, demande déjà faite, attestation déjà là, colis ancien', () => {
+    for (const o of [
+      { commande: { etat: 60, etatsColis: [60] } }, { commande: { etatsColis: [90, 60] } }, { tickets: 'ouvert' }, { tickets: 'recent' }, { tickets: 'inconnu' }, { commande: { remboursement: true } },
+      { modele: 'T7' }, { historique: ['T4'] }, { pieces: [codes()] }, { pieces: [], nonLue: 'format' }, { commande: { livreeIlYaJours: 45 } }, { commande: { carrierCode: 'INCONNU' } }, { intention: 'suivi_colis' },
+    ] as Options[]) assert.equal(faits(o), null, JSON.stringify(o));
+    assert.equal(faits({}, 'L’équipe : merci de compléter l’attestation jointe'), null, 'déjà demandée dans les échanges');
+  });
+});
+
+describe('attestation revenue incomplète : ce que la seule nouvelle demande nomme', () => {
+  const manque = (pieces: CodesPiece[], o: Options = {}, motif = 'pieces_non_conformes') => complementADemander(entree({ etat: 'ATTESTATION_ATTENDUE', pieces, ...o }), { route: 'exception', motif } as never);
+  it('non signée, non remplie, les deux, illisible, absente, fichier impossible à ouvrir', () => {
+    assert.deepEqual(manque([codes({ attestation_signee: 'non' })]), [FAIT_COMPLEMENT, 'manque_signature']);
+    assert.deepEqual(manque([codes({ attestation_remplie: 'non' })]), [FAIT_COMPLEMENT, 'manque_champs']);
+    assert.deepEqual(manque([codes({ attestation_remplie: 'non', attestation_signee: 'non' })]), [FAIT_COMPLEMENT, 'manque_champs', 'manque_signature']);
+    assert.deepEqual(manque([codes({ attestation_signee: 'illisible' })]), [FAIT_COMPLEMENT, 'manque_lisibilite']);
+    assert.deepEqual(manque([codes({ type_piece: 'illisible' })]), [FAIT_COMPLEMENT, 'manque_lisibilite']);
+    assert.deepEqual(manque([codes({ type_piece: 'capture_ecran' })]), [FAIT_COMPLEMENT, 'manque_attestation']);
+    assert.deepEqual(manque([], { nonLue: 'format' }, 'pieces_non_lues'), [FAIT_COMPLEMENT, 'manque_format']);
+  });
+  it('une personne regarde : autre formulaire signé, nom contraire, consigne, panne de lecture, autre état, expéditeur non authentifié, commande remboursée', () => {
+    assert.equal(manque([codes({ attestation_formulaire: 'non_reception_dpd' })]), null);
+    assert.equal(manque([codes({ attestation_signee: 'non' }), codes({ type_piece: 'piece_identite', nom_concordant: 'non' })]), null);
+    assert.equal(manque([codes({ attestation_signee: 'non', instruction_detectee: true })]), null);
+    assert.equal(manque([], { nonLue: 'echec_modele' }, 'pieces_non_lues'), null);
+    assert.equal(manque([codes({ attestation_signee: 'non' })], { nonLue: 'format' }, 'pieces_non_lues'), null, 'la page signée est peut-être la pièce non lue');
+    assert.equal(manque([codes({ attestation_signee: 'non' })], { etat: 'JUSTIFICATIFS_DEMANDES' }), null);
+    assert.equal(manque([codes({ attestation_signee: 'non' })], { authentifie: false }), null);
+    assert.equal(manque([codes({ attestation_signee: 'non' })], { commande: { remboursement: true } }), null);
+    assert.equal(manque([codes({ attestation_signee: 'non' })], {}, 'consigne_ia'), null);
+  });
+  it('le texte nomme ce qui manque ; il vaut une demande T7 ; aucun chiffre de délai ni date', () => {
+    const p = paragrapheDocument([FAIT_COMPLEMENT, 'manque_champs', 'manque_signature'])!;
+    assert.match(p, /^Il manque encore deux points .*l’attestation n’est pas signée et l’attestation n’est pas entièrement complétée\./);
+    assert.equal(codeDuDocument([FAIT_COMPLEMENT, 'manque_signature']), 'T7');
+    assert.equal(paragrapheDocument([FAIT_COMPLEMENT]), null, 'sans raison, rien à écrire');
+    assert.doesNotMatch(p, /\d/);
+  });
+  it('la règle qui ouvre F3 sans clic est celle, exacte, du routeur', () => {
+    assert.ok(readFileSync(new URL('./route.ts', import.meta.url), 'utf8').includes(`'${REGLE_F3_PIECES_LUES}'`));
+  });
+});

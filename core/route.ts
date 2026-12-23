@@ -1379,8 +1379,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
         diag.sousRaisonPieces = 'lues_conformes';
         // Point C (Simon, 2026-11-22) : pièces lues conformes, réglage ouvert, dossier du même flux que l'attente : la suite complète, sans fiche.
         const fluxAttente = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4';
-        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente)
+        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente) {
+          // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : attestation demandée, lue remplie et
+          // signée, avec un mot d'accompagnement : la réclamation F3 (aucun e-mail) n'attend pas `suite_envoi`. Seule cette sortie quitte l'ombre de la suite.
+          if (fluxAttente === 'flux_4') parSuite = false;
           return suiteDuDossier(fluxAttente, true);
+        }
       }
       diag.numeroRetenu = e.fil.numeroDossier; // la fiche de validation exige la commande du dossier (store/validations.ts)
       return fin({

@@ -59,6 +59,7 @@ import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGest
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
+import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
 import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
@@ -83,7 +84,7 @@ import type { FicheAExecuter, IssueRattachement, IssueReservation, IssueService 
 import { decisions, passages, tickets as tableTickets } from '../store/schema.ts';
 import { gestes as tableGestes } from '../store/schema-gestes.ts';
 import { and, eq } from 'drizzle-orm';
-import type { Rendu, SourceModeles } from '../core/modeles.ts';
+import type { PieceJointe, Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { BROUILLONS_BROWX, MESSAGES_ATTENTE, brouillonFerme } from '../core/route/types.ts';
 import type { CodeAction, CodeMessage, TicketsCommande } from '../core/route/types.ts';
@@ -102,10 +103,10 @@ import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, ge
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
-import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
+import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
-import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
-import type { ValidationLue } from '../store/validations.ts';
+import { AUTEUR_SERVICE, nomGenere, reserverValidation, validationDuFil, validationIntacteVerrouillee, validerPieces } from '../store/validations.ts';
+import type { LigneValidation, ValidationLue } from '../store/validations.ts';
 import { clesSuivies, entreesSuivies } from '../core/renvoi.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
@@ -133,6 +134,8 @@ import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
 import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
 import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
 import { validationsDossier } from '../store/schema.ts';
+import { issueDesPieces } from '../core/route/pieces.ts';
+import { dateLivraisonCitable } from '../core/suivi-transporteur.ts';
 import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
 import type { IntentionReclamation } from '../store/campagnes-reclamations.ts';
@@ -169,6 +172,7 @@ export const ticketDe = (actions: readonly CodeAction[]): CodeTicketExecute | nu
 // réconciliation (sinon une réponse partie à 8 h 05, réconciliée à 14 h, bloquerait à tort une cliente qui a récrit à 8 h 20). Date absente
 // (internalDate manquant : 0 au décodage) : undefined, la base prend now() (comme avant).
 export const heureReelle = (date: number): Date | undefined => (Number.isFinite(date) && date > 0 ? new Date(date) : undefined);
+const NON_COMMUNIQUE = 'non communiquée par le suivi'; // DOCUMENTS-IA-1223 : date ou signature que le suivi ne donne pas (jamais inventée dans le ticket F3)
 const FENETRE_RECONCILIATION_JOURS = 60; // comme la fenêtre de lecture des envois (R4)
 export const REPORTS_MAX = 2; // C1, repli A : « 2 fois au plus, puis exception » ; le 3e report devient une annulation et une exception
 export const REESSAIS_ENVOI_MAX = 2; // attentes (donc nouveaux essais) pour tout le passage, toutes lignes confondues : le job GitHub est tué à 20 minutes
@@ -203,6 +207,7 @@ export interface LigneDue {
   // Lot L5 : code de la décision source (store/db.ts requeteEnvoisDus) ; une relance (T24, T27, core/conversation.ts estCodeRelance) prend le flux de sa
   // question. Absent : celui de la ligne.
   codeDecision?: string | null;
+  documentQuestion?: 'T7' | 'T4' | null; // DOCUMENTS-IA-1223 : relance d'une réponse de l'IA avec document
 }
 
 export interface LigneAReconcilier {
@@ -273,6 +278,9 @@ export interface DepotEcriture {
   // F2, F3 (migration 0038) : validation humaine en cours du fil (store/validations.ts, validationDuFil), relue juste avant le ticket. Toujours posé
   // par depotReel ; absent : aucune validation, donc aucun ticket F2 ni F3.
   validation?(filId: string): Promise<ValidationLue | null>;
+  // DOCUMENTS-IA-1223 : validation F3 écrite par le service (attestation demandée, lue remplie et signée), sur le dossier de la décision, juste avant la réservation du
+  // ticket ; null : refusée (autre validation ou ticket existant). Absent : aucun ticket sans fiche de l'équipe.
+  validerParService?(decisionId: number, l: Omit<LigneValidation, 'dossierId' | 'auteur'>): Promise<ValidationLue | null>;
   // COLIS-IMMOBILE-1223 : tickets Futurlog de la commande, ceux de l'équipe compris, relus juste avant d'ouvrir F1 (store/tickets-commande.ts). Toujours posée par depotReel.
   ticketsDeLaCommande?(commande: string): Promise<TicketsCommande>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
@@ -871,7 +879,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   //    qu'à la validation, 5 Mo au plus. Absente, illisible ou changée : aucun ticket.
   // Rend le contenu du ticket, ou le motif de l'exception (rien n'est écrit chez Futurlog).
   async function preparerTicketValide(c: ContexteDecision, code: 'F2' | 'F3'): Promise<{ commande: string; rendu: Rendu; pieces: PieceTicket[]; validation: ValidationLue } | { motif: string }> {
-    const v = o.depot.validation === undefined ? null : await o.depot.validation(c.filId);
+    const ecrite = o.depot.validation === undefined ? null : await o.depot.validation(c.filId);
+    const v = ecrite === null && code === 'F3' ? await validationDuService(c) : ecrite;
     if (v === null || v.codeAction !== code) return { motif: 'ticket_sans_validation' };
     if (v.dejaTicket) return { motif: 'ticket_deja_ligne' };
     const retenu = c.sortie.diagnostic.numeroRetenu;
@@ -950,6 +959,40 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return { commande: v.commande, rendu, pieces, validation: v };
   }
 
+  // DOCUMENTS-IA-1223 (Simon, 2026-12-23 : « vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie ») : F3 sans clic, seulement quand la décision
+  // porte l'attestation demandée, lue sur le formulaire du transporteur, remplie et signée (contrôle rejoué ici). Seules les attestations partent chez Futurlog, jamais une
+  // pièce d'identité. Date et signature : celles du suivi du transporteur, sinon dites non communiquées. Rend une validation PRÊTE (id 0), écrite en base juste avant la
+  // réservation du ticket (`validerParService`) : une relecture qui échoue ne laisse aucune validation derrière elle.
+  async function validationDuService(c: ContexteDecision): Promise<ValidationLue | null> {
+    const lecture = c.entree?.pieces;
+    const commande = c.sortie.diagnostic.numeroRetenu;
+    if (o.depot.validerParService === undefined || o.outils.lirePiece === undefined || c.sortie.regle !== REGLE_F3_PIECES_LUES) return null;
+    if (lecture === undefined || commande === null || c.piecesDecrites === undefined) return null;
+    if (issueDesPieces(lecture, 'livre_non_recu', c.commande?.carrierCode ?? null).issue !== 'pieces_conformes') return null;
+    const { aLire } = trierPieces(c.piecesDecrites);
+    const pieces: LigneValidation['pieces'] = [];
+    for (const l of lecture.lues.filter((x) => x.codes.type_piece === 'attestation')) {
+      const d = aLire[l.rang - 1];
+      if (d === undefined || d.attachmentId === null) return null;
+      let octets: Uint8Array;
+      try {
+        octets = await o.outils.lirePiece(d.messageId, d.attachmentId, TAILLE_MAX_OCTETS);
+      } catch (e) {
+        if (arretGmail(e)) throw e;
+        return null;
+      }
+      const format = formatDe(octets);
+      if (format !== 'jpeg' && format !== 'png' && format !== 'pdf') return null; // formats admis par Futurlog
+      const rang = pieces.length + 1;
+      pieces.push({ message: d.messageId, partie: d.cle, rang, format, fichier: nomGenere(rang, format), taille: octets.byteLength });
+    }
+    if (validerPieces(pieces) !== null) return null;
+    return {
+      id: 0, dossierId: 0, filId: c.filId, codeAction: 'F3', commande, auteur: AUTEUR_SERVICE, messageVu: c.messageGmail, messageCite: null, pieces, creeLe: o.outils.horloge(), dejaTicket: false,
+      variables: { date_livraison: dateLivraisonCitable(c.commande?.suiviTransporteur, o.outils.horloge()) ?? NON_COMMUNIQUE, signature_livraison: NON_COMMUNIQUE },
+    };
+  }
+
   async function ouvrirTicket(code: CodeTicketExecute, c: ContexteDecision, flux: string): Promise<number | null> {
     let commande: string;
     let r: { rendu: Rendu } | { erreur: string };
@@ -974,16 +1017,23 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
     // COLIS-IMMOBILE-1223 : l'équipe a pu ouvrir le ticket entre la décision et l'appel ; jamais un second pour la même commande. T2 n'est pas envoyée, l'équipe est prévenue.
-    if (code === 'F1' && o.depot.ticketsDeLaCommande !== undefined && (await o.depot.ticketsDeLaCommande(commande)) !== 'aucun') return ticketSansEmail(c, 'ticket_futurlog_existant');
+    if ((code === 'F1' || validation?.auteur === AUTEUR_SERVICE) && o.depot.ticketsDeLaCommande !== undefined && (await o.depot.ticketsDeLaCommande(commande)) !== 'aucun') return ticketSansEmail(c, 'ticket_futurlog_existant');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
     // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
     // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
     const n = await noyauTicket({
       code, commande, rendu: r.rendu, pieces, filId: c.filId,
       relecture: code === 'F1' ? { etats: suiviDe(c.expeditions.length === 0 ? undefined : c.expeditions)?.etats ?? null } : null,
-      reserver: () => o.depot.reserverTicket({
-        passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
-      }),
+      reserver: async () => {
+        if (validation?.id === 0) {
+          const { id: _pret, dossierId: _dossier, auteur: _auteur, creeLe: _le, dejaTicket: _ticket, ...l } = validation;
+          validation = await o.depot.validerParService!(c.decisionId, l);
+          if (validation !== null) compter('ticket_valide_par_service');
+        }
+        return o.depot.reserverTicket({
+          passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
+        });
+      },
       exception: (id, sur) => ({
         cle: `ticket:${id}:${c.decisionId}`, filId: c.filId, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', regle: '§6', urgente: !sur, demandeurHache: c.demandeurHache,
       }),
@@ -1427,9 +1477,45 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (suivi === null) return 'suivi';
       compter('redaction_suivi_joint');
     }
-    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi);
+    // DOCUMENTS-IA-1223 : le document choisi par le code part avec la réponse, faits relus à cet instant : tous les colis livrés, commande non traitée dans Shopify,
+    // aucun ticket Futurlog. Lecture impossible ou relevé des tickets trop ancien : la ligne attend le passage suivant ; faits changés : l'équipe reprend.
+    let document: string | null = null;
+    let pieces: PieceJointe[] = [];
+    const code = codeDuDocument(r.faitsCites);
+    if (code !== null) {
+      if (l.commande === null) return 'document';
+      let s: SuiviRelu | null;
+      let lue: CommandeRelue | null;
+      try {
+        s = await o.outils.suivi(l.commande);
+        lue = await o.outils.commandeShopify(l.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthFuturlog || e instanceof ErreurAuthShopify) throw e;
+        compter('envoi_lecture_document_en_echec'); // reste planifie
+        journal(`fil ${hacherId(l.filId)} : relecture avant le document en échec (${cleErreurLecture(e)})`);
+        return null;
+      }
+      const tickets = await o.depot.ticketsDeLaCommande?.(l.commande) ?? 'aucun';
+      if (tickets === 'inconnu') {
+        compter('envoi_document_tickets_non_relus'); // reste planifie
+        return null;
+      }
+      if (tickets !== 'aucun' || s === null || s.renvoi === true || !suiviPermis('T16', s).ok) return 'document';
+      if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return 'document';
+      const transporteurs = new Set(s.colis.map((x) => x.transporteur ?? null));
+      try {
+        pieces = piecesDuDocument(code, transporteurs.size === 1 ? [...transporteurs][0]! : null, s.colis.length);
+      } catch (e) {
+        if (!(e instanceof ErreurModele)) throw e;
+        return 'document';
+      }
+      document = paragrapheDocument(r.faitsCites ?? []);
+      if (document === null) return 'document';
+      compter(`redaction_document_joint_${code}`);
+    }
+    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document);
     if (corps === null) return 'rendu';
-    return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces: [] };
+    return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces };
   }
 
   // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
@@ -1471,7 +1557,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Lot L5 (D-C6) : relance de la cliente (T24, T27), planifiée par le job d'échéance et copiée de sa question : flux de la question (code de la
     // décision source), rendu par rendreNouveauDe, porte relue avant l'intention, réservation qui rejoue l'échéance sous le verrou (reserverRelance).
     const relance = geste === undefined && estCodeRelance(code);
-    const flux = estBase ? 'question_produit' : estRedaction ? FLUX_REDACTION : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: relance ? (l.codeDecision ?? null) as CodeMessage | null : code }) : null;
+    const fluxDocument = relance && l.documentQuestion != null ? FLUX_DU_DOCUMENT[l.documentQuestion] : null;
+    const flux = fluxDocument ?? (estBase ? 'question_produit' : estRedaction ? FLUX_REDACTION : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: relance ? (l.codeDecision ?? null) as CodeMessage | null : code }) : null);
     if (geste === undefined && flux === null) return annuler('flux_inconnu');
     // Une ligne trop ancienne ne part plus (arrêt prolongé, réglages rouverts des semaines plus tard) : l'échéance date de la décision.
     if (instant.getTime() - l.auPlusTot.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
@@ -3461,6 +3548,13 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       });
     },
     validation: (filId) => validationDuFil(db, filId),
+    async validerParService(decisionId, l) {
+      const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
+      if (d === undefined || d.dossierId === null) return null;
+      const r = await reserverValidation(db, { ...l, dossierId: d.dossierId, auteur: AUTEUR_SERVICE });
+      const v = r.ok ? await validationDuFil(db, l.filId) : null;
+      return v !== null && v.auteur === AUTEUR_SERVICE ? v : null;
+    },
     // Ticket créé : la réclamation est notée dans la conversation du dossier, dans la même transaction (store/conversations.ts produireTicket).
     async issueTicket(id, issue) {
       await db.transaction(async (tx) => {

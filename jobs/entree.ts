@@ -114,6 +114,7 @@ import { MANQUES } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import { emailProche, extraireFaits, numeroBoucheTrou } from '../core/faits.ts';
 import type { Fait, MessageCliente } from '../core/faits.ts';
+import { codeLu } from '../store/db.ts';
 import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
 import type { AuteurMessage, RaisonEcart } from '../store/schema.ts';
 
@@ -1520,7 +1521,7 @@ export const faitsNonDates = (lus: boolean, messageLe: Date | null, calculLe: Da
 
 export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['historiqueEnvois'] {
   return lus.map((l) => ({
-    modele: l.codeMessage, ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS,
+    modele: codeLu(l), ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS,
     ...(l.statut === 'planifie' ? { planifie: true, intention: l.intention ?? null, commande: l.commande ?? null, ...(l.filId === undefined ? {} : { filId: l.filId }) } : {}),
   }));
 }

@@ -53,6 +53,8 @@ import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
 import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
+import { deposerComplement } from '../store/complement-document.ts';
+import { complementADemander } from '../core/documents-ia.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
 import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi, ticketsASuivre } from '../store/redaction-envoi.ts';
@@ -493,6 +495,8 @@ export interface ContexteDecision {
   // (doublon_non_authentifie)
   entree: Entree | null;
   sortie: Sortie;
+  // DOCUMENTS-IA-1223 : pièces du message décidé, décrites (jamais leur nom) : la validation du service pour F3 y retrouve les pièces lues (`entree.pieces`) par leur rang.
+  piecesDecrites?: DescriptionPiece[];
   commande: CommandeLue | null; // commande du n° retenu, telle que lue dans le passage
   expeditions: ExpeditionFuturlog[]; // entrées Futurlog du n° retenu dans la relecture du passage
   // Intentions lues par les classifieurs A et B (H13, lot X : préparation réelle d'une fiche d'action, A = B exigé par core/gestes.ts conclureGeste) ;
@@ -593,6 +597,9 @@ export interface ParametresPassage {
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
   redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; echanges?: string; numerosAvant?: string[]; filsRelus?: string[] }) => Promise<RedactionRetenue | null>;
+  // DOCUMENTS-IA-1223 : attestation demandée, revenue incomplète (core/documents-ia.ts complementADemander) : dépose la nouvelle demande à texte fixe, une par
+  // conversation (store/complement-document.ts) ; null : déjà faite, l'équipe reprend. Mêmes conditions que `redactionEnvoi`.
+  complementDocument?: (c: { filId: string; faits: string[] }) => Promise<number | null>;
   // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22) : suite à la cliente après une réponse de Futurlog au ticket de son dossier, sous les mêmes conditions que
   // `redactionEnvoi` (passage réel, `redaction_envoi` = `envoi`) : rédaction (voie C, échanges du fil + réponse du logisticien), contrôle, juge, puis
   // planification de la ligne `REDACTION:<id>` (jobs/actions.ts l'envoie comme toute rédaction). Gardes du fil vérifiées avant par le passage.
@@ -1579,7 +1586,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       await p.apresDecision({
         passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie, ...avecRedaction,
-        rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
+        ...(f?.piecesDecrites === undefined ? {} : { piecesDecrites: f.piecesDecrites }), rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : entrees(numero) ?? [],
         intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
         ...(jour === null ? {} : { preparationDuJour: jour }),
@@ -1710,6 +1717,19 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (lu === null) {
         issues.set(x.f.filId, 'pieces_reportees');
         continue;
+      }
+      if (p.complementDocument !== undefined && lu.entree !== null && rejeu === null && !campagne) {
+        const faits = complementADemander(lu.entree, lu.sortie);
+        if (faits !== null) {
+          try {
+            const id = await p.complementDocument({ filId: x.f.filId, faits });
+            compter(id === null ? 'complement_document_deja_demande' : 'complement_document_demande');
+            if (id !== null) redactionsRetenues.set(x.f.filId, { id, ...(lu.entree.fil.numeroDossier === null ? {} : { commande: lu.entree.fil.numeroDossier }) });
+          } catch (e) {
+            if (estArret(e)) throw e;
+            compter('complement_document_en_echec');
+          }
+        }
       }
       await decider(x.f.filId, x.f, lu.sortie, lu.entree, x.A ?? null, x.B ?? null, x.tokens ?? null);
       continue;
@@ -2966,6 +2986,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
           ...avisFermants,
           // REDACTION-ENVOI-1220 : voie C du passage réel, seulement sous `redaction_envoi` = `envoi`, hors rejeu et campagne (redactionEnvoiDuPassage).
           redactionEnvoi: rediger,
+          complementDocument: voieC === undefined ? undefined : (c) => deposerComplement(base.db, { ...c, passageId }),
           suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
