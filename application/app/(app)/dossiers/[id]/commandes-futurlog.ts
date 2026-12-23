@@ -10,6 +10,7 @@ import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts'
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 import { resteACompleter } from '../../../../../core/a-completer.ts';
 import { annulerTicketManuel, demanderTicketManuel } from '../../../../../store/tickets-manuels.ts';
+import { generaliserProduits } from '../../../../lib/modeles-futurlog.ts';
 import { creerModeleFuturlogEquipe, generaliser, titreDe } from '../../../../../store/modeles-futurlog-equipe.ts';
 
 async function membre(): Promise<string> {
@@ -42,7 +43,7 @@ export async function ecrireAFuturlog(f: FormData): Promise<void> {
   if (champ(f, 'garder') === 'oui') {
     const sujet = cible !== '' ? null : champ(f, 'sujet');
     const commande = cible !== '' ? champ(f, 'commande_ticket') : champ(f, 'commande');
-    const texte = generaliser(champ(f, 'texte'), { commande: commande === '' ? null : commande, ticket: cible === '' ? null : cible });
+    const texte = generaliser(generaliserProduits(champ(f, 'texte')), { commande: commande === '' ? null : commande, ticket: cible === '' ? null : cible });
     const r = await creerModeleFuturlogEquipe(db, {
       titre: champ(f, 'titre_modele').trim() !== '' ? champ(f, 'titre_modele') : titreDe(sujet, champ(f, 'texte')),
       sujet: sujet === null ? null : generaliser(sujet, { commande: commande === '' ? null : commande, ticket: null }), texte, auteur,

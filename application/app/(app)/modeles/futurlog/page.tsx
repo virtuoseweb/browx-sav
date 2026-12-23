@@ -10,7 +10,8 @@ import { modelesFuturlog } from '../../../../lib/dossier-reponses.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { NAVIGATION, REPONSES_TYPES } from '../../../../lib/vocabulaire-equipe.ts';
 import { listerModelesFuturlogEquipe } from '../../../../../store/modeles-futurlog-equipe.ts';
-import { supprimerModeleFuturlog } from '../commandes-modeles-futurlog.ts';
+import { MODELE_PRODUIT_MANQUANT } from '../../../../lib/modeles-futurlog.ts';
+import { copierModeleFuturlog, supprimerModeleFuturlog } from '../commandes-modeles-futurlog.ts';
 import '../modeles.css';
 
 export const dynamic = 'force-dynamic';
@@ -31,8 +32,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     listerModelesFuturlogEquipe(db).catch(() => null), modelesFuturlog(db).catch(() => []), roleCourant(),
   ]);
   const retour = typeof r.info === 'string' && Object.hasOwn(RETOUR, r.info) ? RETOUR[r.info]! : null;
-  const vers = (chemin: string, depuis?: string): string => {
-    const q = new URLSearchParams({ ...(depuis === undefined ? {} : { depart: depuis }), ...(demande === null ? {} : { demande }) }).toString();
+  const vers = (chemin: string): string => {
+    const q = new URLSearchParams(demande === null ? {} : { demande }).toString();
     return `/modeles/futurlog/${chemin}${q === '' ? '' : `?${q}`}`;
   };
   return (
@@ -41,6 +42,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         phrase={<p className="secondaire marge-nulle">Proposées quand vous écrivez à Futurlog. Rien ne part sans votre clic.</p>}
         actions={<Link className="bouton bouton-principal" href={vers('nouveau')} data-nouveau-modele-futurlog>Nouvelle réponse type</Link>} />
       {demande !== null && <p className="marge-nulle"><Link href={`/dossiers/${demande}#futurlog`}>Revenir à la demande</Link></p>}
+      <p className="secondaire marge-nulle" data-aide-produits>« Produits concernés (SKU) » : dans un message à Futurlog, cochez les produits de la commande ; leurs références et quantités s’écrivent à cet endroit.</p>
       {retour !== null && <MessageFocalise className={`message-etat ${retour.erreur ? 'etat-attention' : 'etat-envoi'}`}>{retour.texte}</MessageFocalise>}
       <section className="rt-groupe rt-equipe" aria-labelledby="mf-equipe">
         <h2 className="display-sm" id="mf-equipe">Les vôtres</h2>
@@ -72,15 +74,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </section>
       <section className="rt-groupe rt-equipe" aria-labelledby="mf-depart">
         <h2 className="display-sm" id="mf-depart">Celles de départ</h2>
-        <p className="secondaire marge-nulle">Le service s’en sert aussi pour ses propres tickets. Partez de l’une d’elles pour créer la vôtre.</p>
+        <p className="secondaire marge-nulle">Copiez-en une : la copie est à vous, modifiable, et proposée en tête de liste. Les textes d’origine servent aussi aux tickets ouverts par le service.</p>
         <ul className="rt-liste">
           {depart.map((m) => (
             <li key={m.cle} className="rt-equipe-ligne" data-modele-futurlog-depart={m.cle}>
               <div className="rt-equipe-tete">
                 <span className="rt-nom">{m.titre}</span>
                 <span className="rt-actions">
-                  {role === 'admin' && <Link className="bouton bouton-secondaire" href={`/modeles/${m.cle}`}>Modifier l’original<span className="masque"> {m.titre}</span></Link>}
-                  <Link className="bouton bouton-secondaire" href={vers('nouveau', m.cle)}>Partir de celle-ci<span className="masque"> : {m.titre}</span></Link>
+                  {role === 'admin' && m.cle !== MODELE_PRODUIT_MANQUANT.cle && <Link className="bouton bouton-secondaire" href={`/modeles/${m.cle}`}>Modifier l’original<span className="masque"> {m.titre}</span></Link>}
+                  <form action={copierModeleFuturlog}>
+                    <input type="hidden" name="depart" value={m.cle} />
+                    {demande !== null && <input type="hidden" name="demande" value={demande} />}
+                    <button type="submit" className="bouton bouton-secondaire" data-copier-modele={m.cle}>Copier et modifier<span className="masque"> : {m.titre}</span></button>
+                  </form>
                 </span>
               </div>
               <details className="rt-equipe-gerer">

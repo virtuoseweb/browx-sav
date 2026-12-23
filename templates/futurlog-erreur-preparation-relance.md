@@ -1,6 +1,6 @@
 # Ticket Futurlog · relance réclamation erreur de préparation (n° 3)
 
-Flux `docs/flux-erreur-produit.md`. Texte de la procédure Brow.X (e-mail à Simon du 2026-10-19), recopié tel quel ; seuls les
+Flux `docs/flux-erreur-produit.md`. Texte de la procédure Brow.X (e-mail à Simon du 2026-10-19), raccourci le 2026-12-23 (demande de Brow.X : l’essentiel d’abord) ; les
 crochets sont remplacés par des variables. Aucun texte libre généré.
 
 Objet : `Relance – Réclamation commande n°{numero_commande} – SKU {sku}`
@@ -8,17 +8,13 @@ Objet : `Relance – Réclamation commande n°{numero_commande} – SKU {sku}`
 ```
 Bonjour,
 
-Nous revenons vers vous concernant notre réclamation relative à la commande n°{numero_commande}, transmise le {date_premiere_demande}.
+Commande : {numero_commande}
+SKU : {sku}
 
 Pour rappel, la cliente a reçu {probleme_constate} au lieu de {attendu}.
+Toujours pas de réponse à notre réclamation, transmise le {date_premiere_demande}.
 
-Pourriez-vous nous confirmer l’avancement de vos vérifications et nous indiquer si la réexpédition demandée, sans frais de picking ni de livraison, a bien été validée ?
-
-Nous vous remercions de nous communiquer également le délai de traitement prévu afin que nous puissions tenir la cliente informée.
-
-Dans l’attente de votre retour,
-
-Bien cordialement,
+Merci de nous dire où en est votre vérification et si la réexpédition sans frais est validée.
 
 L’équipe Brow.X Professionnel
 ```

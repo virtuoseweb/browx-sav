@@ -3085,7 +3085,7 @@ describe('F2 et F3 après validation humaine : relecture complète, un seul tick
     const t = w.ticketsCrees[0]!;
     assert.equal(t.sujet, 'Réclamation – Erreur de préparation – Commande n°#15400 – SKU LL1274980');
     assert.match(t.message, /La cliente avait commandé 1 × Teinte brune, mais a reçu 1 × Teinte blonde\./);
-    assert.match(t.message, /une commande de réexpédition de 1 pièce\(s\)/);
+    assert.match(t.message, /^À réexpédier :\n- SKU LL1274980 × 1$/m);
     assert.match(t.message, /Message de la cliente :\n\nJ'ai reçu la mauvaise teinte\.\n/);
     assert.deepEqual(t.pieces.map((p) => [p.nom, p.contenu]), [['piece-1.jpg', JPEG]]);
     assert.doesNotMatch(`${t.sujet}${t.message}${t.pieces.map((p) => p.nom).join()}`, /IMG_0001|TEST/);

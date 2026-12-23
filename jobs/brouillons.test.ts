@@ -337,7 +337,7 @@ describe('tickets simulés', () => {
     assert.match(r.rendu.corps, /N° de suivi : SUIVI1$/);
     assert.deepEqual(rendreTicketSimule('F1', '#15400', []), { erreur: 'variable_manquante:numero_suivi' });
     assert.deepEqual(rendreTicketSimule('F2', '#15400', []), {
-      erreur: 'variable_manquante:sku,produit_et_quantite_commandes,produit_et_quantite_recus,quantite,message_client',
+      erreur: 'variable_manquante:sku,quantite,produit_et_quantite_commandes,produit_et_quantite_recus,message_client',
     });
   });
 });

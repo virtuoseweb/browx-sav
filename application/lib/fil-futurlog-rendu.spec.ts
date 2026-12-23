@@ -64,6 +64,19 @@ describe('image d\'un ticket restée en texte : dite en mots, sans lien ni appel
   });
 });
 
+describe('formulaire d’un ticket : réponses types', () => {
+  it('celles de l’équipe en tête, lien pour les modifier à côté du choix, produits en lecture', () => {
+    const m = (cle: string, titre: string) => ({ cle, titre, sujet: 'S', texte: 'T', relance: false });
+    const h = renderToStaticMarkup(createElement(Ticket, {
+      t: { ticket: '900', statut: 'attente_nous', commande: '#15400', creeLe: new Date('2026-12-01T09:00:00Z'), majLe: new Date('2026-12-01T10:00:00Z'), releveLe: new Date('2026-12-01T11:00:00Z'), messagesChezFuturlog: 0, messages: [] },
+      manuels: [], dossierId: 7, ouvert: true, maintenant: new Date('2026-12-02T10:00:00Z'), modeles: [m('F2', 'Erreur'), m('equipe-1', 'La mienne')], valeurs: {},
+      produits: { '#15400': new Promise(() => {}) },
+    }));
+    assert.match(h, /data-modifier-modeles-futurlog="true" href="\/modeles\/futurlog\?demande=7">Modifier ces réponses types</);
+    assert.match(h, /Lecture des produits de la commande/);
+  });
+});
+
 describe('lireEchangesFuturlog', () => {
   it('base non configurée ou injoignable : tickets null, aucune erreur', async () => {
     for (const k of Object.keys(process.env)) if (/DATABASE_URL/.test(k)) delete process.env[k];

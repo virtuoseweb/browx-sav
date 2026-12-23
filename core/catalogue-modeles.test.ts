@@ -128,7 +128,7 @@ describe('marqueur {A_RENSEIGNER:nom} (H10)', () => {
   it('tickets F6 et F7 : objet obligatoire, sans signature ; F6 se rend avec order_number', () => {
     const r = rendreNouveauDe('F6', lireMd(fichierDuModele('F6')), { order_number: '10001' });
     assert.equal(r.objet, '10001 - Annulation de commande');
-    assert.ok(r.corps.includes('la commande n°10001'));
+    assert.match(r.corps, /^Commande : 10001$/m);
     assert.throws(() => rendreNouveauDe('F6', lireMd(fichierDuModele('F6')).replace(/^Objet : .*$/m, ''), { order_number: '10001' }), erreur('modele_illisible'));
   });
 });

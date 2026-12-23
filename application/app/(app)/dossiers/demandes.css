@@ -493,3 +493,11 @@
 .dm-note-ajout form { display: grid; gap: var(--e-2); margin-top: var(--e-2); justify-items: start; }
 .dm-note-ajout .champ-etiquete, .dm-note-ajout textarea { width: 100%; }
 @media (max-width: 600px) { .dm-note-ajout summary, .dm-note-pied button { min-height: var(--cible-tactile); } .dm-note-ajout summary { display: flex; align-items: center; } }
+
+/* Produits cochables d'un message à Futurlog. */
+.dm-pleine { flex-basis: 100%; min-width: 0; }
+.dm-produits { display: grid; gap: var(--e-2); border: 0; margin: 0; padding: 0; min-width: 0; }
+.dm-produit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.dm-produit .champ-case { flex: 1 1 14rem; min-width: 0; display: flex; align-items: flex-start; gap: var(--e-2); overflow-wrap: anywhere; }
+.dm-quantite { width: 5rem; }
+.dm-repere { margin-inline-start: var(--e-2); }
