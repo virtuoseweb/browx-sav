@@ -97,7 +97,7 @@ import type { CommandeShopify } from '../connectors/shopify.ts';
 import { ETAT_LIVRE } from '../core/suivi-reclamation.ts';
 import { faitDeSuivi } from '../core/suivi-transporteur.ts';
 import { MENTION_PIECE, citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
-import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
+import { PIECE_MIN_KO, PREFIXES_REPONSE, estObjetNotification, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
 import { MARQUEUR_ZENDESK, SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
@@ -829,6 +829,16 @@ export function objetClassifieur(f: FilAnalyse): string {
   if (!avecPiece(f)) return f.objet;
   const r = retirerNomsDePieces(f.objet, f.nomsPieces, ' ');
   return r === forme(f.objet) ? f.objet : r.replace(/ {2,}/g, ' ').trim();
+}
+
+// OBJET-MESSAGE-1223 (829, 830) : e-mail dont le corps est vide une fois le pied et la citation retirés, message écrit en entier dans l'objet. Remis au rédacteur comme
+// texte (tous ses contrôles s'y appliquent). Jamais l'objet d'une réponse (« Re: »), d'une notification ou d'un formulaire, ni quelques mots (« Question »).
+const MOTS_OBJET_MESSAGE = 6;
+export function texteOuObjet(f: FilAnalyse): string {
+  const t = texteClassifieur(f);
+  if (stripQuoted(t).trim() !== '' || f.canal !== 'email') return t;
+  const o = objetClassifieur(f).trim();
+  return PREFIXES_REPONSE.test(o) || estObjetNotification(o) || o.split(/\s+/).length < MOTS_OBJET_MESSAGE ? t : o;
 }
 
 // N° à lire : extracteur strict du routeur sur l'objet et l'unité, plus les n° cités par A et B ('#15400').

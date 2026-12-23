@@ -8,7 +8,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
   SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatSimuleLu, commandeAttendueSimulee, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
-  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
+  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, texteOuObjet, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
   origineDeLaDemande, texteClassifieurAvecOrigine,
 } from './entree.ts';
 import type { EtatStocke, FilAnalyse, LecturesCommande } from './entree.ts';
@@ -954,6 +954,13 @@ describe('retirerNomsDePieces et entrée de A et B', () => {
     assert.equal(objetClassifieur(sans), sans.objet);
     const avec = { ...sans, piecesJointes: 1, objet: 'Re:  Photo colis.jpg  de 15400 ', nomsPieces: ['colis.jpg'] };
     assert.equal(objetClassifieur(avec), 'Re: Photo de 15400');
+  });
+  it('texteOuObjet : corps réduit au pied de l\'iPhone et message écrit dans l\'objet : l\'objet est le texte ; « Re: », objet court ou corps écrit : le corps (829, 830)', () => {
+    const o = 'Bonjour, je souhaite recevoir ma commande à mon domicile, pourriez-vous modifier la livraison ?';
+    for (const pied of ['Отправлено с iPhone', 'Надіслано з iPhone', '\n\nОтправлено с  iPad\n', '']) assert.equal(texteOuObjet(retenu(fil(msg({ objet: o, texte: pied })))), o, pied);
+    for (const objet of [`Re: ${o}`, 'Question', 'Ma commande 15400']) assert.equal(texteOuObjet(retenu(fil(msg({ objet, texte: 'Отправлено с iPhone' })))), '', objet);
+    assert.equal(texteOuObjet(retenu(fil(msg({ objet: o, texte: 'Merci de me répondre.' })))), 'Merci de me répondre.');
+    assert.equal(texteOuObjet(retenu(fil(msg({ objet: o, texte: 'Отправлено с работы, где мой заказ?' })))), 'Отправлено с работы, где мой заказ?', 'une phrase n\'est pas un pied');
   });
   it('texteClassifieur : une image en ligne nommée dans un fil sans pièce jointe laisse le texte tel que le lit le routeur', () => {
     const f = retenu(fil(msg({ texte: 'Bonjour, ma commande 15400 est cassée [image: colis.jpg] merci', piecesJointes: false })));

@@ -1677,6 +1677,9 @@ Répétition de trois passages sur la copie (2026-12-23), trois défauts corrig�
 s'annulait, `redaction_suivi`) ; un retour arrivé ne se dit plus « en cours de vérification » (771, refus `retour_deja_arrive`) ; « vous avez bien reçu votre commande » est permis quand la commande est livrée (763). Une réponse qui demande une pièce à la cliente sort de « À vous de répondre »
 (834) : sa réponse y ramène la demande ; une adresse à appliquer ou une vérification annoncée y restent.
 
+`OBJET-MESSAGE-1223`, `PIED-IPHONE-1223` (829, 830) : un e-mail écrit en entier dans l'objet, dont le corps ne porte que « Отправлено с iPhone », était laissé à l'équipe (`ecriture_non_latine`). Le pied est reconnu
+(liste fermée, russe et ukrainien) et, si le corps est vide, l'objet est remis au rédacteur comme texte, avec tous ses contrôles. Jamais l'objet d'une réponse, d'une notification ou d'un formulaire.
+
 Revue indépendante du lot (2026-12-23) : dix constats, tous corrigés avec un test chacun. « Pas encore arrivé » ne se dit que d'un relevé Futurlog de moins de 48 heures.
 
 Reste à une personne, volontairement : un montant à rembourser, un refus de Futurlog (207, 214), un partenariat (758). Impossible aujourd'hui : l'étiquette de retour (815). Ni l'API de Futurlog ni Shopify ne la donnent, et le portail de

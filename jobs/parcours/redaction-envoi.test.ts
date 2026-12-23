@@ -580,6 +580,19 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.ok(i.m.envoyes[0]!.texte.includes(LIEN));
   });
 
+  // PIED-IPHONE-1223 (829, 830) : le message entier est dans l'objet, le corps ne porte que le pied de l'iPhone.
+  it('31 septies. message écrit dans l\'objet, corps réduit au pied de l\'iPhone en russe : lu et répondu comme un autre', async () => {
+    const i = await jouer({
+      objet: 'Bonjour, je souhaite recevoir ma commande à mon domicile et non en point relais. Pourriez-vous modifier le mode de livraison ?', textes: ['Отправлено с iPhone'],
+      prefixe: (m) => { m.classements.push({ texte: '', sortie: classement({ intention: 'autre_sav', passages: ['modifier le mode de livraison'] }) }); }, // corps vide une fois le pied retiré
+      sortie: { intention: 'autre_sav' as const, passages: ['modifier le mode de livraison'] }, reglages: { redaction_envoi: 'envoi' },
+      redaction: redige('Merci pour votre message. Nous avons bien noté que vous souhaitez une livraison à domicile. Nous vérifions si votre commande peut encore être modifiée.', { faits_cites: [] }),
+    });
+    assert.doesNotMatch([...await h.sql`select motif from decisions`].map((x) => x.motif).join(), /ecriture_non_latine|moins_de_3_mots/, JSON.stringify(i.comptes));
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.equal(i.aTraiter, 1, 'une personne applique la modification');
+  });
+
   // Répétition du 2026-12-23 (762) : le routeur avait déjà retenu le n°, la ligne d'envoi partait sans lui et s'annulait (`redaction_suivi`).
   it('31 sexies. n° déjà retenu par le routeur dans une conversation reprise : la ligne d\'envoi le porte, l\'état et le lien partent', async () => {
     const i = await jouer({

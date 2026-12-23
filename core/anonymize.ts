@@ -318,7 +318,11 @@ export function enteteMailRuA(lignes: string[], i: number): number {
 
 // Pieds posés par un client de messagerie au bas du message (liste fermée, 2026-11-15 : fils réels à veto `ecriture_non_latine`). Ce n'est pas une
 // règle de part de lettres : seule une ligne égale (espaces repliés) à l'une de ces formes l'est ; « Пожалуйста, отмените мой заказ. » n'en est pas.
-const PIEDS_DE_MESSAGERIE = ['Отправлено из мобильной Почты Mail.ru'];
+// PIED-IPHONE-1223 (829, 830) : deux messages en français écrits dans l'objet, corps réduit au pied de l'iPhone en russe, laissés à l'équipe.
+const PIEDS_DE_MESSAGERIE = [
+  'Отправлено из мобильной Почты Mail.ru', 'Отправлено с iPhone', 'Отправлено с iPad', 'Отправлено с моего iPhone', 'Отправлено с моего iPad',
+  'Надіслано з iPhone', 'Надіслано з iPad', 'Надіслано з мого iPhone', 'Надіслано з мого iPad',
+];
 export const estPiedDeMessagerie = (ligne: string): boolean => PIEDS_DE_MESSAGERIE.includes(ligne.replace(/\s+/g, ' ').trim());
 
 // En-tête « Le … a écrit : » ou Mail.ru ouvert à la ligne i : nombre de lignes et adresse de l'expéditeur, la première écrite entre chevrons (jamais le

@@ -143,7 +143,7 @@ import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/sch
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
   deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, filsVraimentLus, echangesDuFil, numerosDesEchanges, texteDuLogisticien, deLEquipe, rebondApresNotreEnvoi,
-  attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
+  attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteOuObjet, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
@@ -1779,7 +1779,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const texteBase = texteClassifieur(x.f);
     const nomsBase = (): string[] => {
       const shopify = [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom);
-      return [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texteBase)].filter((n): n is string => typeof n === 'string' && n !== '');
+      return [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texteOuObjet(x.f))].filter((n): n is string => typeof n === 'string' && n !== '');
     };
     let baseARepondu = false;
     // ESCALIER-REDACTION-1222 : fil repris par l'équipe où la cliente attend une réponse : seule la rédaction, qui lit les échanges d'avant, y répond
@@ -1868,7 +1868,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           }
           redactionRetenue = await p.redactionEnvoi({
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue),
-            message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [],
+            message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [],
           });
           compter(redactionRetenue === null ? 'redaction_reprise_escalade' : 'redaction_reprise_retenue');
         } catch (e) {
@@ -1882,7 +1882,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const avant = constat !== null && constat.route === 'exception' && constat.motif === avantRecours.motif ? constat : avantRecours;
           redactionRetenue = await p.redactionEnvoi({
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
-            entree: structuredClone(avant === avantRecours ? entree : avecConstat), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase(), compter,
+            entree: structuredClone(avant === avantRecours ? entree : avecConstat), message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter,
           });
           compter(redactionRetenue === null ? 'redaction_envoi_escalade' : 'redaction_envoi_retenue');
         } catch (e) {
