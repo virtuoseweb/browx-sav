@@ -110,6 +110,10 @@ export const FAITS_REDACTION = {
   casse_photo_recue: 'la cliente signale un produit cassé, abîmé ou défectueux et a déjà envoyé une photo du produit ; pour étudier sa demande il nous manque encore : une photo de l\'étiquette ou du numéro de lot du produit s\'il est présent, et une photo du carton reçu',
   // REMBOURSEMENT-CHOISI-1223 (dossier 796 : « le remboursement merci », après « préférez-vous le renvoi, un échange ou un remboursement ? »).
   remboursement_choisi: 'nous avons proposé plusieurs solutions à la cliente et elle choisit le remboursement : son choix est pris en compte',
+  // APPEL-SOUHAITE-1224, RELAIS-A-CHOISIR-1224 (dossier 882) : règles déjà écrites par Brow.X (T101, fiche « Modification de commande, point relais »), que
+  // l'IA ne rapprochait pas de la demande : l'appel proposé restait sans réponse et le juge refusait. Posés par traiterRedaction seul.
+  appel_souhaite: 'la cliente propose ou demande un appel ; nous n\'avons pas de service téléphonique, sa demande est suivie ici, par e-mail',
+  relais_a_choisir: 'la cliente veut choisir ou changer le point relais Mondial Relay de sa commande, qui n\'est pas encore expédiée ; pour cela il nous faut une capture d\'écran du point choisi sur le site de Mondial Relay, où l\'on voit son nom et son adresse',
   // SUIVI-REPONSE-IA-1222 : posé par traiterRedaction seul (suiviJoignable), gardé avec la rédaction : l'exécuteur relit Futurlog et ajoute l'état et le lien.
   suivi_joint: 'juste après ce texte, nous ajoutons nous-mêmes l\'état du colis lu à l\'instant chez le transporteur et son lien de suivi',
   // DOCUMENTS-IA-1223 : posés par traiterRedaction seul (core/documents-ia.ts documentAJoindre) ; l'exécuteur ajoute le paragraphe et les fichiers à l'envoi.
@@ -117,6 +121,31 @@ export const FAITS_REDACTION = {
   justificatifs_joints: 'juste après ce texte, nous écrivons nous-mêmes la suite donnée à l\'erreur sur les produits reçus : les photos et les attestations que nous demandons, attestations jointes ; la demande sur cette erreur est donc traitée',
 } as const;
 export type FaitRedaction = keyof typeof FAITS_REDACTION;
+
+const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['commande_remboursee', 'relais_a_choisir', 'appel_souhaite']);
+// Appel proposé ou demandé à nous : jamais un appel passé, celui d'une autre personne (« le livreur m'a appelée »), un refus, ni « me rappeler la date ».
+const APPEL_SOUHAITE = new RegExp([
+  String.raw`\b(?:pouvez|pourriez|pourrez)[ -](?:vous )?(?:me |m )(?:r?appeler|telephoner)\b(?! (?:l|le|la|les|mon|ma|mes|ce|cette|quel|quelle|si|comment|ou|quand|de) )`,
+  String.raw`\b(?:pouvez|pourriez|pourrez)[ -](?:vous )?me (?:joindre|contacter) (?:au|par telephone)\b`,
+  String.raw`\b(?:merci de|n hesitez pas a) (?:me |m )(?:r?appeler|telephoner)\b(?! (?:l|le|la|les|mon|ma|mes|ce|cette) )`,
+  String.raw`\b(?:r?appelez|telephonez)[ -]moi\b`,
+  String.raw`\bsuis joignable (?:au|par telephone)\b`,
+  String.raw`\bnumero (?:de telephone )?(?:pour|ou) (?:je peux )?vous (?:appeler|joindre|contacter)\b`,
+  String.raw`\b(?:puis[ -]je|peut[ -]on|pourrais[ -]je|je peux|comment) vous (?:appeler|telephoner|(?:joindre|contacter) par telephone)\b`,
+].join('|'));
+export const appelSouhaite = (texte: string): boolean => APPEL_SOUHAITE.test(plie(texte));
+
+// Point relais à choisir ou à changer, sur une commande Mondial Relay pas encore partie. Une adresse ou un code postal écrits : le point est peut-être déjà
+// donné, une personne le lit ; une livraison à domicile demandée n'est pas un choix de point.
+const POINT_RELAIS = /\b(?:points? (?:de )?(?:relais|retraits?)|mondial relay|relais)\b/;
+const CHOIX_DU_POINT = /\b(?:chang(?:er|e|ement)|modifi(?:er|e|cation)|choisir|selectionner|trompee?|erreur|mauvais)\b/;
+const POINT_DEJA_DONNE = /\[(?:adresse|cp)\]|\b\d{5}\b|\b\d{1,4} ?(?:bis |ter )?,? ?(?:rue|avenue|av|boulevard|bd|place|route|chemin|allee|impasse|quai|cours)\b|\bdomicile\b/;
+export function relaisAChoisir(texte: string, intentions: readonly (string | null | undefined)[], faits: readonly FaitRedaction[], commande: { carrierCode: string | null } | undefined): boolean {
+  if (!faits.includes('commande_en_preparation') || commande?.carrierCode?.startsWith('MRE') !== true) return false;
+  if (!intentions.some((x) => x === 'modification' || x === 'point_relais')) return false;
+  const t = plie(texte);
+  return POINT_RELAIS.test(t) && CHOIX_DU_POINT.test(t) && !POINT_DEJA_DONNE.test(t) && !/\[(?:ADRESSE|CP)\]/.test(texte);
+}
 
 // Commande ancrée (n° fort, identité confirmée) : même règle que la source numero_commande_ancre (core/route/sources.ts).
 const ancree = (f: FaitsReprise): string | null =>
@@ -554,6 +583,11 @@ export const SYSTEME_REDACTION = [
   '  dis que ces éléments nous permettent de l\'étudier.',
   '- Si le fait remboursement_choisi est fourni : écris « Nous prenons bien en compte votre choix du remboursement » et cite remboursement_choisi. N\'écris ni',
   '  qu\'il est fait ou accordé, ni son montant, ni sa date, et ne repose pas la question du choix.',
+  '- Si le fait relais_a_choisir est fourni : c\'est LA réponse à sa demande de point relais. Demande EN UNE SEULE phrase, avec un seul « ? », de choisir le point',
+  '  sur le site de Mondial Relay et de nous envoyer une capture d\'écran où l\'on voit son nom et son adresse, acte question_precision, et cite ce fait. N\'écris ni',
+  '  que le changement est fait, ni que nous vérifions sa demande : dis que cette capture nous permet de la traiter.',
+  '- Si le fait appel_souhaite est fourni : écris « Nous n\'avons pas de service téléphonique, nous suivons votre demande ici, par e-mail. » et cite',
+  '  appel_souhaite. Ne promets aucun appel et réponds aussi à sa demande.',
   '- corps : 1 à 4 phrases, 7 au plus quand le message porte plusieurs demandes, en français (même si la cliente écrit dans une autre langue), vouvoiement, SANS salutation ni formule de fin ni signature',
   '  (le code les ajoute).',
   '- Variables permises : {prenom} (jamais dans le corps, le code l\'écrit dans la salutation) et {commande} (seulement si le fait commande_identifiee',
@@ -663,11 +697,12 @@ export const blocEchanges = (echanges?: string): string => (echanges === undefin
 // --- Contrôles de code (après l'appel ; un refus : rien n'est stocké, un code au journal) ---
 
 // Affirmations d'état : refusées sauf si un fait correspondant est cité ET disponible. Liste vide : jamais permise (ce que le service ne sait pas lire).
+// PAS-ENCORE-EXPEDIEE-1224 (882) : « pas encore expédiée » se lisait aussi « expédiée » et restait refusée, fait cité ou non ; c'est l'état en préparation seul.
 const ETATS: readonly (readonly [RegExp, readonly FaitRedaction[]])[] = [
-  [/\b(?:expedie(?:e|s|es)?|envoye(?:e|s|es)?|en transit|en cours d acheminement|en cours de livraison|en route|remise? au transporteur|pris en charge par le transporteur)\b/, ['commande_expediee', 'commande_livree']],
+  [/\b(?:(?<!\bpas encore (?:ete )?)expedie(?:e|s|es)?|envoye(?:e|s|es)?|en transit|en cours d acheminement|en cours de livraison|en route|remise? au transporteur|pris en charge par le transporteur)\b/, ['commande_expediee', 'commande_livree']],
   [/\b(?:livre(?:e|s|es)?|distribue(?:e|s|es)?|depose(?:e)? en point relais)\b/, ['commande_livree']],
   [/\b(?:annule(?:e|s|es)?|annulation (?:effectuee|confirmee|prise en compte))\b/, ['commande_annulee']],
-  [/\b(?:en (?:cours de )?preparation|preparee?s?|en attente d expedition|pas encore (?:expediee?|partie?))\b/, ['commande_en_preparation']],
+  [/\b(?:en (?:cours de )?preparation|preparee?s?|en attente d expedition|pas encore (?:ete )?(?:expedie(?:e|s|es)?|partie?s?))\b/, ['commande_en_preparation']],
   [/\b(?:bien recu|avons recu|reception(?:ne)?e? (?:de|du)|enregistre(?:e)? votre (?:retour|demande de retour))\b/, []],
 ];
 // Engagements : toujours refusés (une promesse d'acte futur, arbitrage 2 du plan 90). VOIEC-GARDES-REF7 (2026-11-24, « un accusé utile est toujours
@@ -1608,6 +1643,10 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (d.envoi === true && (d.echanges !== undefined || d.entree.fil.messagesSortants === 0) && casseADocumenter([f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], d.echanges)) {
     faits.push(pieceRecue && photoDuProduitRecue(d.entree.pieces) ? 'casse_photo_recue' : 'casse_a_documenter');
   }
+  if (d.envoi === true && appelSouhaite(d.texte)) faits.push('appel_souhaite');
+  // Capture ou photo reçue : le point choisi y est peut-être déjà.
+  if (d.envoi === true && !pieceRecue && d.entree.fil.messagesSortants === 0 && n !== null
+    && relaisAChoisir(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], faits, d.entree.commandes[n])) faits.push('relais_a_choisir');
   // Deux demandes : la seconde intention lue (A ou B, autre que celle des faits) est remise au rédacteur ; le modèle né est rangé sous l'intention
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
   const mixte = levees.includes('mixte');
@@ -1682,8 +1721,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (r.issue === 'ok' && r.gabarit !== null && r.acte !== null && d.sansApprentissage === true) compter('redaction_non_apprise_conversation');
   else if (r.issue === 'ok' && r.gabarit !== null && r.acte !== null) {
     const socle = socleDe(faits, r.gabarit);
-    // Un remboursement fait est vrai de cette commande seule : jamais appris comme modèle.
-    if (r.faitsCites.includes('commande_remboursee')) compter('redaction_non_apprise_etat');
+    // Un remboursement fait, un point relais Mondial Relay à choisir, un appel proposé sont vrais de cette demande seule : jamais appris comme modèle.
+    if (r.faitsCites.some((x) => PROPRES_A_LA_DEMANDE.has(x))) compter('redaction_non_apprise_etat');
     else if (socle === null) compter('redaction_non_apprise_socle');
     else if (!apprenable(r.gabarit, socle)) compter('redaction_non_apprise_etat');
     else {

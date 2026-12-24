@@ -316,6 +316,28 @@ export function enteteMailRuA(lignes: string[], i: number): number {
   return /<[^<>\s@]+@[^<>\s]+$/.test(l.trim()) && FIN_ENTETE_MAILRU.test(deux) ? 2 : 0;
 }
 
+// En-têtes de citation de Gmail en ukrainien et en grec, d'Apple Mail en russe (CITATION-CYRILLIQUE-GRECQUE-1224, demande 888 : une cliente écrit en français
+// depuis un téléphone en ukrainien, l'en-tête restait dans son texte et le veto `ecriture_non_latine` écartait sa demande) : « ср, 24 груд. 2026 р. о 10:05
+// Nom <adresse> пише: », « Στις … ο χρήστης Nom <adresse> έγραψε: », « 24 дек. 2026 г., в 10:05, adresse написал(а): ». Forme fermée, sur trois lignes au
+// plus : commence par un mot ou une date dans cette écriture, porte une année et une heure, et finit par une adresse suivie du verbe et de « : ». Une
+// phrase de la cliente, même datée, reste lue (et garde le veto). Hors de enteteCitationA, comme Mail.ru : l'application n'y lit pas de date.
+const DEBUT_ENTETE_NON_LATIN = /^\s*(?:[\p{Script=Cyrillic}\p{Script=Greek}]+,?\s.*\d|\d{1,2}\s+\p{Script=Cyrillic}+\.?\s+\d{4})/u;
+const FIN_ENTETE_NON_LATIN = /[^<>\s@]+@[^<>\s,]+\s*>?,?\s*(?:пише|пишет|написал\(а\)|написала|написал|έγραψε)\s*:\s*$/u;
+const ouvreNonLatin = (l: string): boolean => DEBUT_ENTETE_NON_LATIN.test(l) && /\b\d{4}\b/.test(l) && /\b\d{1,2}:\d{2}\b/.test(l);
+// Année et heure dès la première ligne ; une ligne vide ou un autre en-tête arrête la lecture : la phrase de la cliente posée juste avant n'est pas avalée.
+export function enteteNonLatinA(lignes: string[], i: number): number {
+  if (!ouvreNonLatin(lignes[i] ?? '')) return 0;
+  let cumul = '';
+  for (let k = 0; k < 3 && i + k < lignes.length; k++) {
+    const l = lignes[i + k]!.trim();
+    if (l === '' || (k > 0 && ouvreNonLatin(l))) return 0;
+    cumul += ` ${l}`;
+    if (cumul.length > 320) return 0;
+    if (FIN_ENTETE_NON_LATIN.test(cumul)) return k + 1;
+  }
+  return 0;
+}
+
 // Pieds posés par un client de messagerie au bas du message (liste fermée, 2026-11-15 : fils réels à veto `ecriture_non_latine`). Ce n'est pas une
 // règle de part de lettres : seule une ligne égale (espaces repliés) à l'une de ces formes l'est ; « Пожалуйста, отмените мой заказ. » n'en est pas.
 // PIED-IPHONE-1223 (829, 830) : deux messages en français écrits dans l'objet, corps réduit au pied de l'iPhone en russe, laissés à l'équipe.
@@ -325,22 +347,24 @@ const PIEDS_DE_MESSAGERIE = [
 ];
 export const estPiedDeMessagerie = (ligne: string): boolean => PIEDS_DE_MESSAGERIE.includes(ligne.replace(/\s+/g, ' ').trim());
 
-// En-tête « Le … a écrit : » ou Mail.ru ouvert à la ligne i : nombre de lignes et adresse de l'expéditeur, la première écrite entre chevrons (jamais le
+// En-tête « Le … a écrit : », Mail.ru ou non latin ouvert à la ligne i : nombre de lignes et adresse de l'expéditeur, la première écrite entre chevrons (jamais le
 // nom d'affichage, qui peut être une autre adresse) ; null si aucun en-tête. jobs/entree.ts y lit si l'original cité est celui de la boutique (P2).
 export function enteteDeCitationA(lignes: string[], i: number): { lignes: number; adresse: string | null } | null {
-  const n = enteteCitationA(lignes, i) || enteteMailRuA(lignes, i);
+  const n = enteteCitationA(lignes, i) || enteteMailRuA(lignes, i) || enteteNonLatinA(lignes, i);
   if (n === 0) return null;
-  const a = /<\s*([^<>\s@()]+@[^<>\s()]+)/.exec(lignes.slice(i, i + n).join(' '));
+  const entete = lignes.slice(i, i + n).join(' ');
+  // Apple Mail en russe écrit l'adresse sans chevrons, juste avant le verbe.
+  const a = /<\s*([^<>\s@()]+@[^<>\s()]+)/.exec(entete) ?? /([^<>\s@(),]+@[^<>\s(),]+)\s*,?\s*(?:написал\(а\)|написала|написал)\s*:\s*$/u.exec(entete);
   return { lignes: n, adresse: a === null ? null : a[1]!.toLowerCase() };
 }
 
-// `etendu` : formes reconnues le 2026-11-15 (en-tête Mail.ru) ; faux pour relire le texte comme la base (garde de lecture élargie, jobs/entree.ts).
+// `etendu` : formes reconnues le 2026-11-15 (en-tête Mail.ru) et le 2026-12-24 (en-têtes non latins) ; faux pour relire le texte comme la base (garde de lecture élargie, jobs/entree.ts).
 export function debutHistorique(lignes: string[], i: number, etendu = true): boolean {
   const ligne = lignes[i];
   if (SEPARATEUR_ORIGINAL.test(ligne) || /^\s*_{8,}\s*$/.test(ligne) || tiretsAvantEntete(lignes, i)) return true;
   if (/^\s*(begin forwarded message|début du message transféré)\s*:?\s*$/i.test(ligne)) return true;
   if (enteteCitationA(lignes, i) > 0) return true;
-  if (etendu && enteteMailRuA(lignes, i) > 0) return true;
+  if (etendu && (enteteMailRuA(lignes, i) > 0 || enteteNonLatinA(lignes, i) > 0)) return true;
   if (DEBUT_ENTETE_OUTLOOK.test(ligne)) {
     for (let k = 1; k <= 6 && i + k < lignes.length; k++) {
       if (CHAMP_ENTETE_OUTLOOK.test(lignes[i + k])) return true;
