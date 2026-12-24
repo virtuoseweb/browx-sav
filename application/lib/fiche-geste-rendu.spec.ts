@@ -380,6 +380,12 @@ describe('H13, fin : renvoi de bout en bout à l’écran', () => {
     assert.match(html, /value="futurlog_reconnait_erreur"/);
     assert.equal(compte(f({ perte: true, position: 'auto' }), /name="constat"/g), 2);
     assert.equal(compte(html, /name="sku_\d"/g), 5);
+    // Une seule ligne visible ; les quatre autres dans un bloc replié, envoyées quand même avec le formulaire.
+    const replie = /<details class="dm-renvoi-autres">([^]*?)<\/details>/.exec(html)?.[1] ?? '';
+    assert.equal(compte(replie, /name="sku_\d"/g), 4);
+    assert.doesNotMatch(replie, /name="sku_1"|required=""/);
+    assert.ok(texte(html).includes(GESTE.renvoi.ensuite.confirme.replace(/\u00a0/g, ' '))); // `texte` rend les espaces simples
+    assert.ok(texte(f({ position: 'auto' })).includes(GESTE.renvoi.ensuite.auto));
     assert.match(html, /<input[^>]*required=""[^>]*name="sku_1"/);
     assert.doesNotMatch(html, /<input[^>]*required=""[^>]*name="sku_2"/);
     assert.match(html, /type="checkbox" required="" name="confirme" value="oui"/);

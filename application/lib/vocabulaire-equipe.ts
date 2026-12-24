@@ -2417,7 +2417,9 @@ export const GESTE = {
   // H13, fin : renvoi (constat sur la page d'une demande, n° d'un renvoi créé à la main, envoi en retard chez Futurlog).
   renvoi: {
     titre: 'Renvoyer des articles',
-    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le moi ici avec les articles à renvoyer. Je prépare le renvoi ; rien ne part sans les réglages de Réglages.',
+    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le-moi ici avec les articles à renvoyer.',
+    ensuite: { confirme: 'Je prépare le renvoi ; il attend ensuite votre clic sur « Créer le renvoi ».', auto: 'Je prépare le renvoi ; il peut ensuite partir seul, selon Réglages.' },
+    autres: 'Ajouter d’autres articles',
     constat: { futurlog_reconnait_erreur: 'Futurlog reconnaît l’erreur de préparation', perte_confirmee: 'Futurlog confirme la perte du colis' },
     reference: (i: number) => `Référence de l’article ${i}`,
     quantite: (i: number) => `Quantité de l’article ${i}`,

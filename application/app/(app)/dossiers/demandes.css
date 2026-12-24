@@ -333,6 +333,12 @@
 .dm-fiche-pieces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2); }
 .dm-fiche-case { display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); }
 .dm-fiche-case input { width: 18px; height: 18px; flex: none; }
+/* « Renvoyer des articles » : constats l'un sous l'autre, un article visible, les quatre autres repliés. */
+.dm-renvoi-constats { display: grid; justify-items: start; }
+.dm-renvoi-ligne { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 160px); gap: var(--e-2); }
+.dm-renvoi-ligne .champ { width: 100%; }
+.dm-renvoi-autres > summary { cursor: pointer; width: fit-content; color: var(--body); }
+.dm-renvoi-autres[open] > summary { margin-bottom: var(--e-2); }
 
 /* Réclamation Futurlog ouverte (vue-equipe.tsx ReclamationsAReglerEquipe) : la case et le bouton « Réclamation réglée », pour toute l'équipe. */
 .dm-reclamation { display: grid; gap: var(--e-2); min-width: 0; }

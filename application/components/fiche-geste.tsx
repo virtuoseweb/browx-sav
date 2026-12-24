@@ -377,21 +377,29 @@ export function BlocGestesDemande({ gestes, retour, fiche }: { gestes: GesteLu[]
   );
 }
 
-// H13, fin (h12/h13-fin.md §2.3 a) : constat de renvoi sur la page d'une demande, avec les articles (référence, quantité ; 5 au plus). Dessiné seulement si
-// le renvoi n'est pas coupé (position lue par la page ; illisible : rien) ; « perte confirmée » seulement si « renvoi après perte » est ouvert dans
+// H13, fin (h12/h13-fin.md §2.3 a) : constat de renvoi sur la page d'une demande, avec les articles (référence, quantité ; 5 au plus,
+// la première ligne visible, les autres repliées). Dessiné seulement si le renvoi n'est pas coupé (position lue par la page ; illisible : rien) ; « perte confirmée » seulement si « renvoi après perte » est ouvert dans
 // Réglages. L'action serveur relit tout (store/gestes.ts preparerRenvoiReel). `retour` : montré ici quand la demande n'a encore aucune fiche.
 export interface PropsPreparerRenvoi { dossierId: number; position: 'coupe' | 'confirme' | 'auto' | null; perte: boolean; action: Action; retour: string | null }
 export function PreparerRenvoi({ dossierId, position, perte, action, retour }: PropsPreparerRenvoi) {
   if (position !== 'confirme' && position !== 'auto') return null;
   const constats = perte ? (['futurlog_reconnait_erreur', 'perte_confirmee'] as const) : (['futurlog_reconnait_erreur'] as const);
+  const ligne = (i: number) => (
+    <div className="dm-renvoi-ligne" key={i} data-ligne-renvoi={i}>
+      <label className="champ-etiquete"><span className="dm-etiquette">{GESTE.renvoi.reference(i)}</span>
+        <input name={`sku_${i}`} className="champ" maxLength={60} required={i === 1} /></label>
+      <label className="champ-etiquete"><span className="dm-etiquette">{GESTE.renvoi.quantite(i)}</span>
+        <input name={`quantite_${i}`} className="champ" type="number" min={1} max={RENVOI_QUANTITE_MAX} required={i === 1} /></label>
+    </div>
+  );
   return (
     <section className="section" aria-labelledby="titre-preparer-renvoi" data-preparer-renvoi={position}>
       <h2 id="titre-preparer-renvoi" className="display-sm">{GESTE.renvoi.titre}</h2>
       {retour !== null && <MessageRetourGeste code={retour} />}
-      <p className="caption secondaire">{GESTE.renvoi.aide}</p>
-      <form action={action} className="formulaire" data-geste="preparer_renvoi">
+      <form action={action} className="formulaire carte" data-geste="preparer_renvoi">
+        <p className="secondaire marge-nulle">{GESTE.renvoi.aide} {GESTE.renvoi.ensuite[position]}</p>
         <input type="hidden" name="dossier" value={dossierId} />
-        <fieldset className="pile">
+        <fieldset className="dm-renvoi-constats">
           {constats.map((c, i) => (
             <label className="dm-fiche-case" key={c}>
               <input type="radio" name="constat" value={c} required defaultChecked={i === 0} />
@@ -399,14 +407,11 @@ export function PreparerRenvoi({ dossierId, position, perte, action, retour }: P
             </label>
           ))}
         </fieldset>
-        {Array.from({ length: RENVOI_LIGNES_MAX }, (_, k) => k + 1).map((i) => (
-          <div className="dm-entete-gestes" key={i} data-ligne-renvoi={i}>
-            <label className="champ-etiquete"><span className="dm-etiquette">{GESTE.renvoi.reference(i)}</span>
-              <input name={`sku_${i}`} className="champ" maxLength={60} required={i === 1} /></label>
-            <label className="champ-etiquete"><span className="dm-etiquette">{GESTE.renvoi.quantite(i)}</span>
-              <input name={`quantite_${i}`} className="champ" type="number" min={1} max={RENVOI_QUANTITE_MAX} required={i === 1} /></label>
-          </div>
-        ))}
+        {ligne(1)}
+        <details className="dm-renvoi-autres">
+          <summary>{GESTE.renvoi.autres}</summary>
+          <div className="formulaire">{Array.from({ length: RENVOI_LIGNES_MAX - 1 }, (_, k) => ligne(k + 2))}</div>
+        </details>
         <label className="dm-fiche-case">
           <input type="checkbox" name="confirme" value="oui" required />
           <span>{GESTE.renvoi.confirme}</span>

@@ -698,7 +698,7 @@ coupe, l'administration ouvre et passe en automatique depuis « Détails techniq
 l'automatique ne joue plus, la fiche le dit et attend un clic. Étapes dites : « Annulez la commande dans Shopify, sans rembourser » (avec le lien),
 annulation lancée dans Shopify, attente d'un transporteur connu avant la réponse à la cliente. Renvoi (H13, fin) : bloc « Renvoyer des articles » sur la
 page d'une demande quand le renvoi n'est pas coupé (constat en boutons radio, « perte » seulement si « Renvoi après une perte » est ouvert, cinq lignes
-référence et quantité, la première requise, case « Je confirme », UN bouton « Préparer le renvoi ») ; la fiche montre les articles, puis, sans preuve
+référence et quantité, la première visible et requise, les autres sous « Ajouter d'autres articles », case « Je confirme », UN bouton « Préparer le renvoi ») ; la fiche montre les articles, puis, sans preuve
 du premier appel, « Créez le renvoi dans Shopify à 0 € » avec le lien et le champ « Numéro du renvoi créé dans Shopify » (« C'est créé dans Shopify »),
 l'attente de l'expédition et l'alerte « pas encore expédié » une fois posée. Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
 jamais « geste », « ticket » ni un code à l'écran (garde des mots et `lib/fiche-geste-rendu.spec.ts`).

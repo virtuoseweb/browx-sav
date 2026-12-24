@@ -620,6 +620,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
   /* Règle commune des cibles tactiles (jeton --cible-tactile, gardée par lib/cibles-tactiles.spec.ts) : :where() garde la spécificité d'une classe, une règle de page
      plus précise la remplace. Les liens du texte courant restent en ligne : min-height n'y a pas d'effet. */
   .contenu :where(.bouton, .onglet, .filtre-case, .lien-bouton, .champ, .champ-filtre, summary, select, textarea, input:not([type='hidden'], [type='checkbox'], [type='radio'])) { min-height: var(--cible-tactile); }
+  /* Le titre d'un bloc replié reste au milieu de sa cible de 44 px (sinon un vide de 24 px s'ouvre sous lui). */
+  .contenu :where(summary) { align-content: center; }
   .filtre { flex: 1 1 100%; }
 
   /* Tableau empilé : une carte séparée par ligne (même motif que les tableaux des dossiers), chaque cellule précédée de son libellé
