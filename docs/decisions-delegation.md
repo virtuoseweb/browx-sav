@@ -1849,6 +1849,19 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 - Juge (`SYSTEME_JUGE` modifié : la suite ajoutée sous le texte n'est pas un manque) : `eval/juge-redaction-run.ts --essais 6`, 280 justes sur 288, aucun texte fautif accepté (2026-12-23) ; quatre cas ajoutés, 24 sur 24.
 - Non mesuré en réel : `CreateSupportRequest` avec `Attachments` n'a jamais été appelé. Le premier F3 ouvert par le service sera ce premier appel ; une issue incertaine n'est jamais rejouée et revient à l'équipe.
 
+## « Jamais reçu le colis » n'est pas un colis vide (`NON-RECU-1224`, 2026-12-24, garde assouplie : la fusion vaut accord de Simon)
+
+Le signal « colis reçu sans contenu » lisait « reçu le colis » et « reçu aucun » sans tenir compte de la négation. « Je n'ai jamais reçu le colis » arrêtait donc la réponse
+du colis livré non reçu (T7 et son attestation), et la demande passait par la voie C ou par l'équipe. Mesure en lecture seule sur les vrais messages au 2026-12-24 : le signal
+est faux sur les 4 demandes « livré non reçu » qui le portent (28 demandes de ce type lues).
+
+- « Reçu le colis » nié (pas, jamais, sans, dans les trois mots qui précèdent) : plus de signal. Un second « reçu le colis » affirmé dans le message le garde.
+- « Reçu aucun » suivi de colis, carton, paquet, mail, code, suivi, message, SMS, avis, numéro ou lien : plus de signal. « Reçu aucun produit » ou « aucun des articles » le garde.
+- « Pas reçu le colis complet », « en entier » : signal gardé (colis incomplet).
+- Lexiques anglais, espagnol, italien et allemand inchangés.
+
+Code : `core/route/lexiques.ts plagesSansContenu` ; tests : `core/route/sans-contenu.test.ts`, parcours `jobs/parcours/suites-envoi.test.ts` (T7 part sur cette phrase).
+
 ## Demande rattachée au n° écrit dans la conversation (`RATTACHEMENT-CONVERSATION-1223`, 2026-12-23)
 
 - Constat (863) : la cliente relance sans réécrire son n° dans une conversation reprise par l'équipe. La demande n'avait aucune commande ; le ticket Futurlog ouvert par l'équipe pour cette commande n'y était

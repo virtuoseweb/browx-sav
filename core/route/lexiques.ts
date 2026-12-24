@@ -293,7 +293,6 @@ const DEMANDE = compiler(['probleme*', 'souci*', 'manque*']);
 
 // --- Signaux de R8 ---
 const SIG_COLIS_SANS_CONTENU = compiler([
-  'recu le colis',
   'eu le carton',
   'dans le colis',
   'en ouvrant',
@@ -303,9 +302,20 @@ const SIG_COLIS_SANS_CONTENU = compiler([
   'a linterieur',
   'pas dedans',
   'netait pas dedans',
-  'recu aucun',
   'aucun produit',
 ]);
+// NON-RECU-1224 : « je n'ai jamais reçu le colis », « je n'ai reçu aucun colis » (ou aucun mail, aucun suivi) disent que le colis manque, pas qu'il est
+// vide : ce signal arrêtait à tort la réponse du livré non reçu (4 messages réels sur 4 au 2026-12-24). « Pas reçu le colis complet » garde le signal.
+const SIG_RECU_LE_COLIS = compiler(['recu le colis']);
+const SIG_RECU_COLIS_PARTIEL = compiler(['recu le colis complet|entier|incomplet', 'recu le colis en entier|entiere']);
+const SIG_RECU_AUCUN = compiler(['recu aucun']);
+const SIG_RECU_AUCUN_ENVOI = compiler(['recu aucun colis|carton|paquet|mail|email|code|suivi|message|sms|avis|numero|lien', 'recu aucun e mail']);
+function plagesSansContenu(replie: string): Plage[] {
+  const de = (re: RegExp[]): Plage[] => re.flatMap((r) => plages(replie, r));
+  const js = jetons(replie);
+  const envois = new Set(de(SIG_RECU_AUCUN_ENVOI).map((x) => x.debut));
+  return [...de(SIG_COLIS_SANS_CONTENU), ...de(SIG_RECU_COLIS_PARTIEL), ...de(SIG_RECU_LE_COLIS).filter((x) => !nie(js, x.debut)), ...de(SIG_RECU_AUCUN).filter((x) => !envois.has(x.debut))];
+}
 const MOTS_EVENEMENT_HORS_POINT_RELAIS = [
   'avis de passage',
   'en instance',
@@ -1329,7 +1339,7 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
   const signaux = new Set<Signal>(etrangers.flatMap((m) => m.signaux));
   if (defaut) signaux.add('defaut');
   if (sante) signaux.add('sante');
-  if (aUnMotif(replie, SIG_COLIS_SANS_CONTENU)) signaux.add('colis_recu_sans_contenu');
+  if (plagesSansContenu(replie).length > 0) signaux.add('colis_recu_sans_contenu');
   if (marqueurNonNie(replie, options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT)) signaux.add('evenement_transporteur');
   if (aUnMotif(replie, SIG_RETOUR_POSTE)) signaux.add('retour_deja_poste');
   if (cooccurrence(replie, PARCOURS_A, PARCOURS_B, 5)) signaux.add('parcours_deja_tente');
@@ -1380,7 +1390,7 @@ export function temoinsDeLecture(texteBrut: string, options: { sansPointRelais?:
     nonReception: [...plagesCooccurrence(replie, NR_NEGATIONS, NR_RECEPTION, 4), ...de(NR_PHRASES)],
     livre: de(LIVRE),
     annulMod: [...de(ANNUL_MOD), ...plages(replie, CHANGER)],
-    colis_recu_sans_contenu: de(SIG_COLIS_SANS_CONTENU),
+    colis_recu_sans_contenu: plagesSansContenu(replie),
     evenement_transporteur: nonNie(options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT),
     retour_deja_poste: de(SIG_RETOUR_POSTE),
     parcours_deja_tente: plagesCooccurrence(replie, PARCOURS_A, PARCOURS_B, 5),

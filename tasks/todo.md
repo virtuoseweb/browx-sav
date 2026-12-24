@@ -551,8 +551,10 @@ Diagnostic de ref15 (104 fils non verts) : les 95 gabarits de la voie C n'ont qu
   - `SUITES-T44` : relance sur une commande déjà remboursée : l'équipe (T44 inactif, date du remboursement sans source).
   - `SUITES-MENACE-DATA` : les huit cas menace réels n'ont pas été relus (lecture de `data/` interdite au lot).
   - `SUITES-FUSION-GARDES` : les gardes « deux modèles distincts », « sans action » et « sans urgence » de la fusion ne sont atteintes par aucun couple de lectures construit (trois mutants survivants) ; le parcours ne joue pas une partie réservée (santé, menace, action), seulement une partie qui rend la main.
-  - `SUITES-JAMAIS-DEUX-REPONSES` : `jobs/jamais-deux-reponses-freres.test.ts` n'est pas étendu ; seul le parcours vérifie un seul envoi par fil, envoi des suites fermé. À faire avant d'ouvrir `suite_envoi` : une suite traitée en `envoi` ne donne qu'une réponse par message.
-  - `SUITES-RESERVATION-REELLE` : `repriseParSuite` est branché dans `jobs/passage.ts` (lecture de la réponse) mais aucun test ne l'atteint (envoi fermé) ; `store/conversations.ts reserverEnvoi` refuse toujours `deux_questions` quand l'attente est déjà à l'équipe. À prouver avant d'ouvrir `suite_envoi`.
+  - [x] `SUITES-JAMAIS-DEUX-REPONSES` (2026-12-24) : `suite_envoi` = `envoi`, fils relus deux fois sans nouveau message, `historyId` perdu et version du routeur effacée : une réponse par message, pour les
+    modèles (`jobs/parcours/suites-envoi.test.ts`) et pour la voie C (`jobs/parcours/redaction-envoi.test.ts`, 29 ter). Conversations sœurs d'un même dossier : non jouées avec une suite.
+  - [x] `SUITES-RESERVATION-REELLE` (2026-12-24) : question T4 réservée et envoyée pendant l'attente de T7 par `repriseParSuite` (même fichier ; sans elle, `envoi_annule_conversation_deux_questions`).
+    Mesure du 2026-12-20 au 2026-12-24 : 28 conversations servies, 7 messages de clientes ensuite dans 6 dossiers ; ouvrir `suite_envoi` en concerne 3 (844, 853, 889), les autres sont repris par l'équipe.
   - `SUITES-PARCOURS-FLUX` : le parcours ne joue que le suivi (T11) et le message mêlé ; livré non reçu, erreur de produit, produit défectueux, annulation, modification d'adresse, rétractation, information produit et précision T9 ne sont joués qu'en unitaire (route) ou pas du tout ; 3e et 4e tours, plafond et flux coupé : unitaires seulement ; portail muet, réponse de Futurlog, commande remboursée : non joués.
   - `SUITES-CLASSIFIEUR-REEL` : classifieur jamais appelé en réel ; jeu d'or et d'injection synthétiques seulement.
 
