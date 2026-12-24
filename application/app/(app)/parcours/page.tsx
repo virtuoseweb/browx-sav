@@ -22,8 +22,10 @@ export default async function PageParcours({ searchParams }: { searchParams: Pro
   const r: Lu = await reglagesAffiches(base().db).catch(() => null);
   return (
     <>
-      <EnTete titre={NAVIGATION.parcours} phrase="Pour chaque sujet : quand le service répond, ce qu’il vérifie, ce qu’il écrit et ce qu’il fait." />
-      <ReglagesEcran ecran="parcours" q={p} />
+      <div className="entete-reglages">
+        <EnTete titre={NAVIGATION.parcours} phrase="Pour chaque sujet : quand le service répond, ce qu’il vérifie, ce qu’il écrit et ce qu’il fait." />
+        <ReglagesEcran ecran="parcours" q={p} />
+      </div>
       <EcranFlux flux={construireFlux(role)} actions={actionsDuService(r)} r={r} />
     </>
   );

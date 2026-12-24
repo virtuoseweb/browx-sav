@@ -171,12 +171,14 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const ordre = libelleTri(tri, vue);
   return (
     <>
-      <header className="entete-page">
-        {perimetreActif()
-          ? <div className="entete-titre"><h1 className="display-md">{DEMANDES.titre}</h1><EtiquetteEcran /></div>
-          : <h1 className="display-md">{DEMANDES.titre}</h1>}
-      </header>
-      <ReglagesEcran ecran="demandes" q={r} />
+      <div className="entete-reglages">
+        <header className="entete-page">
+          {perimetreActif()
+            ? <div className="entete-titre"><h1 className="display-md">{DEMANDES.titre}</h1><EtiquetteEcran /></div>
+            : <h1 className="display-md">{DEMANDES.titre}</h1>}
+        </header>
+        <ReglagesEcran ecran="demandes" q={r} />
+      </div>
 
       <div className="dm-liste-outils">
         <nav className="segmente" aria-label={DEMANDES.vues}>
@@ -207,15 +209,14 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           </label>
           <noscript><button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button></noscript>
         </form>}
-      </div>
 
-      {/* Lot UI 6 : au téléphone, les quatre réglages d'affichage (≈ 550 px avant la liste) se replient sous un résumé, comme ceux du Suivi ;
-          ouverts sur ordinateur (résumé masqué par suivi.css). */}
+      {/* Lot UI 6 : les quatre réglages d'affichage se replient sous un résumé des choix en cours ; à côté du sujet sur ordinateur, dessous au
+          téléphone. Un filtre actif se lit toujours dans le résumé. */}
       {!simule && <details className="sv-reglages" data-reglages-demandes>
         <summary className="sv-reglages-resume">
           <span className="sv-reglages-titre">{DEMANDES.reglagesAffichage}</span>
           <span className="caption secondaire">{[DEMANDES.affichages[affichage], libelleTri(tri, vue),
-            nonReglees === null ? null : DEMANDES.nonReglees.seuil(nonReglees), futurlog ? DEMANDES.futurlog.attente : null].filter((x) => x !== null).join(' · ')}</span>
+            nonReglees === null ? null : DEMANDES.nonReglees.resume(nonReglees), futurlog ? DEMANDES.futurlog.attente : null].filter((x) => x !== null).join(' · ')}</span>
         </summary>
         <div className="sv-reglages-corps">
       <div className="dm-options">
@@ -259,6 +260,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
       </div>
         </div>
       </details>}
+      </div>
 
       {/* Réglages du Suivi : ouverts sur ordinateur (le résumé est masqué par suivi.css), repliés au téléphone sous un résumé des choix en cours. */}
       {simule && (

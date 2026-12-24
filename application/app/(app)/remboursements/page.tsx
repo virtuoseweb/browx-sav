@@ -68,8 +68,10 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   };
   return (
     <>
-      <EnTete titre={GESTE.titrePage} phrase={GESTE.intro} />
-      <ReglagesEcran ecran="a_confirmer" q={r} />
+      <div className="entete-reglages">
+        <EnTete titre={GESTE.titrePage} phrase={GESTE.intro} />
+        <ReglagesEcran ecran="a_confirmer" q={r} />
+      </div>
       <MessageRetourGeste code={typeof r.action === 'string' ? r.action : null} />
       <MessageRetour code={typeof r.remboursement === 'string' ? r.remboursement : null} />
       {/* Lot UI 9 : rien à confirmer nulle part (lectures réussies) : une seule phrase au lieu de trois titres vides. */}

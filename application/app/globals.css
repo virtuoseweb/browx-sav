@@ -960,7 +960,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .liste-etapes .etape-faite .etape-marque { color: var(--success-deep); }
 .liste-etapes .etape-a_venir .etape-libelle { color: var(--body); opacity: .7; }
 .liste-etapes .etape-en_cours .etape-libelle { font-weight: 600; }
-.aj-actualiser { margin-block-start: 8px; }
+@media (max-width: 600px) { .aj-actualiser { margin-block-start: 8px; } }
 
 /* UI-1219 : un choix de période ou de vue fait de boutons montre lequel est en cours (il ne se distinguait pas des autres). */
 .bouton-secondaire[aria-current='page'] { background: var(--action-soft); color: var(--action-fort); border-color: var(--action); font-weight: 600; }

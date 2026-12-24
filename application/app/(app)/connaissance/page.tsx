@@ -49,8 +49,10 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
   const ajouter = (variante: 'principal' | 'secondaire') => <Link href="/connaissance/nouvelle" className={`bouton bouton-${variante}`}>{CONNAISSANCE.ajouter}</Link>;
   return (
     <>
-      <EnTete titre={CONNAISSANCE.titre} phrase={CONNAISSANCE.intro} {...(vide ? {} : { actions: ajouter('secondaire') })} />
-      <ReglagesEcran ecran="connaissance" q={p} />
+      <div className="entete-reglages">
+        <EnTete titre={CONNAISSANCE.titre} phrase={CONNAISSANCE.intro} {...(vide ? {} : { actions: ajouter('secondaire') })} />
+        <ReglagesEcran ecran="connaissance" q={p} />
+      </div>
       <RetourConnaissance code={codeRetour(p.info)} />
       {vide ? <EtatVide action={ajouter('principal')}>{CONNAISSANCE.vide}</EtatVide> : (
         <>

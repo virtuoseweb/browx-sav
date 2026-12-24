@@ -115,7 +115,7 @@ La même date se lit dans l’affichage « Par cliente », sur la page de la dem
 La liste montre 50 demandes par page : « Page suivante » pour voir les plus anciennes.
 Les publicités et les messages automatiques ne sont pas listés.
 
-Sous les onglets, trois réglages se lisent d’un coup d’œil :
+Sous les onglets, choisissez un sujet, ou ouvrez **Affichage et filtres**. Fermé, il dit vos choix en cours, par exemple « Par demande · Plus récentes d’abord ». Ouvert, il montre :
 - **Affichage** : « Par demande » (une ligne par demande) ou « Par cliente » (une carte par cliente, ses demandes réunies). Sur la carte, « Voir l’historique » déplie ses autres demandes, réglées comprises, et « Voir sa fiche » ouvre sa fiche quand elle est connue.
   Sous le nom, une première ligne dit ce que l’onglet montre d’elle, la suivante l’état de toutes ses demandes : « Toutes ses demandes : 1 à vous de répondre, 1 en cours, 1 réglée ». Chaque nombre compte un seul état, celui des lignes.
 - **Trier par** : « Plus récentes d’abord » ou « Attendent depuis le plus longtemps d’abord » (« Plus anciennes d’abord » dans Réglées). En « Par cliente », un troisième tri : « Le plus de demandes non réglées d’abord ».

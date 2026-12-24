@@ -167,7 +167,18 @@ a.rg-seg:hover { background: var(--canvas-soft-2); color: var(--ink); }
 }
 
 /* Panneau « Réglages » d'un écran (components/reglages-ecran.tsx) : un bouton, la liste des rangées de /reglages, une phrase chacune. */
-.rg-ecran { margin: 0 0 var(--e-4); }
+.rg-ecran { margin: 0; }
+/* En-tête d'un écran réglable : le bouton « Réglages » à droite du titre, au même endroit partout ; ouvert, le panneau passe sous l'en-tête, sur
+   toute la largeur, et le bouton ne bouge pas. Le titre (et les gestes de l'en-tête) lui laissent la place. */
+.entete-reglages { position: relative; min-width: 0; }
+.entete-reglages > .rg-ecran > .rg-ecran-bouton { position: absolute; top: 0; right: 0; }
+.entete-reglages:has(> .rg-ecran) :is(.entete-ligne, .entete-page > h1, .entete-page > .entete-titre, .aj-entete) { padding-right: 124px; }
+.entete-reglages:has(.ariane) > .rg-ecran > .rg-ecran-bouton { top: 28px; } /* sous le fil d'Ariane : 20 px et l'espacement de 8 px */
+.entete-reglages > .aj-entete { align-items: flex-start; }
+@media (max-width: 600px) {
+  /* Le bouton fait 44 px de haut : la rangée du titre aussi, sinon la phrase dessous le touche. */
+  .entete-reglages:has(> .rg-ecran) :is(.entete-ligne, .entete-page > h1, .entete-page > .entete-titre) { display: flex; align-items: center; min-height: var(--cible-tactile); }
+}
 .rg-ecran-bouton { display: inline-flex; align-items: center; gap: var(--e-2); cursor: pointer; }
 .rg-ecran-icone { flex: none; }
 .rg-ecran-corps { display: grid; gap: var(--e-3); margin-top: var(--e-3); max-width: 56rem; }

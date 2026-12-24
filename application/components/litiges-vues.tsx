@@ -91,7 +91,7 @@ export function ListePropositions({ candidats, actions }: { candidats: readonly 
     <section className="section" aria-labelledby="titre-a-verifier" data-litiges="a_verifier">
       <h2 id="titre-a-verifier" className="display-sm">{LITIGES.aVerifier}{candidats !== null && candidats.length > 0 ? ` (${candidats.length})` : ''}</h2>
       {candidats === null ? <p className="message-etat etat-attention" role="status">{LITIGES.propositionsIllisibles}</p>
-        : candidats.length === 0 ? <p className="secondaire" data-vide>{LITIGES.videAVerifier}</p> : (
+        : (
           <>
             <p className="caption secondaire marge-nulle">{LITIGES.aideAVerifier}</p>
             <ul className="dm-messages">{candidats.slice(0, A_VERIFIER_VISIBLES).map((p) => <LigneProposition key={p.commande} p={p} actions={actions} />)}</ul>
@@ -183,7 +183,7 @@ function LigneLitige({ l, actions }: { l: LitigeLu; actions: ActionsLitiges }) {
   );
 }
 
-export function SectionLitiges({ cle, titre, vide, litiges, actions }: { cle: string; titre: string; vide: string; litiges: readonly LitigeLu[]; actions: ActionsLitiges }) {
+export function SectionLitiges({ cle, titre, vide, litiges, actions }: { cle: string; titre: string; vide?: string; litiges: readonly LitigeLu[]; actions: ActionsLitiges }) {
   const suite = litiges.slice(PAR_PAGE);
   const liste = (l: readonly LitigeLu[]) => <ul className="dm-messages">{l.map((x) => <LigneLitige key={x.id} l={x} actions={actions} />)}</ul>;
   return (

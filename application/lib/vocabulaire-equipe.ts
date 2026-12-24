@@ -906,6 +906,7 @@ export const DEMANDES = {
     libelle: 'Demandes non réglées',
     toutes: 'Toutes',
     seuil: (n: number) => `${n} ou plus`,
+    resume: (n: number) => `${n} demandes non réglées ou plus`,
     vide: (n: number) => `Aucune cliente n’a au moins ${n} demandes non réglées ici.`,
     videSujet: (n: number) => `Aucune demande sur ce sujet ici, parmi les clientes qui ont au moins ${n} demandes non réglées.`,
     // Limite connue, dite sous le contrôle : le compte se fait par adresse, ou par cliente Shopify retrouvée ; deux adresses reliées seulement par

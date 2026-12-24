@@ -36,9 +36,9 @@
 .sv-reglages-titre { font-weight: 500; color: var(--ink); white-space: nowrap; }
 @supports selector(::details-content) {
   @media (min-width: 601px) {
-    .sv-reglages > .sv-reglages-resume { display: none; }
-    .sv-reglages::details-content { content-visibility: visible; }
-    .sv-reglages-corps { padding-top: 0; }
+    .sv-reglages[data-reglages-suivi] > .sv-reglages-resume { display: none; }
+    .sv-reglages[data-reglages-suivi]::details-content { content-visibility: visible; }
+    .sv-reglages[data-reglages-suivi] > .sv-reglages-corps { padding-top: 0; }
   }
 }
 
