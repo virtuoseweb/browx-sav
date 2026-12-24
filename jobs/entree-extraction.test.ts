@@ -460,6 +460,20 @@ describe('rejeu réel, fils …50d1, …ae41, …1b8b : pied Mail.ru et en-tête
     }
   });
 
+  it('phrase en cyrillique ou en grec juste avant un vrai en-tête : jamais avalée avec lui, le veto reste', () => {
+    const enTete = `ср, 11 лист. 2026 р. о 20:09 Brow.X Professionnel <${ADRESSE_BOUTIQUE}> пише:`;
+    for (const phrase of [
+      'Моє замовлення 15432 не прийшло.',
+      'ср, 11 лист. 2026 р. о 20:09 я вам писала, відповіді немає.',
+      '11 лист. 2026 р. о 20:09 я вам писала',
+      'Στις 9 Νοε 2026 στις 9:05 σας έγραψα, ακυρώστε την παραγγελία μου',
+    ]) for (const saut of ['\n', '\n\n']) {
+      const f = retenu(filDe({ plain: `${DEMANDE}\n${phrase}${saut}${enTete}\n\n${NOTIF_CITEE}` }, OBJET));
+      assert.equal(f.messages[0]!.texte, `${DEMANDE}\n${phrase}`, JSON.stringify([phrase, saut]));
+      assert.equal(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine', phrase);
+    }
+  });
+
   it('message réduit au pied et à la citation (…1b8b) : rien à lire, exception', () => {
     const f = retenu(filDe({ plain: `${PIED_MAILRU}\n\n${enteteMailRu('Brow.X Professionnel')}\n\n${NOTIF_CITEE}` }, OBJET));
     assert.equal(f.messages[0]!.texte, '');

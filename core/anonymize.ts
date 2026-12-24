@@ -323,13 +323,17 @@ export function enteteMailRuA(lignes: string[], i: number): number {
 // phrase de la cliente, même datée, reste lue (et garde le veto). Hors de enteteCitationA, comme Mail.ru : l'application n'y lit pas de date.
 const DEBUT_ENTETE_NON_LATIN = /^\s*(?:[\p{Script=Cyrillic}\p{Script=Greek}]+,?\s.*\d|\d{1,2}\s+\p{Script=Cyrillic}+\.?\s+\d{4})/u;
 const FIN_ENTETE_NON_LATIN = /[^<>\s@]+@[^<>\s,]+\s*>?,?\s*(?:пише|пишет|написал\(а\)|написала|написал|έγραψε)\s*:\s*$/u;
+const ouvreNonLatin = (l: string): boolean => DEBUT_ENTETE_NON_LATIN.test(l) && /\b\d{4}\b/.test(l) && /\b\d{1,2}:\d{2}\b/.test(l);
+// Année et heure dès la première ligne ; une ligne vide ou un autre en-tête arrête la lecture : la phrase de la cliente posée juste avant n'est pas avalée.
 export function enteteNonLatinA(lignes: string[], i: number): number {
-  if (!DEBUT_ENTETE_NON_LATIN.test(lignes[i] ?? '')) return 0;
+  if (!ouvreNonLatin(lignes[i] ?? '')) return 0;
   let cumul = '';
   for (let k = 0; k < 3 && i + k < lignes.length; k++) {
-    cumul += ` ${lignes[i + k]!.trim()}`;
+    const l = lignes[i + k]!.trim();
+    if (l === '' || (k > 0 && ouvreNonLatin(l))) return 0;
+    cumul += ` ${l}`;
     if (cumul.length > 320) return 0;
-    if (FIN_ENTETE_NON_LATIN.test(cumul)) return /\b\d{4}\b/.test(cumul) && /\b\d{1,2}:\d{2}\b/.test(cumul) ? k + 1 : 0;
+    if (FIN_ENTETE_NON_LATIN.test(cumul)) return k + 1;
   }
   return 0;
 }

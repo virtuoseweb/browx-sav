@@ -1799,7 +1799,8 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 
 - `CITATION-CYRILLIQUE-GRECQUE-1224` (888) : la cliente écrit en espagnol depuis une messagerie réglée en ukrainien. L'en-tête de citation (« … пише: ») n'était pas reconnu : il restait dans son texte, `ecriture_non_latine` écartait
   la demande et l'IA n'était jamais appelée. Les en-têtes de Gmail en ukrainien et en grec et d'Apple Mail en russe sont retirés comme ceux de Mail.ru, en forme fermée : date, année, heure, adresse, verbe et « : » final, sur trois
-  lignes au plus (`core/anonymize.ts enteteNonLatinA`). Une phrase en cyrillique ou en grec, même datée, reste lue et garde le veto.
+  lignes au plus (`core/anonymize.ts enteteNonLatinA`). Une phrase en cyrillique ou en grec, même datée,
+  même posée juste avant l'en-tête, reste lue et garde le veto.
 - `RELAIS-A-CHOISIR-1224` (882) : la fiche « Modification de commande, point relais » existait, l'IA ne la rapprochait pas de la demande. Le code pose le fait : commande sûre, pas encore expédiée, transporteur Mondial Relay, la cliente
   veut choisir ou changer son point, et n'a donné ni adresse, ni code postal, ni pièce. La réponse demande la capture d'écran du point choisi sur le site de Mondial Relay. Le changement lui-même reste fait par une personne.
 - `APPEL-SOUHAITE-1224` (882) : la cliente propose d'être appelée ; la réponse l'ignorait et le juge refusait (`repond_partie`). Fait posé par le code, d'après T101 : pas de service téléphonique, la demande est suivie par e-mail. Un appel
