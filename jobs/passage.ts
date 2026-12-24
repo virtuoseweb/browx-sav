@@ -1487,6 +1487,22 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     : x.type === 'decide' && !x.sortie.motif.startsWith('exclusion_') ? [{ f: x.f, cle: null, numeros: numerosCites(x.f, null, null) }]
     : []);
 
+  // N° de rattachement confirmé : la commande relue dans Shopify porte l'adresse de l'expéditrice authentifiée. Sinon, ou lecture en échec : null (compté), la
+  // demande reste sans commande plutôt que de porter celle d'une autre personne.
+  async function numeroConfirme(f: FilAnalyse, numero: string, cle: string): Promise<string | null> {
+    if (!f.expediteur.authentifie || f.expediteur.replyToDifferent || f.demandeur === '') return null;
+    try {
+      const c = await sources.commandeParNom(numero);
+      const confirme = c !== null && c.email !== null && c.email === f.demandeur;
+      compter(confirme ? cle : `${cle}_non_confirme`);
+      return confirme ? numero : null;
+    } catch (e) {
+      if (estArret(e)) throw e;
+      compter(`${cle}_en_echec`);
+      return null;
+    }
+  }
+
   // Une seule décision par fil : enregistrée, comptée, journalisée, puis passée au point d'extension. etat : état écrit pour
   // le fil, celui du fil lu par défaut.
   async function decider(
@@ -1522,18 +1538,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const cites = numerosCites(f, null, null);
       const connus = [...new Set([...(entree?.numerosConnusBase ?? []), ...citations.filter((o) => o.f.filId !== id && o.f.demandeur === f.demandeur).flatMap((o) => o.numeros)])];
       const duFil = numerosDeLaDemande(f.objet, texteUnite(f), numerosDuFil.get(id) ?? []);
-      let ecrit: string | null = null;
-      if (cites.length === 0 && duFil.source === 'conversation' && duFil.numeros.length === 1 && f.expediteur.authentifie && !f.expediteur.replyToDifferent) {
-        try {
-          const c = await sources.commandeParNom(duFil.numeros[0]!);
-          if (c !== null && c.email !== null && c.email === f.demandeur) ecrit = duFil.numeros[0]!;
-          compter(ecrit === null ? 'rattachement_fil_non_confirme' : 'rattachement_fil');
-        } catch (e) {
-          if (estArret(e)) throw e;
-          compter('rattachement_fil_en_echec');
-        }
-      }
+      const ecrit = cites.length === 0 && duFil.source === 'conversation' && duFil.numeros.length === 1 ? await numeroConfirme(f, duFil.numeros[0]!, 'rattachement_fil') : null;
       numeroDeRattachement = cites.length === 1 ? cites[0]! : cites.length > 0 ? null : ecrit ?? (connus.length === 1 ? connus[0]! : null);
+    } else if (f !== null && rejeu === null && sortie.route === 'exception' && sortie.diagnostic.numeroRetenu === null && numerosExtraits.length === 1) {
+      // NUMERO-ECRIT-1224 (842, 880) : une exception ne retient pas le n° que la cliente a écrit (pièce jointe, plusieurs sujets, lectures divergentes, Spam). Sa demande
+      // restait sans commande : ni suivi ni colis dans la fiche, et la réponse préparée lui redemandait son n°. Même confirmation que ci-dessus ; la décision ne change pas.
+      numeroDeRattachement = await numeroConfirme(f, numerosExtraits[0]!, 'rattachement_ecrit');
     }
     const decisionId = await stockage.enregistrer(
       {
