@@ -1825,4 +1825,6 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 - Coût : une lecture Shopify par demande concernée, 13 sur les trois derniers passages réels.
 - Limite connue : « mes commandes 29503 et 29504 » ne donne que le premier n° (extracteur strict). La demande porte alors la première commande.
 - Rattrapage : une demande existante reçoit son n° quand elle est relue (reprise en cours, « Actualiser », prochain message de la cliente). `SUFFIXE_REPRISE` inchangé.
+- Réponse préparée : refusée par le filtre, elle laissait l'ancienne affichée, écrite avec d'autres faits (880, répété sur la copie : « nous n'arrivons pas à retrouver votre commande » alors qu'elle était connue). Un second essai est fait dans le
+  même passage, un seul, dans la limite du plafond (`core/reponse-prete.ts`, compte `reponse_prete_second_essai`). Mesure sur 24 passages : 55 refus sur 344 préparations.
 - La garde santé reste entière : sur 392 messages laissés à l'équipe depuis le 2026-12-08, trois vraies alertes santé, dont une brûlure que le lexique ne lit pas et que seule l'IA a signalée ; deux signalées à tort (761, 880).

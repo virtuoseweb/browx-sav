@@ -145,6 +145,28 @@ describe('orchestration du passage', () => {
     assert.equal(g.appels.length, 1);
     assert.equal(c.reponse_prete_arret_fatal, 1);
   });
+  it('NUMERO-ECRIT-1224 : un brouillon refusé par le filtre est refait une fois, jamais plus, dans la limite du plafond', async () => {
+    // Une réponse par appel, dans l'ordre ; la dernière sert ensuite.
+    const enSuite = (...textes: string[]) => {
+      const faux = textes.map((gabarit) => fauxClaude({ gabarit, gestes: [] }));
+      let n = 0;
+      return { client: { messages: { create: (p: never, o: never) => (faux[Math.min(n++, faux.length - 1)]!.client as any).messages.create(p, o) } }, appels: () => n };
+    };
+    const REFUSE = 'Bonjour {prenom},\n\nMerci Jeanne Martin, nous vérifions votre commande.';
+    const JUSTE = 'Bonjour {prenom},\n\nMerci pour votre message, nous vérifions votre commande.';
+    const f = enSuite(REFUSE, JUSTE);
+    const { d, ecrits } = depot([D(1)]);
+    const c = await executerReponsesPretes(d, { client: f.client as never });
+    assert.deepEqual([f.appels(), c.reponse_prete_appels, c.reponse_prete_second_essai, c.reponse_prete_ecrite, c.reponse_prete_refusee], [2, 2, 1, 1, undefined]);
+    assert.equal(ecrits[0].gabarit, JUSTE);
+    const g = enSuite(REFUSE);
+    const deux = depot([D(1)]);
+    const e = await executerReponsesPretes(deux.d, { client: g.client as never });
+    assert.deepEqual([g.appels(), e.reponse_prete_second_essai, e.reponse_prete_refusee, deux.ecrits.length], [2, 1, 1, 0]);
+    const h = enSuite(REFUSE);
+    const m = await executerReponsesPretes(depot([D(1)]).d, { client: h.client as never, plafond: 1 });
+    assert.deepEqual([h.appels(), m.reponse_prete_second_essai, m.reponse_prete_refusee], [1, undefined, 1]);
+  });
   it('COPILOTE-1218 : la base validée est lue une fois par passage et posée en second bloc système, seul point de cache', async () => {
     const f = fauxClaude();
     const { d } = depot([D(1), D(2)]);
