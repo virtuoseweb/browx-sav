@@ -11,6 +11,7 @@ import { depotEnqueteReel } from './enquetes.ts';
 import { lireFilsGardes } from './fils-gardes.ts';
 import { ticketsDuDossier } from './messages-portail.ts';
 import { stripQuoted } from '../core/anonymize.ts';
+import { estFormulaire, parserFormulaire } from '../eval/extract.ts';
 import { MODELES_CATALOGUE } from '../core/catalogue-modeles.ts';
 import { DOSSIER_MODELES, lireMd } from '../core/modeles.ts';
 import { construireFaits } from '../core/enquete.ts';
@@ -82,7 +83,10 @@ export async function conversationGardee(db: Db, filId: string, boite: string): 
     auteur: m.de.adresse.trim().toLowerCase() === nous ? 'equipe' : 'cliente', date: m.date, objet: m.objet, texte: stripQuoted(m.texte),
     pieces: m.pieces?.length ?? (m.piecesJointes ? 1 : 0),
   }));
-  const noms = [...new Set(lus.filter((m) => m.de.adresse.trim().toLowerCase() !== nous).flatMap((m) => [m.de.nom, m.repondreA?.nom ?? '']).filter((n) => n.trim() !== ''))];
+  // Formulaire de la boutique : son expéditeur affiché est « Brow.X Professionnel » ou « Formulaire de contact », pas la cliente. Le filtre refusait donc
+  // tout brouillon portant « professionnel » ou « contact » (862), et ne connaissait pas le nom écrit dans le formulaire, lu ici à la place.
+  const noms = [...new Set(lus.filter((m) => m.de.adresse.trim().toLowerCase() !== nous)
+    .flatMap((m) => [estFormulaire(m) ? parserFormulaire(m.texte)?.nom ?? '' : m.de.nom, m.repondreA?.nom ?? '']).filter((n) => n.trim() !== ''))];
   return { messages, dernierId: lus.at(-1)!.id, noms };
 }
 
