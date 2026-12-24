@@ -188,7 +188,7 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 - **En-tête d'un écran réglable** (`.entete-reglages`) : le bouton « Réglages » à droite du titre, au même endroit partout ; le panneau s'ouvre sous
   l'en-tête sans déplacer le bouton.
 - **Filtres d'une liste** (« À traiter ») : les états, puis une rangée « Sujet » et « Affichage et filtres », replié, qui dit les choix en cours.
-- **Section vide** (« Litiges ») : pas de titre seul ; les phrases de ce qui est vide tiennent sur une ligne.
+- **Sections vides à la suite** (« Litiges », « Argent à réclamer ») : pas de titres sans contenu ; une seule ligne dit ce qui est vide.
 - **Réglages** (présentation) : titre de section précédé d'un filet `marque` de 3 px ; chaque groupe titré (« Réponses aux clientes »…) est une
   carte blanche, titre en `marque-deep` ; les deux cartes de lecture du haut ont un en-tête `marque-pale`.
 - **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, logo Brow.X de 40 px, titre `display-lg` « Service client », un bouton principal.
