@@ -1894,3 +1894,17 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 - Réponse préparée : refusée par le filtre, elle laissait l'ancienne affichée, écrite avec d'autres faits (880, répété sur la copie : « nous n'arrivons pas à retrouver votre commande » alors qu'elle était connue). Un second essai est fait dans le
   même passage, un seul, dans la limite du plafond (`core/reponse-prete.ts`, compte `reponse_prete_second_essai`). Mesure sur 24 passages : 55 refus sur 344 préparations.
 - La garde santé reste entière : sur 392 messages laissés à l'équipe depuis le 2026-12-08, trois vraies alertes santé, dont une brûlure que le lexique ne lit pas et que seule l'IA a signalée ; deux signalées à tort (761, 880).
+
+## Suite avec photo, réponse retenue par une vieille conversation, avis entendu (890, 853, 894, 2026-12-24)
+
+Trouvé en relisant les demandes laissées à l'équipe par le passage réel du 24 décembre au soir (skill `ameliorer-sav`).
+
+- `EQUIPE-ICI-APRES-1224` (890) : la réponse de l'IA était acceptée puis annulée à l'envoi, parce que l'équipe avait écrit cinq semaines plus tôt dans une autre conversation de la même cliente
+  (`S4-HUMAIN-SANS-NUMERO-DECISION`, 60 jours). Elle avait pourtant écrit depuis dans la conversation où l'on répond, et l'IA avait lu ce message. **Garde assouplie** : pour une reprise, la retenue ne regarde plus que ce qui a
+  été écrit ailleurs après le dernier message de l'équipe dans la conversation, s'il a été remis à la rédaction (`jobs/entree.ts dernierMotDeLEquipeLu`). Un message ou un brouillon écrit ailleurs après ce message retient
+  toujours ; un message du service ou un brouillon ne compte pas comme ce dernier mot ; hors reprise, rien ne change.
+- `SUITE-AVEC-PIECE-1224` (853) : une cliente qui répond au service avec une photo n'atteignait jamais l'IA (`redaction_exclue_rang`) ; la même réponse sans photo y arrive. C'est la même suite : même reprise, mêmes exclusions
+  de pièces (identité, consigne, lecture en panne). Sans effet tant que `suite_envoi` n'est pas `envoi`, réglage réservé à Simon et fermé en production ce jour-là. Un premier message avec photo garde son chemin.
+- `AVIS-ENTENDU-1224` (894) : « nous prenons en compte votre remarque sur nos tarifs » était lu comme la promesse d'un geste, et la demande restait « À vous de répondre » après une réponse complète. **Garde assouplie**, en liste
+  fermée : remarque, avis, suggestion, ressenti. Une demande, une adresse, un retour ou un « avis de passage » pris en compte restent à l'équipe, comme tout verbe d'action dans la même phrase.
+- `SUFFIXE_REPRISE` passe à `+reprise6` : les demandes éligibles encore sans réponse sont relues une fois après la mise en production.
