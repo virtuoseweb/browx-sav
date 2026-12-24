@@ -1731,6 +1731,47 @@ puis on réenvoi un email même si entre temps la cliente n'a pas répondu pour 
   avoir reçu : l'équipe. Une suite qui ne dit pas la nouvelle est réécrite une fois, puis ne part pas (`ditUneNouvelle`). Une nouvelle supposée (« devrait être livré », « semble avoir été livré ») aussi.
   Dernière mesure (23 décembre, messages réels sur 30 jours) : 121 démarches, 112 affaires internes, 82 pour l'équipe, 14 nouvelles, toutes relues et justes. Première mesure : 18 nouvelles sur 317 ; essai du rédacteur et du juge sur ces 18 : 16 suites acceptées, toutes disent la nouvelle, 2 refusées.
 
+## Alertes de Futurlog par e-mail (`ALERTES-FUTURLOG-1224`, 2026-12-24)
+
+Demande : que les e-mails automatiques de `noreply@futurlog.com` servent, sans rien envoyer à une cliente. Le service les écartait tous (`exclusion_futurlog`).
+
+**Mesure** (lecture seule, 25 novembre au 24 décembre 2026, 170 e-mails, tous authentifiés). Ces alertes ne sont pas nouvelles : l'équipe les met à la corbeille, que Gmail vide après 30 jours. La vraie date de début est donc inconnue.
+
+| | Problème de livraison | Commande en erreur |
+|---|---|---|
+| E-mails, commandes | 65, 57 | 85, 69 |
+| Jamais vus par le service (à la corbeille avant le passage) | 28 | 55 |
+| Clientes qui ont écrit après | 3 à 6 (5 à 11 %) | 6 à 11 (9 à 16 %) |
+| Délai médian avant leur message | 3,6 jours (2 à 10) | 1,1 jour (0 à 3) |
+| Clientes qui avaient écrit avant seulement | 10 | 6 |
+
+- Borne basse : la cliente cite la commande ; borne haute : commande retrouvée par son adresse, qui peut en être une autre. Repère : 14 % des commandes de la période ont un message (259 sur 1 865), avant ou après.
+  Une alerte de livraison n'annonce donc pas nettement un message. Petits nombres.
+- Livraison : DHL 17, Chronopost 15, Colissimo 10, Mondial Relay 9, GLS 7, Colis Privé 7. Livraison vue 2,2 jours après l'alerte (médiane) ; 14 commandes sur 57 encore non livrées le 24 décembre.
+- Erreurs : point relais manquant 21, adresse 19, transporteur impossible à déterminer 19, transporteur incompatible 11, douane 5, point relais incohérent 3, montant d'un article 3, nom 2, adresse trop longue 1, montant total 1. Aucune
+  erreur de téléphone. L'équipe corrige en un jour (médiane). Le 24 décembre, `GetOrderErrors` rend deux commandes, dont une signalée depuis 23 jours : Futurlog rejette seul une commande un mois après l'avoir reçue.
+- Conclusion : la liste des commandes à corriger est le vrai gain ; l'alerte de livraison est une information de plus sur la fiche.
+
+**Règle** (`core/alertes-futurlog.ts`, sans IA). Expéditeur exact, authentifié par Google, objet et phrase du corps exacts, même n° dans les deux. Causes et transporteurs en liste fermée ; une cause inconnue se lit « Cause à lire chez Futurlog ».
+« Erreur sur le produit » n'est pas repris. Jamais gardés : le nom de la cliente (écrit dans l'e-mail), le n° de suivi, l'heure écrite (en UTC, une heure de moins qu'à Paris) ; la date gardée est celle de réception.
+
+- Relevé (`jobs/alertes-futurlog.ts`) après les décisions de chaque passage ordinaire, corbeille comprise, 40 messages ouverts au plus, les plus anciens d'abord : les 150 premiers se rattrapent en quatre passages. Une panne est comptée, jamais un échec du passage. Aucune écriture dans Gmail.
+- Une commande n'est « à corriger » que si Futurlog la dit en erreur au dernier passage (`GetOrderErrors`, déjà lu) ; l'e-mail donne la cause et la date. Corrigée, elle sort seule. Lecture impossible : la liste précédente reste, avec sa date.
+- Gardé dans `lectures_gardees` (aucune migration), 60 jours.
+- Écrans : section « À corriger chez Futurlog » en tête de « Commandes non expédiées » (indépendante de `commandes_non_expediees_actives`) ; bloc sur la page d'une demande, pour une commande bloquée, ou un problème de livraison
+  tant que le colis suivi n'est ni livré ni annulé.
+- Inchangés : `exclusion_futurlog`, les réponses, l'IA (elle ne lit rien de ces alertes), `SUFFIXE_REPRISE`.
+- Pas fait : une liste des problèmes de livraison en cours ; la mesure ne la justifie pas.
+
+**Proposition pour `COLIS-IMMOBILE-1223` : ne pas utiliser cette date comme preuve d'immobilité.** La règle n'est pas modifiée. Raisons mesurées :
+
+- L'alerte date une tentative de livraison échouée, pas un arrêt. Sur Colis Privé, seul transporteur dont la page se compare, 5 alertes sur 6 (4 colis) tombent le jour d'une tentative échouée ; la sixième, le jour d'un événement non reconnu.
+  La règle dit déjà qu'une tentative n'est pas une immobilité (`core/suivi-transporteur.ts immobiliteLue`).
+- Elle date UN événement, pas le dernier : elle ne dit pas que rien n'a bougé ensuite. L'état Futurlog ne le dit pas non plus : pour une des trois commandes DHL ci-dessous, il était encore inchangé au troisième jour ouvré, et le colis a été livré le lendemain.
+- DHL et Chronopost, 26 commandes : cinq dépassent trois jours ouvrés après l'alerte, toutes DHL. Trois ont été livrées sans réclamation (4, 4 et 9 jours ouvrés), deux sont encore en cours. Si leurs clientes avaient écrit, une réclamation F1 et l'e-mail T2 seraient partis à tort trois fois sur cinq.
+- Gain attendu nul : en 30 jours, aucune décision réelle ne porte `preuve_transporteur_absente`.
+- À revoir si ce motif apparaît, ou si l'on obtient une lecture du suivi DHL ou Chronopost : c'est la date du DERNIER événement qui manque.
+
 ## Suivi d'un colis renvoyé (Brow.X, 2026-12-23, `RENVOI-SUIVI-1223`)
 
 Demande (commande #19387) : « impossible de répondre avec les liens de suivi. Aucune actualisation faite sur son dossier quand je clique dessus alors que le colis a été colisé ». Cause : Futurlog enregistre un renvoi sous un autre

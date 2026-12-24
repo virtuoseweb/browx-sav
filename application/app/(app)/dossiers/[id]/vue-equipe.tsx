@@ -46,6 +46,8 @@ import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
 import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
 import { CelluleRetour } from '../../../../components/retour-commande.tsx';
+import { AlertesDeLaDemande } from '../../../../components/alertes-futurlog.tsx';
+import type { AlerteAffichee } from '../../../../../core/alertes-futurlog.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
 import { MarqueurUrgente } from '../../../../components/marqueur-etat.tsx';
@@ -130,6 +132,7 @@ export interface DonneesDemande {
   shopify: Promise<Lecture<ClientShopify>> | null;
   verifiees: Omit<EntreesVerifiees, 'shopify'>;
   retours?: ReadonlyMap<string, readonly RetourDeCommande[]>; // retours gardés des commandes citées (RETOURS-FICHE-1202), par le seul n° de commande
+  alertes?: readonly AlerteAffichee[]; // alertes de Futurlog encore utiles sur ces commandes (ALERTES-FUTURLOG-1224)
   identiteId?: string | null; // client Shopify retrouvé par le passage (decisions.client_shopify_id) : son nom, quand aucune commande citée ne le donne
   recherche: Record<string, string | string[] | undefined>;
   maintenant: Date;
@@ -857,6 +860,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         </div>
         <aside className="dm-cote">
           <AccesDirects x={x} />
+          <AlertesDeLaDemande alertes={x.alertes ?? []} />
           <ColisRevenus x={x} />
           <Suspense fallback={null}><NotesDemande dossierId={d.id} commandes={x.verifiees.numeros} maintenant={maintenant} /></Suspense>
           <Verifie x={x} enquete={enquete} autres={autres} />

@@ -2,7 +2,7 @@
 // includeSpamTrash, et lecture ordinaire d'un fil sans les messages en Spam.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ErreurGmail, getThread, getThreadAvecSpam, listerMessages } from './gmail.ts';
+import { ErreurGmail, getMessage, getThread, getThreadAvecSpam, listerMessages } from './gmail.ts';
 import { sortirDuSpam } from './gmail-spam.ts';
 
 const appels: { url: string; init: RequestInit }[] = [];
@@ -33,6 +33,16 @@ describe('lectures', () => {
     const tout = await getThreadAvecSpam('t', 'f');
     assert.deepEqual(tout.messages.map((m) => m.id), ['a', 'b']);
     assert.equal(tout.messages[1]!.entetes['in-reply-to'], '<x@y>');
+  });
+  it('getMessage : un message, GET seul ; identifiant hors forme refusé avant tout appel', async (t) => {
+    appels.length = 0;
+    t.mock.method(globalThis, 'fetch', faux(() => ({ id: 'a', labelIds: ['TRASH'], internalDate: '5', payload: { headers: [{ name: 'Subject', value: 'Objet' }] } })));
+    const m = await getMessage('t', 'a');
+    assert.deepEqual([m.id, m.labelIds, m.date, m.objet], ['a', ['TRASH'], 5, 'Objet']);
+    assert.match(appels[0]!.url, /\/messages\/a\?format=full$/);
+    assert.equal(appels[0]!.init.method, 'GET');
+    await assert.rejects(getMessage('t', '../threads/x'), ErreurGmail);
+    assert.equal(appels.length, 1);
   });
   it('listerMessages : includeSpamTrash, pagination bornée, liste tronquée signalée', async (t) => {
     appels.length = 0;

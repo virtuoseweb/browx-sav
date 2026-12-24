@@ -71,9 +71,11 @@ import type { NomPassage } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import { clesSuivies, commandeDeBase, entreesSuivies } from '../core/renvoi.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
-import { ErreurGmail, accessToken, getAttachment, getThread, getThreadAvecSpam, listThreads, listerMessages } from '../connectors/gmail.ts';
+import { ErreurGmail, accessToken, getAttachment, getMessage, getThread, getThreadAvecSpam, listThreads, listerMessages } from '../connectors/gmail.ts';
 import { PAGES_SPAM, PAR_PAGE_SPAM, REQUETE_SPAM, SPAM_REPONSE_MAX_MS, remonterSpam } from './spam.ts';
 import type { DepotSpam, GmailSpam } from './spam.ts';
+import { PAR_PAGE_ALERTES, REQUETE_ALERTES, releverAlertes } from './alertes-futurlog.ts';
+import type { DepotAlertes, GmailAlertes } from './alertes-futurlog.ts';
 import { depotSpam } from '../store/spam.ts';
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireErreursCommandes, lireExpeditions } from '../connectors/futurlog.ts';
@@ -142,6 +144,7 @@ import { NOMS_MAX_PAR_PASSAGE, identifierClient, pistesDesFaits } from './identi
 import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
+import { garderErreurs, garderMemoireAlertes, lireMemoireAlertes } from '../store/alertes-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { codesIncomplets, codesValides, empreinteConfiguration, lireReglagesDuRouteur } from '../store/modeles.ts';
 import type { ReglagesRouteur } from '../store/modeles.ts';
@@ -358,6 +361,7 @@ export interface Sources extends SourcesIdentite {
   lireFil(id: string): Promise<FilGmail>;
   // SPAM-REMONTE-1223 (jobs/spam.ts) : Spam de la boîte. Optionnel, avec Stockage.spam : absent, le Spam n'est ni lu ni écrit.
   spam?: GmailSpam;
+  alertes?: GmailAlertes; // ALERTES-FUTURLOG-1224 (jobs/alertes-futurlog.ts), avec Stockage.alertes : absent, rien n'est relevé
   lireExpeditions(depuis: Date): Promise<ExpeditionFuturlog[]>;
   // GetOrderErrors (R10, lecture seule) : n° des commandes en erreur ; null = lecture impossible ou forme inconnue. Absent : null (prudent).
   lireErreursCommandes?(): Promise<ReadonlySet<string> | null>;
@@ -416,6 +420,7 @@ export function numeroColisPrive(c: Pick<CommandeLue, 'colisSuivi'>): string | n
 const SUITES_PORTAIL_MAX = 10; // SUITE-PORTAIL-1223 : suites écrites par passage, le reste au suivant
 export interface Stockage {
   spam?: DepotSpam; // SPAM-REMONTE-1223 (store/spam.ts)
+  alertes?: DepotAlertes; // ALERTES-FUTURLOG-1224 (store/alertes-futurlog.ts)
   etatDuFil(filId: string): Promise<EtatDuFil | null>;
   ecrireEtat(filId: string, etat: EtatFil, dernierMessage: string, historyId: string | null): Promise<void>;
   compterEchec(filId: string): Promise<number>; // nouveau total des échecs de suite du fil
@@ -2146,6 +2151,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     return x.type !== 'echec' && !/_reportees?$/.test(issues.get(id) ?? '');
   })));
 
+  // ALERTES-FUTURLOG-1224 : après les décisions (il ne les change pas). Jamais en rejeu, ni pour un fil ou une campagne. Ne lève jamais.
+  if (rejeu === null && cibles === null && sources.alertes && stockage.alertes) await releverAlertes({ gmail: sources.alertes, depot: stockage.alertes, erreurs, maintenant, compter });
+
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
   const reussi = !comptes.erreur_lecture && !comptes.classification_reportee && !comptes.pieces_reportees;
   // Plafond atteint : le curseur s'arrête au dernier message lu ; sinon il prend l'instant du passage, d'avant la liste.
@@ -2599,6 +2607,11 @@ export function stockageReel(db: Db): Stockage {
       return paires;
     },
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
+    alertes: {
+      lire: () => lireMemoireAlertes(db),
+      garder: (m, maintenant) => garderMemoireAlertes(db, m, maintenant),
+      garderErreurs: (numeros, maintenant) => garderErreurs(db, numeros, maintenant),
+    },
     rattacherMailFuturlog: (m, ctx) => rattacherMailFuturlog(db, m, ctx),
     cibleSuiteFuturlog: (id) => cibleSuiteFuturlog(db, id),
     ticketsASuivre: (maintenant) => ticketsASuivre(db, maintenant),
@@ -2645,6 +2658,10 @@ export async function sourcesReelles(c: Config, db?: Db): Promise<Sources> {
       lireFil: (id) => getThreadAvecSpam(gmail, id),
       sortir: (messageId) => sortirSpamReel(gmail, messageId), // jobs/actions.ts, seul module d'écriture
       envoyeParNous: async (id) => (await listerMessages(gmail, `rfc822msgid:${id.slice(1, -1)} in:sent`, 1, 1)).messages.length > 0,
+    },
+    alertes: {
+      lister: async () => (await listerMessages(gmail, REQUETE_ALERTES, 1, PAR_PAGE_ALERTES)).messages.map((m) => m.id),
+      lire: (id) => getMessage(gmail, id),
     },
     // Nos brouillons de test (DRAFT, ligne de test) ne sont ni l'équipe ni la cliente : sans ce filtre, le fil passerait HUMAIN.
     // FILS-GARDES-1215 : chaque fil lu est gardé en base (store/fils-gardes.ts) ; l'application le lit sans Gmail.

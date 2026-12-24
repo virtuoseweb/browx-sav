@@ -282,6 +282,12 @@ export async function listerMessages(token: string, requete: string, pages: numb
   return { messages, tronque: page !== undefined };
 }
 
+// Un message seul (users.messages.get, GET seul : aucune écriture, aucune étiquette), Spam et Corbeille compris.
+export async function getMessage(token: string, id: string): Promise<MessageGmail> {
+  if (!ID_GMAIL.test(id)) throw new ErreurGmail(400, 'identifiant de message invalide', 'invalide');
+  return decoderMessage((await lire(`${API}/messages/${encodeURIComponent(id)}?format=full`, token)) as BrutMessage);
+}
+
 // Contenu d'une pièce (users.messages.attachments.get, GET seul : aucune écriture, aucune étiquette). Les identifiants viennent d'une lecture
 // du fil par le serveur, jamais d'un client. `max` : octets décodés au plus ; au-delà (annoncé par Gmail ou constaté), ErreurGmail 413 'trop_grande',
 // sans décoder. Le contenu est une donnée non fiable : jamais journalisé ; transmis à l'IA seulement par core/lecture-pieces.ts (pièces demandées par

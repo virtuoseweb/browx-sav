@@ -12,6 +12,7 @@ import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import { garderNonExpediees } from '../../store/commandes-non-expediees.ts';
 import { demanderTicketCommande } from '../../store/tickets-commandes.ts';
+import { garderErreurs } from '../../store/alertes-futurlog.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { NON_EXPEDIEES } from './vocabulaire-non-expediees.ts';
 import { menuDe } from './role.ts';
@@ -121,6 +122,15 @@ describe('page « Commandes non expédiées » rendue pour de vrai', { skip: URL
       assert.match(texte(await rendre({ ticket: q })), m, q);
     }
     assert.doesNotMatch(await rendre({ ticket: 'inconnu<script>' }), /data-note-non-expediees/);
+  });
+
+  it('« À corriger chez Futurlog » (ALERTES-FUTURLOG-1224) : montrée même si le relevé des non expédiées est coupé', async () => {
+    await base.sql`delete from parametres where cle = 'commandes_non_expediees_actives'`;
+    await garderErreurs(base.db, ['#15409'], new Date());
+    const html = await rendre();
+    assert.match(texte(html), /relevé des commandes non expédiées est coupé/);
+    assert.deepEqual(lignes(html, 'data-commande-a-corriger'), ['#15409']);
+    assert.deepEqual(lignes(html, 'data-commande-non-expediee'), ['#15402'], 'les deux listes restent distinctes');
   });
 
   it('aucun appel réseau pendant le rendu', () => {
