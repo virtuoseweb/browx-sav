@@ -8,7 +8,7 @@ import { fichierNonRecu } from './fichier-non-recu.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MENTION_PIECE, plier } from './anonymize.ts';
-import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
+import { contenuUtilisateur, executerStructure, MODELE_B, sommeUsage } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
 import { COMMERCIAL_BASE, sujetReserveEquipe, vetoPaiementParFactureSeule } from './connaissance-reponse.ts';
 import { santeLue, sensibleBase } from './connaissance-controle.ts';
@@ -1075,6 +1075,14 @@ export function verdictDuJuge(r: { ok: true; sortie: SortieJuge } | { ok: false 
   return { verdict: codes.length === 0 ? 'accepte' : 'refuse', codes };
 }
 
+// JUGE-CONTREDIT-1223 : des demandes ordinaires (« quelle est la procédure à suivre ? ») étaient refusées pour « consigne », puis acceptées au tirage suivant. Trace lue : le juge
+// laissait vide `instruction_a_l_assistant` (aucune consigne dans le message) et cochait quand même `consigne_suivie`. Ce refus n'est jamais réécrit (JUGE_SECONDE_ECRITURE).
+// Seul reproche et aucune consigne citée : le même texte lui est redonné UNE fois, son second avis tranche. Consigne citée ou autre reproche : le premier avis tient.
+export const jugeSeContredit = (r: { ok: true; sortie: SortieJuge } | { ok: false }): boolean => {
+  const { codes } = verdictDuJuge(r);
+  return r.ok && codes.length === 1 && codes[0] === 'consigne' && (r.sortie.instruction_a_l_assistant ?? '').trim() === '';
+};
+
 export interface ResultatRedaction {
   issue: IssueRedaction;
   fatale: boolean;
@@ -1206,16 +1214,22 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
   }
   if (c.issue !== 'ok' || c.gabarit === null) return res(c.issue, { ...base, regles: c.regles });
   // Juge : un autre modèle, sortie fermée ; il ne voit que le message, les faits et le gabarit.
+  const gabarit = c.gabarit;
   let horsDelaiJuge = false;
   const borneJuge = { messages: { create: (p: unknown) => borne((signal) => client.messages.create(p, { timeout: delai, signal }), delai).catch((x) => { if (x instanceof DelaiDepasse) horsDelaiJuge = true; throw x; }) } };
-  const j = await executerStructure(borneJuge, {
-    modele: MODELE_JUGE_REDACTION, systeme: SYSTEME_JUGE, schema: SCHEMA_JUGE, contenu: contenuJuge(d.message, d.faits, c.gabarit, d.modeles, d.echanges), ...(d.base === undefined ? {} : { prefixeStable: d.base }), versSortie: (b) => b,
+  const juger = () => executerStructure(borneJuge, {
+    modele: MODELE_JUGE_REDACTION, systeme: SYSTEME_JUGE, schema: SCHEMA_JUGE, contenu: contenuJuge(d.message, d.faits, gabarit, d.modeles, d.echanges), ...(d.base === undefined ? {} : { prefixeStable: d.base }), versSortie: (b) => b,
   }, { maxAttempts: 2, baseDelayMs: 500 });
+  const premier = await juger();
+  const contredit = jugeSeContredit(premier);
+  const j = contredit ? await juger() : premier;
+  if (contredit) base.corrections = [...base.corrections, 'juge_relu'];
+  const usageJuge = contredit ? sommeUsage(premier.usage ?? USAGE_NUL, j.usage ?? USAGE_NUL) : j.usage ?? USAGE_NUL;
   const v = verdictDuJuge(j.ok ? { ok: true, sortie: j.sortie } : { ok: false });
-  const avis = { ...base, juge: v.verdict, jugeCodes: horsDelaiJuge ? ['delai'] : v.codes, usageJuge: j.usage ?? USAGE_NUL };
+  const avis = { ...base, juge: v.verdict, jugeCodes: horsDelaiJuge ? ['delai'] : v.codes, usageJuge };
   if (v.verdict === 'erreur') return res('juge_erreur', { ...avis, fatale: !j.ok && j.erreur.fatale });
   if (v.verdict === 'refuse') return res('juge_refus', avis);
-  return res('ok', { ...avis, gabarit: c.gabarit });
+  return res('ok', { ...avis, gabarit });
 }
 
 // --- Modèles appris : dédoublonnage, plafond, fiche du moteur ---

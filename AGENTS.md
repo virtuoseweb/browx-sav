@@ -138,6 +138,7 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   encore sans réponse est rejouée UNE fois quand la rédaction change (`SUFFIXE_REPRISE`, une réponse par demande, la conversation la plus récente). Restent à l'équipe : consigne glissée dans
   un message, santé, expéditeur non authentifié, partenariat et démarchage, pièce illisible. Réponse d'une cliente à une réponse du service : rédigée seulement sous `suite_envoi = envoi`.
   Tout changement de `SYSTEME_JUGE` se mesure par `eval/juge-redaction-run.ts` (aucun texte fautif accepté, 95 % de justes).
+  Précisé le 2026-12-23 (`JUGE-CONTREDIT-1223`) : un refus « consigne » sans consigne citée est relu une fois par le juge, son second avis tranche (`docs/decisions-delegation.md`).
   Amendé le 2026-12-23 (Simon : « que le système prenne en charge tous les cas lui même sans laisser à l'équipe », `PLUS-DE-CAS-1223`) : l'IA dit où en est un colis de retour, demande en une fois ce qui manque
   pour un produit cassé, prend en compte le remboursement choisi, répond dans une conversation neuve avec les échanges d'avant et accuse réception d'une pièce qu'elle ne sait pas ouvrir ; un merci après une réponse
   de l'équipe ne demande plus rien ; aucun montant ni remboursement décidé par elle (`docs/decisions-delegation.md`).

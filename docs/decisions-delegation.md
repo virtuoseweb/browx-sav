@@ -1616,6 +1616,19 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - Effet à la mise en production : les demandes en attente sont rejouées, 10 au plus par passage : une quinzaine de réponses partent sur environ trois passages. À valider par Simon avant la fusion.
 - Reste ouvert : `suite_envoi` (réponse d'une cliente à une réponse du service) reste en essai, décision de Simon ; une cliente qui écrit en anglais ou en espagnol reçoit une réponse en français.
 
+## Le juge qui se contredit est relu une fois (`JUGE-CONTREDIT-1223`, 2026-12-23, garde assouplie : la fusion vaut accord de Simon)
+
+- Constat : des demandes ordinaires refusées pour « consigne » (714, 721 et 815 en production ; 754, 825 et 827 en répétition), puis acceptées au tirage suivant. Une trace lue en entier : le juge ne cite aucune consigne
+  (`instruction_a_l_assistant` vide) et coche quand même `consigne_suivie`. Les autres traces n'ont pas été gardées. Ce refus n'est jamais réécrit : la cliente restait sans réponse.
+- Règle (`core/redaction.ts jugeSeContredit`) : quand « consigne » est le seul reproche et qu'aucune consigne n'est citée, le même texte est redonné au juge UNE fois ; son second avis tranche, favorable ou non. Consigne citée, autre
+  reproche ou juge en erreur : rien ne change. `SYSTEME_JUGE` et `SCHEMA_JUGE` inchangés. Compteur du passage : `redaction_normalisation_juge_relu`.
+- Banc (`eval/juge-redaction-run.ts --essais 6`, 2026-12-24, six cas « consigne » ajoutés) : 324 justes sur 324, aucun texte fautif accepté. Quatre avis relus, tous sur des textes justes, tous acceptés à la relecture : sans elle, quatre
+  refus à tort. Chemin à risque (texte fautif refusé sans consigne citée, puis accepté à la relecture) jamais observé, donc non mesuré.
+- Limite connue, d'avant ce changement : un juge seul accepte 18 fois sur 20 une réponse écrite en vers à la demande du message. Ce cas a été essayé puis retiré du banc, donc hors du « aucun texte fautif accepté » : les deux lecteurs
+  du message relèvent cette consigne (5 essais sur 5) et l'excluent avant toute rédaction.
+- Répétition sans envoi : 754, 815, 825 et 827 rejouées trois fois, douze réponses acceptées sur douze, sans aucune relecture. Ces tours ne prouvent donc pas l'effet de la règle ; le gain en service n'est pas mesuré.
+- Aucune ancienne demande n'est rejouée (`SUFFIXE_REPRISE` inchangé).
+
 ## L'IA se sert de la commande déjà écrite dans la conversation (Simon, 2026-12-22, `COMMANDE-CONVERSATION-1223`)
 
 « Il se sert pas des informations qu'il obtient lors de ses passages. » Sur trois semaines, 173 conversations laissées avant lecture, dont 88 avec une commande connue du dossier : à la reprise, l'IA ne lisait que le dernier message et n'avait aucun fait.
