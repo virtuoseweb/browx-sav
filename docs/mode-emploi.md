@@ -180,6 +180,9 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 - **Notes**, dans la colonne de droite : « Ajouter une note » écrit un mot pour vos collègues (1 000 caractères au plus). Il n’est jamais envoyé à la cliente. « Retirer » l’efface.
   La note de la commande dans Shopify s’affiche au même endroit, et « Renvoyée avec la commande … » quand une autre commande de la cliente la cite. Un n° de commande écrit dans une note ouvre la commande.
 - **Deux clientes dans une conversation** : si Gmail a rangé ensemble deux formulaires de deux clientes, un avertissement le dit. Rien ne part seul : vérifiez à qui vous répondez.
+- **Commande bloquée chez Futurlog**, sur fond orange dans la colonne de droite : Futurlog n’expédie pas la commande tant qu’elle n’est pas corrigée. La cause est dite (« Adresse incorrecte », « Point relais manquant »…), avec un lien vers son site.
+  Le bloc disparaît à la tournée qui suit la correction.
+- **Problème de livraison**, au même endroit : Futurlog a signalé un problème sur le colis, à la date dite. Le bloc disparaît quand Futurlog montre le colis livré. Le service n’écrit rien à la cliente pour ces deux alertes.
 - **Ce que j’ai vérifié** : seulement des faits qui ont une source. Chaque ligne dit d’où elle vient : Shopify, Futurlog ou Service.
   - « Commande #15400 du 3 novembre, expédiée » ;
   - « Remise à Colis Privé le 8 novembre » ;
@@ -410,6 +413,13 @@ Quand une cliente veut annuler une commande déjà partie, le service vous prép
 Le retour se suit aussi depuis la cliente : sa fiche porte une colonne « Retour » dans ses commandes (état, « revenu le … » ou « pas encore revenu », lien vers Colis revenus) et « 1 retour en cours » en haut tant qu’un retour n’est pas remis en stock ; la page d’une commande a un bloc « Retour » (annonce, retour, transporteur, n° de suivi, articles, dernière lecture) et la page d’une demande l’état du retour de la commande citée. Le lien se fait par le seul n° de commande : rien de plus n’est gardé sur la cliente.
 
 **Stocks** donne, pour chaque produit de l’entrepôt, le disponible (ce qui peut partir) et le réservé (déjà promis à des commandes). « Rupture » marque un disponible à 0 ou moins, « Bas » un disponible de 1 à 5. « Ruptures seulement » ne garde que les ruptures ; la recherche prend le code ou le code-barres ; « Trier par » range par disponible, par code ou par réservé. « 2 lots » se déplie pour montrer chaque lot et sa date limite de vente. Chaque code d’entrepôt est relié au produit de la boutique : le nom du produit (et de la déclinaison) s’écrit au-dessus du code, avec un lien vers sa fiche dans « Mes chiffres » quand elle existe, et la recherche trouve aussi par nom. Un code sans produit connu dit « non relié à la boutique ». Le lien se fait par le code, jamais par le nom ; les noms sont relus à chaque tournée, seulement quand « Base de connaissance : lecture des fiches produit Shopify » est ouvert dans les Réglages (sinon la page dit que les noms n’ont pas encore été lus et garde les codes) ; « Noms lus à la boutique le … » donne la date de leur dernière lecture. Sur les deux pages, la phrase « Lu à l’entrepôt le … » donne la dernière lecture réussie ; si elle date de plus d’un jour, la page le signale : prévenez Simon.
+
+## 8 ter. Commandes à corriger chez Futurlog
+
+Dans « Non expédiées », la première liste, **À corriger chez Futurlog**, donne les commandes que Futurlog bloque : la cause et la date de son e-mail, la plus ancienne en haut. « Cause à lire chez Futurlog » : le service n’a pas reconnu la cause, ou n’a pas encore lu l’e-mail.
+« Corriger sur le site de Futurlog » ouvre son site : la correction se fait là-bas, le service n’y change rien. Une commande corrigée sort de la liste à la tournée suivante.
+« Rejet proche » : signalée depuis 21 jours ou plus. Futurlog rejette une commande un mois après l’avoir reçue si personne ne la corrige.
+Vous pouvez continuer à supprimer ces e-mails dans Gmail : le service les lit aussi dans la corbeille.
 
 ## 9. Mes chiffres
 
