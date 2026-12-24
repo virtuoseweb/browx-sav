@@ -50,7 +50,7 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, motifDeReprise, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { deposerComplement } from '../store/complement-document.ts';
@@ -1875,7 +1875,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     let baseARepondu = false;
     // ESCALIER-REDACTION-1222 : fil repris par l'équipe où la cliente attend une réponse : seule la rédaction, qui lit les échanges d'avant, y répond
     // (la base répondrait sans eux). Décidé sous la version `…+reprise` (une fois par message de la cliente, store/dernier-auteur.ts filsReprisEnAttente).
-    const echanges = MOTIFS_REPRISE.has(sortie.motif) ? echangesReprise.get(x.f.filId) : undefined;
+    const echanges = motifDeReprise(sortie, entree.fil) ? echangesReprise.get(x.f.filId) : undefined;
     if (echanges !== undefined || sortie.motif === MOTIF_MERCI || reprises.has(x.f.filId)) decidesEnReprise.add(x.f.filId);
     if (!nonAuthentifie && p.connaissance !== undefined && echanges === undefined) {
       try {

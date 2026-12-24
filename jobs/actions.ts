@@ -147,7 +147,7 @@ import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel, sansBrouillons } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
-import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois, texteDuMessage } from './entree.ts';
+import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, dernierMotDeLEquipeLu, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois, texteDuMessage } from './entree.ts';
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -1835,9 +1835,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const depuisFenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS);
     // AUTRES-CONVERSATIONS-1223 : une rédaction qui a relu une de ces conversations connaît ce que l'équipe y a écrit AVANT le message de la cliente ; celle-là ne la retient
     // que par une réponse écrite depuis. Toute autre conversation reprise, jamais relue, retient comme avant.
-    const relus = new Set(estRedaction && l.redactionId != null ? filsRelusDe(await o.redaction?.relire(l.redactionId)) : []);
+    const redigee = estRedaction && l.redactionId != null ? await o.redaction?.relire(l.redactionId) : null;
+    const relus = new Set(filsRelusDe(redigee));
+    // EQUIPE-ICI-APRES-1224 : une reprise a lu ce que l'équipe a écrit dans CETTE conversation. Ce que l'équipe a écrit ailleurs avant ce dernier mot est dépassé
+    // (890 : une réponse d'il y a cinq semaines retenait l'envoi) ; seul un message ou un brouillon écrit ailleurs depuis retient encore.
+    const dernierMotIci = estRedactionDeReprise(redigee) ? dernierMotDeLEquipeLu(fil, o.boite, nos, depuisClient.getTime()) : null;
+    const depuisAilleurs = new Date(Math.max(depuisFenetre.getTime(), dernierMotIci ?? 0));
     const reprisSansNumero = await o.depot.filsReprisSansNumero?.(l.id, depuisFenetre) ?? [];
-    const dansNonRelus = await freresDansGmail(reprisSansNumero.filter((x) => !relus.has(x)), depuisFenetre, l.filId, 'envoi');
+    const dansNonRelus = await freresDansGmail(reprisSansNumero.filter((x) => !relus.has(x)), depuisAilleurs, l.filId, 'envoi');
     const dansReprise = dansNonRelus ?? await freresDansGmail(reprisSansNumero.filter((x) => relus.has(x)), depuisClient, l.filId, 'envoi');
     if (dansReprise === 'attendre') return;
     if (dansReprise === 'reponse_deja_partie_autre_fil') return annuler('reponse_equipe_autre_conversation');
