@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
-import { FAITS_REDACTION } from '../core/redaction.ts';
+import { FAITS_REDACTION as TOUS_LES_FAITS } from '../core/redaction.ts';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { FAITS_REDACTION_BASE } from './schema-simulations.ts';
@@ -12,6 +12,8 @@ import { FAITS_REDACTION_BASE } from './schema-simulations.ts';
 const lire = (chemin: string): string => readFileSync(new URL(chemin, import.meta.url), 'utf8');
 const SQL = lire('./migrations/0075_simulations_faits_redaction.sql');
 const JOURNAL = (JSON.parse(lire('./migrations/meta/_journal.json')) as { entries: { idx: number; when: number; tag: string }[] }).entries;
+// Faits du 2026-12-24, eux aussi du seul passage qui répond : retirés ici, le reste de la liste est plus bas.
+const { appel_souhaite: _appel, relais_a_choisir: _relais, ...FAITS_REDACTION } = TOUS_LES_FAITS;
 const montee = (sql: string): string => sql.split('\n').filter((l) => !l.startsWith('--')).join('\n');
 const RETOUR = SQL.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TABLE) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;

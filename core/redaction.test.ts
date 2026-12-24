@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { EN_TETE_AILLEURS, etatsDuRetourDits, filsRelusDe, suffixeFilsRelus, PIECE_A_REGARDER, remboursementAnnonce, FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { EN_TETE_AILLEURS, etatsDuRetourDits, filsRelusDe, suffixeFilsRelus, PIECE_A_REGARDER, remboursementAnnonce, FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, appelSouhaite, relaisAChoisir, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { MENTION_PIECE } from './anonymize.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
@@ -294,6 +294,16 @@ describe('contrôles de code après l\'appel : chaque garde, un cas passant et u
     assert.equal(c(corps, { disponibles: dispo, faitsCites: ['commande_en_preparation'] }).issue, 'ok');
     assert.equal(c(corps, { disponibles: dispo, faitsCites: [] }).issue, 'etat_non_etaye');
     assert.equal(c(corps, { disponibles: ['commande_identifiee'], faitsCites: ['commande_en_preparation'] }).issue, 'faits');
+  });
+  it('PAS-ENCORE-EXPEDIEE-1224 : « pas encore expédiée » est l\'état en préparation, avec son fait seulement ; « expédiée » reste refusée', () => {
+    const dispo = ['commande_identifiee', 'commande_en_preparation'] as const;
+    for (const corps of ['Votre commande n\'est pas encore expédiée.', 'Votre commande n\'a pas encore été expédiée.']) {
+      assert.equal(c(corps, { disponibles: dispo, faitsCites: ['commande_en_preparation'] }).issue, 'ok', corps);
+      assert.equal(c(corps, { disponibles: dispo, faitsCites: [] }).issue, 'etat_non_etaye', corps);
+      assert.equal(c(corps, { disponibles: ['commande_expediee'], faitsCites: ['commande_expediee'] }).issue, 'etat_non_etaye', corps);
+    }
+    for (const corps of ['Votre commande est expédiée.', 'Votre commande n\'est pas encore expédiée en entier, un colis est expédié.', 'Votre commande n\'est pas encore en route.'])
+      assert.equal(c(corps, { disponibles: dispo, faitsCites: ['commande_en_preparation'] }).issue, 'etat_non_etaye', corps);
   });
 });
 
@@ -639,6 +649,27 @@ describe('VOIEC-SECONDE-1124 : gabarit qui affirme un état étayé, appris sous
     assert.equal((appris[0] as { socle: string }).socle, 'avec_commande');
     assert.deepEqual(codes, ['A9']);
   });
+  it('traiterRedaction : point relais Mondial Relay à choisir et appel proposé (882) : faits donnés au rédacteur, réponse acceptée, jamais apprise ; DPD : pas de point à choisir', async () => {
+    const texte = 'Bonjour, j\'ai commandé en point retrait mais je n\'ai pas pu sélectionner l\'endroit. Pouvez-vous modifier cela ? Vous pouvez m\'appeler au [TEL].';
+    const corps = 'Pour nous permettre de traiter votre demande, pourriez-vous choisir votre point relais sur le site de Mondial Relay et nous envoyer une capture d\'écran où l\'on voit son nom et son adresse ? Nous n\'avons pas de service téléphonique, nous suivons votre demande ici, par e-mail.';
+    for (const [carrierCode, attendus] of [['MRE_24R', ['relais_a_choisir', 'appel_souhaite']], ['DPD_CLA', ['appel_souhaite']]] as const) {
+      const r0 = reprise(FORMATION, { intention: 'modification', commande: { etat: 10, etatsColis: [10], expedieeIlYaJours: null, livreeIlYaJours: null, carrierCode } });
+      const f = { ...r0.sortie.diagnostic.reprise!, intention: 'modification' as const, numeroRetenu: '#15432', identiteConfirmee: true, numeroFaible: false, numerosStricts: 1, commandeAvantMessage: true };
+      const sortie = { ...r0.sortie, diagnostic: { ...r0.sortie.diagnostic, reprise: f } } as Sortie;
+      const appris: unknown[] = [];
+      const depot: DepotRedaction = { deposer: async (_l, a) => { appris.push(a); return null; }, enregistrerAppel: async () => true, reemploi: async () => true };
+      const cl = client(redige(corps, { acte: 'question_precision', faits_cites: [...attendus] }), JUGE_OK);
+      const k: string[] = [];
+      await traiterRedaction(depot, cl as never, { sortie, entree: r0.entree, message: { objet: 'Question', texte }, texte, noms: [], envoi: true, simulation: { filId: 'f', rang: 1, versionOmbre: 'v' } },
+        compteurRedaction(0, 30), (x) => k.push(x));
+      assert.ok(k.includes('redaction_issue_ok'), JSON.stringify(k));
+      assert.ok(k.includes('redaction_non_apprise_etat'), JSON.stringify(k));
+      assert.deepEqual(appris, [null]);
+      const demande = JSON.stringify(cl.appels[0].messages);
+      assert.equal(demande.includes('relais_a_choisir'), carrierCode === 'MRE_24R', carrierCode);
+      assert.ok(demande.includes('appel_souhaite'));
+    }
+  });
 });
 
 describe('VOIEC-SECONDE-1124 : remise du recours à l\'équipe, raisons qui laissent la voie C tentée (point 6)', () => {
@@ -843,6 +874,33 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
   it('retour en route : la condition se dit avec son fait, et n\'excuse pas un état affirmé dans la même phrase', () => {
     assert.equal(dire('Votre retour est bien enregistré. Nous contrôlerons les produits dès que votre colis de retour est réceptionné à notre entrepôt.', 'retour_en_route').issue, 'ok');
     assert.equal(dire('Dès que nous le pouvons, nous vous écrivons : votre colis de retour est arrivé à notre entrepôt.', 'retour_en_route').issue, 'etat_non_etaye');
+  });
+
+  it('APPEL-SOUHAITE-1224 (882) : elle propose ou demande un appel ; un appel passé, d\'une autre personne ou refusé : non', () => {
+    for (const x of ['Pouvez-vous modifier cela, vous pouvez m\'appeler au [TEL].', 'Pouvez-vous me rappeler ?', 'Rappelez-moi svp', 'Merci de m’appeler.', 'Vous pouvez me joindre au [TEL]',
+      'Je suis joignable au [TEL]', 'Pouvez-vous m\'appeler demain ?', 'Avez-vous un numéro pour vous appeler ?', 'Puis-je vous joindre par téléphone ?']) assert.equal(appelSouhaite(x), true, x);
+    for (const x of ['Le livreur m\'a appelée une seule fois.', 'Je m\'appelle Camille.', 'J\'ai appelé le transporteur.', 'Le livreur devait m\'appeler.', 'Inutile de m\'appeler, écrivez-moi.', 'Ne m\'appelez pas.',
+      'Mon téléphone est cassé.', 'Tél : [TEL]', 'Je vous rappelle que ma commande est en retard.', 'Pouvez-vous me rappeler le numéro de ma commande ?', 'Merci de me rappeler la date.', 'Le point relais m\'a dit de vous appeler.']) assert.equal(appelSouhaite(x), false, x);
+  });
+
+  it('RELAIS-A-CHOISIR-1224 (882) : point relais à choisir ou à changer, commande Mondial Relay pas encore partie ; adresse déjà donnée, colis parti ou autre transporteur : non', () => {
+    const mr = { expedieeIlYaJours: null, carrierCode: 'MRE_24R' };
+    const t = 'J\'ai commandé en point retrait mais je n\'ai pas pu sélectionner l\'endroit. Pouvez-vous modifier cela ?';
+    const oui = (texte: string, c: { expedieeIlYaJours: number | null; carrierCode: string | null } = mr, faits: FaitRedaction[] = ['commande_identifiee', 'commande_en_preparation'], i = ['modification']) => relaisAChoisir(texte, i, faits, c);
+    assert.equal(oui(t), true);
+    assert.equal(oui('Je voudrais changer de point relais svp', mr, undefined, ['point_relais']), true);
+    assert.equal(oui(t, { ...mr, carrierCode: 'DPD_CLA' }), false);
+    assert.equal(oui(t, { ...mr, carrierCode: null }), false);
+    assert.equal(oui(t, mr, ['commande_identifiee', 'commande_expediee']), false);
+    assert.equal(oui(t, mr, undefined, ['suivi_colis']), false);
+    assert.equal(oui('Je voudrais changer de teinte'), false);
+    for (const x of ['Changer pour le point relais Tabac du Port, 12 rue des Lilas', 'Je veux changer le point relais pour celui de 75011 Paris', 'Je me suis trompée de point relais, je préfère une livraison à domicile']) assert.equal(oui(x), false, x);
+  });
+
+  it('les deux textes attendus passent les contrôles', () => {
+    const relais = 'Merci pour votre message. Pour nous permettre de traiter votre demande, pourriez-vous choisir votre point relais sur le site de Mondial Relay et nous envoyer une capture d’écran où l’on voit son nom et son adresse ?';
+    assert.equal(dire(relais, 'relais_a_choisir').issue, 'ok');
+    assert.equal(dire('Merci pour votre message. Nous n’avons pas de service téléphonique, nous suivons votre demande ici, par e-mail.', 'appel_souhaite').issue, 'ok');
   });
 
   it('échanges d\'une autre conversation : ni remboursement annoncé, ni choix (peut-être une autre commande)', () => {

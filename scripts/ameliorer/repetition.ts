@@ -2,6 +2,7 @@
 // envois sont capturés, tout autre appel est refusé avant de partir). Sortie : codes, comptes et textes anonymisés, dans un fichier de `data/` (jamais suivi).
 // Usage, depuis la racine du dépôt :
 //   REPETITION_HOTE=<hôte de la copie, « ep-… »> SORTIE=data/ameliorer/repetition.txt node --env-file=<.env> scripts/ameliorer/repetition.ts
+//   FIL=<id Gmail> : cette seule conversation, comme « Actualiser » (une minute au lieu de dix) ; les réglages et les gardes sont ceux de la copie.
 //   PASSAGES=3 : nombre de passages (défaut 1). RESET=oui DEPUIS=<date ISO> : oublie, sur la copie, les réponses de l'IA et les reprises écrites depuis.
 // Refusé si la copie est la base de départ : cet outil écrit dans sa base.
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -105,7 +106,7 @@ for (let k = 0; k < Number(process.env.PASSAGES ?? '1'); k += 1) {
   const journal: string[] = [];
   console.log = (...a: unknown[]) => void journal.push(a.map(String).join(' ')); console.error = console.log;
   let code: unknown;
-  try { code = await main(['--mode', 'envoi', '--force'], env, deps as never); } catch (e) { code = `lève ${(e as Error).message.slice(0, 160)}`; } finally { console.log = log; console.error = err; }
+  try { code = await main(process.env.FIL ? ['--mode', 'fil', '--fil', process.env.FIL] : ['--mode', 'envoi', '--force'], env, deps as never); } catch (e) { code = `lève ${(e as Error).message.slice(0, 160)}`; } finally { console.log = log; console.error = err; }
   const [p] = await b.sql`select id, comptes from passages order by id desc limit 1`;
   dire(`== passage ${p!.id} code ${code}`);
   if (code !== 0) dire(journal.slice(-6).map((l) => anonymize(l, [])).join(' | ').slice(0, 900));

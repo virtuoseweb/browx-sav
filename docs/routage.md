@@ -474,7 +474,7 @@ T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, §5.1). Depuis la vague 3 
   (3 bis) **Rejeu des 163 fils réels (2026-11-15, après fusion)** : (a) en-tête de citation Mail.ru (« <jour>, <date> г. в <heure> от <nom>
   <adresse>: », date complète et adresse entre chevrons, sur une ou deux lignes) reconnu comme début d'historique ; pied « Отправлено из
   мобильной Почты Mail.ru » retiré en fin du texte de la cliente (liste fermée de pieds de messagerie, jamais une règle de part de lettres : une
-  phrase en cyrillique garde le veto) ; (b) signature posée SOUS la citation, introduite par « -- » seul juste après la dernière ligne citée et sans
+  phrase en cyrillique garde le veto) ; en-têtes de Gmail en ukrainien et en grec et d'Apple Mail en russe depuis le 2026-12-24 (`CITATION-CYRILLIQUE-GRECQUE-1224`) ; (b) signature posée SOUS la citation, introduite par « -- » seul juste après la dernière ligne citée et sans
   ligne citée après lui, quand la citation commence par une ligne « > » ou par un en-tête « Le … a écrit : » (ou Mail.ru) suivi de lignes toutes
   citées jusqu'au séparateur : la citation sort, la signature reste lue. Une ligne non citée sous l'en-tête (texte de la cliente) ou un en-tête
   d'une autre forme (Outlook) : lecture de la base, rien n'est coupé ; sans séparateur (réponse intercalée), rien ne change. Le texte retiré n'est

@@ -430,6 +430,36 @@ describe('rejeu réel, fils …50d1, …ae41, …1b8b : pied Mail.ru et en-tête
     assert.equal(lireTexteMessage({ texte: deux }, BOITE).texte, DEMANDE);
   });
 
+  // CITATION-CYRILLIQUE-GRECQUE-1224 (888) : en-têtes réels de Gmail en ukrainien et en grec, et d'Apple Mail en russe ; noms et adresses inventés.
+  it('en-têtes « … пише: », « … έγραψε: », « … написал(а): » : retirés, sur une à trois lignes, la citation de la boutique est reconnue', () => {
+    for (const entete of [
+      `ср, 11 лист. 2026 р. о 20:09 Brow.X Professionnel <${ADRESSE_BOUTIQUE}> пише:`,
+      `ср, 11 лист. 2026 р. о 20:09 Brow.X Professionnel <\n${ADRESSE_BOUTIQUE}> пише:`,
+      `вт, 10 лист. 2026 р. о 9:05 <${ADRESSE_BOUTIQUE}> пише:`,
+      `Στις Δευ 9 Νοε 2026 στις 9:05 μμ ο χρήστης Brow.X\nProfessionnel <${ADRESSE_BOUTIQUE}>\nέγραψε:`,
+      `Στις Σάββατο, Νοεμβρίου 7, 2026, 10:12, ο χρήστης Brow.X <${ADRESSE_BOUTIQUE}> έγραψε:`,
+      `10 нояб. 2026 г., в 10:12, ${ADRESSE_BOUTIQUE} написал(а):`,
+    ]) {
+      const f = retenu(filDe({ plain: `${DEMANDE}\n\n${entete}\n\n${NOTIF_CITEE}` }, OBJET));
+      assert.equal(f.messages[0]!.texte, DEMANDE, entete);
+      assert.equal(f.citeBoutique, true, entete);
+      assert.notEqual(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine', entete);
+    }
+  });
+
+  it('phrase de la cliente en cyrillique ou en grec, même datée ou avec une adresse : lue, le veto reste', () => {
+    for (const phrase of [
+      'ср, 11 лист. 2026 р. о 20:09 я вам писала, відповіді немає.',
+      'Моя колега <anna@exemple.test> пише:',
+      `11 лист. 2026 р. о 20:09 я писала на ${ADRESSE_BOUTIQUE}, скасуйте замовлення`,
+      'Στις 9 Νοε 2026 στις 9:05 σας έγραψα, ακυρώστε την παραγγελία μου',
+    ]) {
+      const f = retenu(filDe({ plain: `${DEMANDE}\n${phrase}` }, OBJET));
+      assert.ok(f.messages[0]!.texte.includes(phrase), phrase);
+      assert.equal(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine', phrase);
+    }
+  });
+
   it('message réduit au pied et à la citation (…1b8b) : rien à lire, exception', () => {
     const f = retenu(filDe({ plain: `${PIED_MAILRU}\n\n${enteteMailRu('Brow.X Professionnel')}\n\n${NOTIF_CITEE}` }, OBJET));
     assert.equal(f.messages[0]!.texte, '');

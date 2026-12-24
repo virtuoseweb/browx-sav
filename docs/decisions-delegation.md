@@ -1793,4 +1793,20 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
   La décision ne retient toujours aucun n° ; il ne sert qu'à choisir la demande (`jobs/passage.ts numeroDeRattachement`).
 - Effet voulu : ces demandes entrent dans `SUITE-PORTAIL-1223`. Une vraie nouvelle de Futurlog peut donc y faire partir un e-mail à la cliente, là où rien ne partait.
 - Inchangé : la suite écrite à la cliente exige toujours que l'adresse de la commande, relue dans Shopify, soit celle de la conversation.
-- Pas de rattrapage : `SUFFIXE_REPRISE` ne change pas. Une demande existante reçoit son n° au prochain message de la cliente, ou par « Actualiser » si elle attend une réponse. Hors de cette règle : 771 (conversation non reprise par l'équipe).
+- Rattrapage : cette règle seule ne changeait pas `SUFFIXE_REPRISE` ; il passe à `+reprise5` le 2026-12-24 (section suivante). Sinon, une demande existante reçoit son n° au prochain message de la cliente, ou par « Actualiser » si elle attend une réponse. Hors de cette règle : 771 (conversation non reprise par l'équipe).
+
+## En-têtes de citation non latins, point relais à choisir, appel proposé (2026-12-24)
+
+- `CITATION-CYRILLIQUE-GRECQUE-1224` (888) : la cliente écrit en espagnol depuis une messagerie réglée en ukrainien. L'en-tête de citation (« … пише: ») n'était pas reconnu : il restait dans son texte, `ecriture_non_latine` écartait
+  la demande et l'IA n'était jamais appelée. Les en-têtes de Gmail en ukrainien et en grec et d'Apple Mail en russe sont retirés comme ceux de Mail.ru, en forme fermée : date, année, heure, adresse, verbe et « : » final, sur trois
+  lignes au plus (`core/anonymize.ts enteteNonLatinA`). Une phrase en cyrillique ou en grec, même datée, reste lue et garde le veto.
+- `RELAIS-A-CHOISIR-1224` (882) : la fiche « Modification de commande, point relais » existait, l'IA ne la rapprochait pas de la demande. Le code pose le fait : commande sûre, pas encore expédiée, transporteur Mondial Relay, la cliente
+  veut choisir ou changer son point, et n'a donné ni adresse, ni code postal, ni pièce. La réponse demande la capture d'écran du point choisi sur le site de Mondial Relay. Le changement lui-même reste fait par une personne.
+- `APPEL-SOUHAITE-1224` (882) : la cliente propose d'être appelée ; la réponse l'ignorait et le juge refusait (`repond_partie`). Fait posé par le code, d'après T101 : pas de service téléphonique, la demande est suivie par e-mail. Un appel
+  passé, celui du livreur, un refus ou « me rappeler la date » ne comptent pas.
+  Ces deux réponses ne sont jamais apprises comme modèles : elles valent pour cette demande seule (un autre transporteur n'a pas de point Mondial Relay).
+- `PAS-ENCORE-EXPEDIEE-1224` (garde corrigée) : le contrôle des états lisait « expédiée » dans « pas encore expédiée » et refusait la phrase même quand le fait était cité. Elle vaut maintenant l'état « en préparation » seul et exige toujours
+  `commande_en_preparation`, cité et disponible ; « expédiée » seule reste refusée sans `commande_expediee`.
+- Mesures (2026-12-24) : banc du juge, `--essais 6`, 307 justes sur 312, aucun texte fautif accepté, quatre cas ajoutés ; répétition sans envoi sur la copie, 882 et 888 : réponse acceptée pour chacune, la demande reste à suivre par l'équipe.
+- `SUFFIXE_REPRISE` passe à `+reprise5` : toutes les demandes éligibles encore sans réponse sont relues une fois après la fusion, pas seulement 882 et 888.
+- Laissé tel quel : 880 (signal « santé » mis à tort sur un défaut de produit). La garde santé n'est pas assouplie pour un cas isolé.
