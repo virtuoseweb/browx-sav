@@ -279,6 +279,27 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
     assert.equal(c.m.envoyes.length, 1, JSON.stringify([p2, await c.motifs()]));
   });
 
+  // QUESTION-EN-PLUS-1223 (demande 861) : les règles envoient T7, et le message pose une question à laquelle T7 ne répond pas.
+  it('O. T7 et une question en plus : l\'attestation part, l\'équipe voit la question ; la pièce revenue ouvre toujours la réclamation', async () => {
+    const c = await ouvrir({ premier: 'Bonjour, ma commande 28817 est indiquée livrée mais je n\'ai rien reçu. Si je fais une nouvelle commande, est-ce que j\'aurai les produits en double ?' });
+    const p1 = await c.passage(11);
+    assert.deepEqual(await c.envoyes(), ['T7:envoye'], JSON.stringify([p1, await c.motifs()]));
+    assert.equal(c.m.envoyes[0]!.pieces?.length, 1, 'attestation jointe');
+    assert.deepEqual(await c.motifs(), ['reponse_attente_suite_equipe'], 'la question revient à l\'équipe avec l\'envoi');
+    assert.equal((await h.sql`select attente_de, modele_attendu from conversations`).map((x) => `${x.attente_de}:${x.modele_attendu}`).join(), 'cliente:T7');
+    c.repondre('Bonjour, voici l\'attestation complétée. Merci de votre aide.', ATTESTATION);
+    const p2 = await c.passage(19);
+    assert.deepEqual(await c.tickets(), ['F3:cree'], JSON.stringify([p2, await c.motifs()]));
+    assert.equal(c.m.envoyes.length, 1);
+  });
+
+  it('P. T7 seul (« où est mon colis ? ») : aucune demande de plus pour l\'équipe', async () => {
+    const c = await ouvrir({ premier: 'Bonjour, ma commande 28817 est indiquée livrée mais je n\'ai rien reçu. Où est mon colis ?' });
+    const p1 = await c.passage(11);
+    assert.deepEqual(await c.envoyes(), ['T7:envoye'], JSON.stringify([p1, await c.motifs()]));
+    assert.deepEqual(await c.motifs(), []);
+  });
+
   it('E. l\'équipe a repris la conversation : rien ne part sans elle', async () => {
     const c = await ouvrir();
     await c.passage(11);

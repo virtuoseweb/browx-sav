@@ -1754,6 +1754,18 @@ n° (`#19387BIS`, 88 en base le 2026-12-23) et laisse la commande d'origine annu
 - `SUFFIXE_REPRISE` passe à `+reprise4` : les demandes encore sans réponse sont relues une fois après la fusion.
 - Le relevé (`scripts/ameliorer/releve.ts`) dit « Futurlog a répondu » quand la demande n'attend plus que la lecture d'un ticket : 207, 214, 429 et 469 passaient pour des demandes de cliente sans réponse.
 
+## Question en plus avec l'attestation, fichier jamais reçu (2026-12-23 au soir, `QUESTION-EN-PLUS-1223`, `FICHIER-NON-RECU-1223`, règles fermantes)
+
+Deux défauts lus sur les cinq messages du passage de 19 h 35 (277).
+
+- 861 : colis livré non reçu ; la cliente demande aussi si sa première commande serait remboursée si elle en refait une, et dit avoir déjà fait une réclamation. L'attestation (T7) est partie seule, la question n'a été signalée à personne.
+  T7 part toujours, car l'enquête en a besoin ; quand le message pose une question que T7 ne traite pas, parle d'une autre commande ou dit qu'une réclamation est déjà faite (`core/question-en-plus.ts`, liste fermée de ce que T7 traite), la demande revient à
+  l'équipe avec l'envoi, par la même marque qu'une réponse d'attente (`jobs/actions.ts estAttente`). Mesure sur les 28 messages « livré non reçu » : 9 posent une question, 2 en sortent (861 ; 762, preuve de prise en charge).
+- 731 : la cliente partage sa vidéo par un lien, écrit qu'elle n'arrive pas à l'envoyer et demande un numéro WhatsApp. Une photo était jointe ; l'IA a écrit que la vidéo était bien reçue. `core/fichier-non-recu.ts` lit un lien de partage (`lien_partage`) ou un
+  envoi impossible (`fichier_non_recu`) et donne au rédacteur la phrase à écrire. Le lien n'est jamais ouvert par le service : une personne le regarde, la demande lui revient avec l'envoi (fait gardé par le code, même si l'IA ne le cite pas). Une vidéo « reçue » ou remerciée est refusée (`etat_video`) : le service n'en ouvre aucune.
+- Le contrôle ne vise que la vidéo : étendre l'état « reçu » à tous ses accords aurait refusé 64 textes justes sur 671 déjà acceptés ; la règle étroite n'en refuse qu'un, celui de 731.
+- Répétition sans envoi sur les vrais messages : 861, l'attestation part et la demande revient à l'équipe ; 731, six essais avec le texte final, six réponses justes ; un refus du juge reste possible et laisse la demande à l'équipe. `SYSTEME_JUGE` et `SUFFIXE_REPRISE` inchangés : aucune ancienne demande n'est rejouée.
+
 ## Documents envoyés, contrôlés et transmis par le service (Simon, 2026-12-23, `DOCUMENTS-IA-1223`, garde assouplie : la fusion vaut accord de Simon)
 
 Demande, mot pour mot : « pourquoi le système lui meme n'utilise pas les document quand il faut les envoyer et (demander) au client avec les fichiers en pièce jointe) et vérifier (qu'il soit complété) avant de faire les actions

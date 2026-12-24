@@ -151,6 +151,7 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-12-23 (Simon : « pourquoi le système lui-même n'utilise pas les documents […] et vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie », `DOCUMENTS-IA-1223`) :
   colis livré non reçu ou erreur de produit : le CODE joint à la réponse de la voie C l'attestation ou les justificatifs (jamais choisis par l'IA) ; le document rendu est lu ; incomplet, une seule nouvelle demande ;
   attestation remplie, signée, datée, nom ou n° concordant, message qui ne dit rien d'autre (`core/accompagnement.ts`) : la réclamation F3 s'ouvre sans clic, jamais si la commande a déjà eu un ticket Futurlog. F2 (SKU, quantités) garde le clic de l'équipe (`docs/decisions-delegation.md`).
+  Précisé le 2026-12-23 au soir (`QUESTION-EN-PLUS-1223`, `FICHIER-NON-RECU-1223`) : une question que l'attestation ne traite pas revient à l'équipe avec l'envoi ; une vidéo n'est jamais dite reçue, un lien de partage est ouvert par une personne.
 
 ## Secrets
 
