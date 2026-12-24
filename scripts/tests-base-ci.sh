@@ -80,7 +80,8 @@ set -u
 # MIN_TOTAL 2669 + 14 = 2683.
 # DOCUMENTS-IA-1223 : fichier neuf jobs/parcours/documents-ia.test.ts 15 (attestation jointe par la voie C, contrôlée au retour, F3 sans clic, une seule nouvelle demande, article manquant sans n°) ; MIN_TOTAL 2683 + 15 = 2698.
 # QUESTION-EN-PLUS-1223, FICHIER-NON-RECU-1223 : jobs/parcours/documents-ia.test.ts 15 -> 17, deux cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2698 + 4 = 2702.
-MIN_TOTAL=2702
+# SUITES-JAMAIS-DEUX-REPONSES, SUITES-RESERVATION-REELLE : fichier neuf jobs/parcours/suites-envoi.test.ts 8, un cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2702 + 9 = 2711.
+MIN_TOTAL=2711
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -165,10 +166,11 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
-    jobs/parcours/redaction-envoi.test.ts) echo 43 ;;
+    jobs/parcours/redaction-envoi.test.ts) echo 44 ;;
     jobs/parcours/suite-futurlog.test.ts) echo 7 ;;
     jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
+    jobs/parcours/suites-envoi.test.ts) echo 8 ;;
     jobs/parcours/socle.test.ts) echo 31 ;;
     jobs/parcours/validations.test.ts) echo 45 ;;
     jobs/rattacher-clients.test.ts) echo 3 ;;

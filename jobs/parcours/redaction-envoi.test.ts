@@ -923,6 +923,30 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.deepEqual([i.m.envoyes.length, i.comptes.reprise_deja_repondue], [1, 1], JSON.stringify(i.comptes));
   });
 
+  // SUITES-JAMAIS-DEUX-REPONSES (tasks/todo.md) : preuve demandée avant d'ouvrir `suite_envoi`, pour les réponses écrites par l'IA.
+  it('29 ter. `suite_envoi` ouvert, puis un passage qui relit le fil sans nouveau message : une réponse par message de la cliente, jamais une de plus', async () => {
+    const reponse = 'Merci. Et proposez-vous aussi des formations pour les sourcils ?';
+    let ecrit = false;
+    const i = await jouer({
+      reglages: { redaction_envoi: 'envoi', suite_envoi: 'envoi' }, passages: 3,
+      entre: async (hh, m, fil, cliente) => {
+        if (!ecrit) {
+          m.classements.push({ texte: reponse, sortie: classement({ intention: 'autre_sav', passages: ['proposez-vous aussi des formations'] }) });
+          m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Question' }));
+          ecrit = true;
+          return;
+        }
+        m.fils.get(fil)!.historyId = undefined; // fil relu en entier, version du routeur effacée : le cas qui rouvrait une demande déjà servie
+        await hh.sql`delete from curseurs`;
+        await hh.sql`update fils set history_id = null, dernier_auteur = 'cliente'`; // notre réponse non relevée (`in:sent` manqué)
+        await hh.sql`update decisions set version_routeur = regexp_replace(version_routeur, '[+]reprise[0-9]*', '')`;
+      },
+    });
+    assert.deepEqual([i.m.envoyes.length, i.comptes.fils_listes, i.comptes.deja_decide], [2, 1, 1], JSON.stringify(i.comptes)); // fil relu, reconnu déjà servi
+    const parMessage = await h.sql`select message_gmail, count(*)::int as n from envois where statut = 'envoye' group by 1`;
+    assert.deepEqual(parMessage.map((x) => x.n), [1, 1]);
+  });
+
   it('30. la cliente répond à l\'IA, `suite_envoi` ouvert : l\'IA poursuit avec la conversation ; fermé (parcours 15) : à l\'équipe', async () => {
     const reponse = 'Merci. Et proposez-vous aussi des formations pour les sourcils ?';
     const i = await jouer({

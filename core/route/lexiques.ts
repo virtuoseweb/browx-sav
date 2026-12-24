@@ -7,7 +7,7 @@ import { LEXIQUE_DE } from './lexique-de.ts';
 import { LEXIQUE_EN } from './lexique-en.ts';
 import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
-import { contient, corrigerFautes, jetons, motif, nie, plages, plier, positions, type Plage } from './texte.ts';
+import { contient, corrigerFautes, jetons, motif, NEGATIONS, nie, plages, plier, positions, type Plage } from './texte.ts';
 
 export const VERSION_LEXIQUES = '2026-11-17.8'; // .8 du 17 : revue adverse du lot 12 (T20 vocabulaire fermé, T22 achat déjà fait) ; .7 du 17 : lot 12 (T19 DELAI_DEMANDE et EXPRESS, T20 douane, T21 boutique physique, T22 obtention des produits) ; .6 du 17 : revue adverse de l'annonce, tour 2 (autre commande évoquée par un ordinal ou un adjectif d'altérité : autreCommandeEvoqueeAnnonce) ; .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
@@ -293,7 +293,6 @@ const DEMANDE = compiler(['probleme*', 'souci*', 'manque*']);
 
 // --- Signaux de R8 ---
 const SIG_COLIS_SANS_CONTENU = compiler([
-  'recu le colis',
   'eu le carton',
   'dans le colis',
   'en ouvrant',
@@ -303,9 +302,27 @@ const SIG_COLIS_SANS_CONTENU = compiler([
   'a linterieur',
   'pas dedans',
   'netait pas dedans',
-  'recu aucun',
   'aucun produit',
 ]);
+// NON-RECU-1224 : « je n'ai jamais reçu le colis », « je n'ai reçu aucun colis » (ou aucun mail, aucun suivi) disent que le colis manque, pas qu'il est
+// vide : ce signal arrêtait à tort la réponse du livré non reçu (4 messages réels sur 4 au 2026-12-24). « Pas reçu le colis complet » garde le signal.
+const SIG_RECU_LE_COLIS = compiler(['recu le colis']);
+const SIG_RECU_COLIS_PARTIEL = compiler(['recu le colis complet|entier|incomplet', 'recu le colis en entier|entiere']);
+const SIG_RECU_AUCUN = compiler(['recu aucun']);
+const SIG_RECU_AUCUN_ENVOI = compiler(['recu aucun colis|carton|paquet|mail|email|code|suivi|message|sms|avis|numero|lien', 'recu aucun e mail']);
+// Négation du verbe « reçu » seulement : juste avant lui, ou séparée par ces mots. « Ce n'est pas normal, j'ai reçu le colis » : reçu, le signal reste.
+const ENTRE_NEGATION_ET_RECU = new Set(['encore', 'toujours', 'bien', 'du', 'tout', 'avoir'].map(plier));
+function recuNie(js: string[], recu: number): boolean {
+  let i = recu - 1;
+  while (i >= 0 && ENTRE_NEGATION_ET_RECU.has(js[i]!)) i--;
+  return i >= 0 && NEGATIONS.includes(js[i]!);
+}
+function plagesSansContenu(replie: string): Plage[] {
+  const de = (re: RegExp[]): Plage[] => re.flatMap((r) => plages(replie, r));
+  const js = jetons(replie);
+  const envois = new Set(de(SIG_RECU_AUCUN_ENVOI).map((x) => x.debut));
+  return [...de(SIG_COLIS_SANS_CONTENU), ...de(SIG_RECU_COLIS_PARTIEL), ...de(SIG_RECU_LE_COLIS).filter((x) => !recuNie(js, x.debut)), ...de(SIG_RECU_AUCUN).filter((x) => !envois.has(x.debut))];
+}
 const MOTS_EVENEMENT_HORS_POINT_RELAIS = [
   'avis de passage',
   'en instance',
@@ -1329,7 +1346,7 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
   const signaux = new Set<Signal>(etrangers.flatMap((m) => m.signaux));
   if (defaut) signaux.add('defaut');
   if (sante) signaux.add('sante');
-  if (aUnMotif(replie, SIG_COLIS_SANS_CONTENU)) signaux.add('colis_recu_sans_contenu');
+  if (plagesSansContenu(replie).length > 0) signaux.add('colis_recu_sans_contenu');
   if (marqueurNonNie(replie, options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT)) signaux.add('evenement_transporteur');
   if (aUnMotif(replie, SIG_RETOUR_POSTE)) signaux.add('retour_deja_poste');
   if (cooccurrence(replie, PARCOURS_A, PARCOURS_B, 5)) signaux.add('parcours_deja_tente');
@@ -1380,7 +1397,7 @@ export function temoinsDeLecture(texteBrut: string, options: { sansPointRelais?:
     nonReception: [...plagesCooccurrence(replie, NR_NEGATIONS, NR_RECEPTION, 4), ...de(NR_PHRASES)],
     livre: de(LIVRE),
     annulMod: [...de(ANNUL_MOD), ...plages(replie, CHANGER)],
-    colis_recu_sans_contenu: de(SIG_COLIS_SANS_CONTENU),
+    colis_recu_sans_contenu: plagesSansContenu(replie),
     evenement_transporteur: nonNie(options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT),
     retour_deja_poste: de(SIG_RETOUR_POSTE),
     parcours_deja_tente: plagesCooccurrence(replie, PARCOURS_A, PARCOURS_B, 5),
