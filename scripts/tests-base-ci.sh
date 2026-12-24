@@ -147,7 +147,7 @@ plancher_de() {
     jobs/connaissance-recherche.test.ts) echo 6 ;;
     jobs/connaissance-boite.test.ts) echo 29 ;;
     jobs/valeurs-relecture.test.ts) echo 8 ;;
-    jobs/passage.test.ts) echo 218 ;;
+    jobs/passage.test.ts) echo 220 ;;
     jobs/porte-t66.test.ts) echo 5 ;;
     jobs/portail-futurlog.test.ts) echo 9 ;;
     jobs/tickets-manuels.test.ts) echo 4 ;;
@@ -182,6 +182,7 @@ plancher_de() {
     scripts/correction-rejeu.test.ts) echo 15 ;;
     scripts/rattraper-dates-messages.test.ts) echo 4 ;;
     store/agent.test.ts) echo 7 ;;
+    store/alertes-futurlog.test.ts) echo 4 ;;
     store/appels-ia.test.ts) echo 19 ;;
     store/campagnes.test.ts) echo 17 ;;
     store/campagnes-suggestions.test.ts) echo 3 ;;
