@@ -488,11 +488,20 @@ export async function executerReponsesPretes(depot: DepotReponsesPretes, o: Opti
     const derniereCliente = conv.messages.filter((m) => m.auteur === 'cliente').at(-1);
     const exemples = exemplesIndex === null || derniereCliente === undefined ? [] : exemplesProches(exemplesIndex, `${derniereCliente.objet}\n${derniereCliente.texte}`);
     if (exemples.length > 0) compter('reponse_prete_avec_exemples');
-    const r = await preparerReponse(o.client, enquete, conv.messages, reponseType, conv.noms, Math.min(o.delaiAppelMs ?? DELAI_REPONSE_PRETE_MS, reste), base, { types, futurlog, pratique, permis, exemples });
-    appels++;
-    compter('reponse_prete_appels');
-    for (const [nature, n] of [['entree', r.usage.inputTokens], ['cache_ecriture', r.usage.cacheCreationTokens], ['cache_lecture', r.usage.cacheReadTokens], ['sortie', r.usage.outputTokens]] as const) {
-      if (n > 0) compter(`reponse_prete_jetons_${nature}`, n);
+    const preparer = async (): Promise<ResultatReponsePrete> => {
+      const x = await preparerReponse(o.client, enquete, conv.messages, reponseType, conv.noms, Math.min(o.delaiAppelMs ?? DELAI_REPONSE_PRETE_MS, fin - horloge()), base, { types, futurlog, pratique, permis, exemples });
+      appels++;
+      compter('reponse_prete_appels');
+      for (const [nature, n] of [['entree', x.usage.inputTokens], ['cache_ecriture', x.usage.cacheCreationTokens], ['cache_lecture', x.usage.cacheReadTokens], ['sortie', x.usage.outputTokens]] as const) {
+        if (n > 0) compter(`reponse_prete_jetons_${nature}`, n);
+      }
+      return x;
+    };
+    let r = await preparer();
+    // NUMERO-ECRIT-1224 (880) : un brouillon refusé laisserait l'ancien, écrit avec d'autres faits, affiché jusqu'au passage suivant : un second essai, un seul.
+    if (r.issue === 'filtre' && appels < plafond && fin - horloge() > 0) {
+      compter('reponse_prete_second_essai');
+      r = await preparer();
     }
     if (r.issue === 'filtre') {
       echecsDeSuite = 0;

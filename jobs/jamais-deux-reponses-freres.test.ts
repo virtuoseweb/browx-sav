@@ -727,6 +727,55 @@ describe('rattachement d\'une conversation reprise au seul n° écrit dans le fi
   });
 });
 
+// NUMERO-ECRIT-1224 (demandes 842 et 880) : une exception ne retient pas le n° écrit par la cliente à côté d'une pièce jointe ; sa demande restait sans commande, et la
+// réponse préparée lui redemandait son n°. La commande n'est rattachée que si, relue dans Shopify, elle porte l'adresse de l'expéditrice authentifiée.
+describe('rattachement d\'une exception au n° écrit par la cliente (vrai passage)', { skip: URL_BASE === undefined || !['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname) ? 'SAV_TEST_DATABASE_URL absente ou non locale' : false }, () => {
+  let h: Awaited<ReturnType<typeof H4.baseDuHarnais>>;
+  let p: ReturnType<typeof H4.phase>;
+  let m: ReturnType<typeof H4.monde>;
+  const PIECE = '5a6a00000000aa01', SECOND = '5a6b00000000bb01', AUTRE = '5a6c00000000cc01', DEUX = '5a6d00000000dd01', USURPE = '5a6e00000000ee01', INCONNU = '5a6f00000000ff01';
+  const commandeDe = async (fil: string) => (await h.sql`select ds.commande from dossiers ds join dossiers_fils df on df.dossier_id = ds.id where df.fil_id = ${fil}`).map((r) => r.commande);
+  before(async () => {
+    h = await H4.baseDuHarnais(URL_BASE!);
+    await h.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, tickets_portail, dossiers, dossiers_fils, parametres, campagnes, campagnes_cibles, journal_reglages restart identity cascade`;
+    await h.horloge.aller(new Date('2026-12-01T06:00:00Z'));
+    assert.deepEqual((await H4.toutAutomatique(h)).manquantes, []);
+    m = H4.monde(h, { permis: [] });
+    for (const [numero, cliente] of [['#29501', 'ne-un@exemple.test'], ['#29502', 'ne-proprietaire@exemple.test'], ['#29503', 'ne-trois@exemple.test'], ['#29504', 'ne-trois@exemple.test']] as const) m.commandes.set(numero, H4.commande(numero, cliente));
+    const ecrire = (fil: string, cliente: string, id: string, texte: string, entetes: Record<string, string> = {}) => {
+      m.classements.push({ texte, sortie: H4.classement({ intention: 'produit_defectueux', passages: [texte] }) });
+      m.ecrireMessage(fil, H4.message({ id, de: cliente, date: new Date(), texte, piecesJointes: true, entetes }));
+    };
+    ecrire(PIECE, 'ne-un@exemple.test', 'nea1', 'Bonjour, un produit de ma commande 29501 présente un défaut, photos jointes.');
+    ecrire(AUTRE, 'ne-deux@exemple.test', 'nec1', 'Bonjour, un produit de la commande 29502 présente un défaut, photos jointes.');
+    ecrire(DEUX, 'ne-trois@exemple.test', 'ned1', 'Bonjour, ma commande 29503 et ma commande 29504 présentent un défaut, photos jointes.');
+    ecrire(USURPE, 'ne-un@exemple.test', 'nee1', 'Bonjour, ma commande 29501 est abîmée, photos jointes.', { 'authentication-results': 'mx.google.com; dmarc=fail header.from=exemple.test' });
+    ecrire(INCONNU, 'ne-cinq@exemple.test', 'nef1', 'Bonjour, ma commande 29599 présente un défaut, photos jointes.');
+    p = H4.phase(h, m);
+    await p.passer(11);
+    ecrire(SECOND, 'ne-un@exemple.test', 'neb1', 'Bonjour, voici d\'autres photos du défaut de ma commande 29501.');
+    await p.passer(11);
+  });
+  after(async () => {
+    await h?.fermer();
+  });
+
+  it('la demande porte la commande écrite, la décision reste une exception sans n° retenu ; une seconde conversation rejoint la même demande', async () => {
+    assert.deepEqual((await h.sql`select route, motif, numero_retenu, numeros_extraits from decisions where fil_id = ${PIECE}`).map((r) => [r.route, r.motif, r.numero_retenu, r.numeros_extraits]),
+      [['exception', 'piece_jointe_inattendue', null, ['#29501']]]);
+    assert.deepEqual(await commandeDe(PIECE), ['#29501']);
+    const dossiers = await h.sql`select distinct dossier_id from dossiers_fils where fil_id in ${h.sql([PIECE, SECOND])}`;
+    assert.equal(dossiers.length, 1, 'une seule demande pour la commande');
+  });
+
+  it('contre-exemples : commande d\'une autre personne, deux n°, expéditrice non authentifiée, n° inconnu : aucune commande', async () => {
+    assert.deepEqual(await commandeDe(AUTRE), [null], 'la commande porte l\'adresse d\'une autre personne');
+    assert.deepEqual(await commandeDe(DEUX), [null], 'deux n° : aucun choisi');
+    assert.deepEqual(await commandeDe(USURPE), [null], 'une expéditrice non authentifiée ne rejoint pas la demande de la vraie cliente');
+    assert.deepEqual(await commandeDe(INCONNU), [null], 'aucune commande de ce n°');
+  });
+});
+
 // S4 reprise (S4-HUMAIN-SANS-NUMERO-DECISION, décision par délégation, docs/decisions-delegation.md) : un fil repris par l'équipe qui ne cite aucun n° et que la
 // cliente ne relie à aucune commande (aucune, ou plusieurs) n'est rattaché à aucun dossier (store/dossiers.ts l'interdit). Mais l'équipe a déjà répondu à cette
 // cliente : toute réponse automatique à la MÊME cliente (même demandeur), sur un autre fil, est retenue et rendue à l'équipe (`envoi_annule_reponse_equipe_autre_conversation`),

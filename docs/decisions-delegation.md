@@ -1877,3 +1877,20 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 - Mesures (2026-12-24) : banc du juge, `--essais 6`, 307 justes sur 312, aucun texte fautif accepté, quatre cas ajoutés ; répétition sans envoi sur la copie, 882 et 888 : réponse acceptée pour chacune, la demande reste à suivre par l'équipe.
 - `SUFFIXE_REPRISE` passe à `+reprise5` : toutes les demandes éligibles encore sans réponse sont relues une fois après la fusion, pas seulement 882 et 888.
 - Laissé tel quel : 880 (signal « santé » mis à tort sur un défaut de produit). La garde santé n'est pas assouplie pour un cas isolé.
+
+## Demande rattachée au n° écrit par la cliente quand la décision est une exception (`NUMERO-ECRIT-1224`, 2026-12-24)
+
+- Constat (842, 880) : quand un message porte une pièce jointe non demandée, le routeur ne retient pas le n° de commande lu (`core/route.ts diagPiece`). La demande n'avait donc aucune commande : ni suivi, ni colis, ni montant dans la
+  fiche, et la réponse préparée disait ne pas retrouver la commande ou redemandait un n° déjà écrit. Même effet pour un message à plusieurs sujets, deux lectures divergentes, une catégorie incompatible ou un message sorti du Spam.
+- Mesure sur 30 jours (lecture seule) : 25 décisions sur 25 avec pièce jointe et n° écrit ont perdu ce n°. 30 demandes de clientes sans commande citent un seul n° ; relu dans Shopify, il est à la même adresse pour 26, à une autre adresse pour
+  3, et n'existe pas pour 1 (un code postal).
+- Règle : pour une exception sans n° retenu, le seul n° extrait du message devient la commande de la demande si la commande relue dans Shopify porte l'adresse de l'expéditrice authentifiée (`jobs/passage.ts numeroConfirme`, la confirmation
+  de `RATTACHEMENT-CONVERSATION-1223`). Autre adresse, n° inconnu, plusieurs n°, expéditrice non authentifiée ou lecture en échec : aucune commande, comme avant. La décision ne retient toujours aucun n°, sa route ne change pas.
+- Effets voulus : deux conversations de la même cliente sur la même commande rejoignent la même demande ; un ticket Futurlog de cette commande y est rattaché, et une vraie nouvelle de Futurlog peut donc y faire partir un e-mail à la
+  cliente (`SUITE-PORTAIL-1223`, sous les mêmes gardes).
+- Coût : une lecture Shopify par demande concernée, 13 sur les trois derniers passages réels.
+- Limite connue : « mes commandes 29503 et 29504 » ne donne que le premier n° (extracteur strict). La demande porte alors la première commande.
+- Rattrapage : une demande existante reçoit son n° quand elle est relue (reprise en cours, « Actualiser », prochain message de la cliente). `SUFFIXE_REPRISE` inchangé.
+- Réponse préparée : refusée par le filtre, elle laissait l'ancienne affichée, écrite avec d'autres faits (880, répété sur la copie : « nous n'arrivons pas à retrouver votre commande » alors qu'elle était connue). Un second essai est fait dans le
+  même passage, un seul, dans la limite du plafond (`core/reponse-prete.ts`, compte `reponse_prete_second_essai`). Mesure sur 24 passages : 55 refus sur 344 préparations.
+- La garde santé reste entière : sur 392 messages laissés à l'équipe depuis le 2026-12-08, trois vraies alertes santé, dont une brûlure que le lexique ne lit pas et que seule l'IA a signalée ; deux signalées à tort (761, 880).
