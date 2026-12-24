@@ -27,6 +27,11 @@ const LIBELLES: Record<string, string> = {
   spam_remontes: 'E-mails remontés du spam', spam_a_remonter: 'E-mails du spam à remonter (passage d\'essai, rien n\'est déplacé)',
   spam_en_echec: 'Échecs de la remontée du spam', spam_reporte: 'Lecture du spam reportée au passage suivant',
   spam_liste_tronquee: 'Spam trop plein pour être listé en entier',
+  // ALERTES-FUTURLOG-1224 : e-mails automatiques de Futurlog et commandes qu'il bloque.
+  commandes_en_erreur: 'Commandes bloquées chez Futurlog', commandes_en_erreur_illisibles: 'Commandes bloquées non lues (liste précédente gardée)', commandes_en_erreur_non_gardees: 'Commandes bloquées non enregistrées',
+  alertes_futurlog_erreur: 'Alertes « commande en erreur » lues', alertes_futurlog_livraison: 'Alertes « problème de livraison » lues', alertes_futurlog_forme_inconnue: 'Alertes de Futurlog non reconnues',
+  alertes_futurlog_illisibles: 'Alertes de Futurlog illisibles, à relire', alertes_futurlog_reportees: 'Alertes de Futurlog reportées au passage suivant', alertes_futurlog_non_gardees: 'Alertes de Futurlog non enregistrées',
+  alertes_futurlog_en_echec: 'Échecs du relevé des alertes de Futurlog',
   // Lot E1 : réponses tapées dans Gmail et auteur du dernier message de chaque fil lu.
   fils_listes_envoyes: 'Fils listés parmi les messages envoyés',
   relecture_reponse_equipe: 'Fils relus après une réponse de l\'équipe',
