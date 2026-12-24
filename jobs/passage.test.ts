@@ -1771,6 +1771,8 @@ describe('mode ombre par construction', () => {
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
     // SPAM-REMONTE-1223 : lectures du Spam (GET seul).
     'getThreadAvecSpam', 'listerMessages',
+    // ALERTES-FUTURLOG-1224 : lecture d'un message (GET seul).
+    'getMessage',
     // Lot IA-2 : lecture du suivi d'expédition pour l'enquête (query seule, transporteur et n°, jamais le lien).
     'suiviDeCommande', 'SuiviShopify',
     // Lot « identité de la cliente » : lectures du client Shopify (par les commandes de l'adresse, par le nom exact), query seule.
@@ -3232,6 +3234,34 @@ describe('pièce non demandée : A et B lisent le texte ; la pièce, seulement p
       assert.equal(r.objet, 'Re:  Ma commande  15400', `objet ${r.qui} non replié`);
     }
     assert.equal(m.f.enregistres[0]!.d.sortie.motif === 'piece_jointe_inattendue', piece, `image en ligne de ${taille} octets`);
+    }
+  });
+});
+
+// ALERTES-FUTURLOG-1224 : relevé branché sur le passage ordinaire seul ; une panne ne change rien au passage.
+describe('executerPassage : relevé des alertes de Futurlog', () => {
+  const brancher = (panne = false) => {
+    const f = faux({ client: { id: 'client', messages: [msg({ id: 'c1' })] } });
+    const vu = { listes: 0, erreurs: [] as string[][] };
+    f.sources.lireErreursCommandes = async () => new Set(['#90102']);
+    f.sources.alertes = { lister: async () => { vu.listes += 1; if (panne) throw new Error('réseau'); return []; }, lire: async () => msg({ id: 'x' }) };
+    f.stockage.alertes = { lire: async () => ({ alertes: [], ignores: [] }), garder: async () => true, garderErreurs: async (n) => { vu.erreurs.push([...n]); return true; } };
+    return { f, vu };
+  };
+  it('passage ordinaire : une lecture, les erreurs déjà lues par le passage sont gardées ; panne de Gmail : même bilan, comptée', async () => {
+    const { f, vu } = brancher();
+    const r = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual([vu.listes, vu.erreurs], [1, [['#90102']]]);
+    const p = brancher(true);
+    const e = await executerPassage(p.f.sources, p.f.stockage, parametres(p.f));
+    assert.deepEqual([e.reussi, e.curseur, e.comptes.alertes_futurlog_en_echec], [r.reussi, r.curseur, 1]);
+    assert.deepEqual(p.f.enregistres.map((x) => x.d.sortie.motif), f.enregistres.map((x) => x.d.sortie.motif));
+  });
+  it('rejeu, un seul fil, campagne : jamais', async () => {
+    for (const x of [{ rejeu: 3 }, { fil: 'client' }, { fils: ['client'] }]) {
+      const { f, vu } = brancher();
+      await executerPassage(f.sources, f.stockage, parametres(f, x)).catch(() => null);
+      assert.deepEqual([vu.listes, vu.erreurs], [0, []], JSON.stringify(x));
     }
   });
 });
