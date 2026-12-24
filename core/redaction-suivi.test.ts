@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { commandeReprise, NUMERO } from './banc-reprise.ts';
 import { reprise } from './banc-redaction.ts';
-import { ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, faitsDisponibles, numeroDemande, paragrapheSuivi, remboursementAnnonce, sansEtatDuColis, suiviJoignable } from './redaction.ts';
+import { ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
 import type { AutreCommande, CommandeLue, Entree, FaitsReprise } from './route/types.ts';
 
 const LIEN = 'https://www.laposte.fr/outils/suivre-vos-envois?code=6A12345678901';
@@ -140,6 +140,40 @@ describe('remboursementAnnonce', () => {
     assert.equal(remboursementAnnonce(''), false);
     assert.equal(remboursementAnnonce(equipe('Bonne journée à vous.')), false);
     assert.equal(remboursementAnnonce(cliente(FERME)), false, 'la cliente ne l\'annonce pas pour nous');
+  });
+});
+
+// PROMESSE-EQUIPE-1224 (dossier 890).
+describe('remboursementPrevu', () => {
+  const equipe = (t: string): string => `Équipe : ${t}`;
+  const PROMESSE = 'Dès que les articles auront été expédiés\nde votre côté, nous procéderons au remboursement total de votre commande.';
+  it('remboursement promis après une étape : vrai', () => {
+    for (const t of [PROMESSE, 'Dès réception de votre réponse, nous procéderons au remboursement des produits non désirés.', 'Une fois le colis arrivé, vous serez intégralement remboursée.',
+      'Le remboursement de votre commande sera effectué après réception des produits.', 'Lorsque le retour sera enregistré, nous vous rembourserons.']) assert.equal(remboursementPrevu(equipe(t)), true, t);
+    assert.equal(remboursementPrevu(`${equipe(PROMESSE)}\n\nCliente : J'ai tout renvoyé hier.`), true);
+  });
+  it('ni étape, ni promesse, ni équipe : faux', () => {
+    for (const t of ['Nous procédons au remboursement de votre commande.', 'Si le colis revient, nous procéderons au remboursement après contrôle.', 'Nous ne procéderons pas au remboursement après ouverture.',
+      'Après vérification, nous étudierons votre demande de remboursement.', 'Après contrôle, un remboursement partiel sera effectué.', 'Bonne journée à vous.']) assert.equal(remboursementPrevu(equipe(t)), false, t);
+    assert.equal(remboursementPrevu(`Cliente : ${PROMESSE}`), false);
+    assert.equal(remboursementPrevu(undefined), false);
+    assert.equal(remboursementPrevu(`${equipe(PROMESSE)}\n\n${equipe('Finalement, le remboursement est refusé.')}`), false, 'la dernière parole de l\'équipe l\'emporte');
+  });
+  it('promis dès l\'expédition : ni réception ni contrôle dans la phrase ; le soumettre à une étape de plus se voit', () => {
+    for (const t of [PROMESSE, 'Une fois votre colis renvoyé, vous serez remboursée.']) assert.equal(promisDesExpedition(t), true, t);
+    for (const t of ['Dès réception de votre envoi, nous procéderons au remboursement.', 'Une fois le colis renvoyé et contrôlé, vous serez remboursée.', 'Nous vous remboursons.', 'Après accord, nous vous rembourserons.']) assert.equal(promisDesExpedition(t), false, t);
+    for (const t of ['Dès que votre retour sera arrivé dans notre entrepôt, nous procéderons au remboursement.', 'Nous vérifions la réception de votre colis. Dès que nous l\'aurons confirmée, nous vous rembourserons.', 'Nous procédons au remboursement dès que le retour est confirmé.']) assert.equal(remboursementSoumisAUneEtape(t), true, t);
+    for (const t of ['Nous vérifions votre envoi pour donner suite au remboursement prévu.', 'Nous vérifions la réception de votre colis.', 'Nous revenons vers vous dès que le remboursement est effectué.', 'Nous vérifions votre envoi. Nous procédons au remboursement dès que cette vérification est faite.', 'Vous avez expédié vos produits : le remboursement prévu suit.']) assert.equal(remboursementSoumisAUneEtape(t), false, t);
+  });
+  it('remettre à l\'étude un remboursement promis est refusé ; vérifier l\'étape attendue passe', () => {
+    const prevu = new Set(['remboursement_prevu']);
+    for (const t of ['Nous vérifions votre retour et nous étudions votre demande de remboursement.', 'Votre remboursement est à l\'étude.', 'Nous examinons votre demande de remboursement.',
+      'Votre remboursement est prévu une fois le retour reçu et contrôlé dans notre entrepôt.', 'Votre remboursement reste prévu, une fois les produits contrôlés à notre entrepôt.']) {
+      assert.deepEqual(redemandeDuDejaDonne(t, prevu), ['remboursement_deja_prevu'], t);
+      assert.deepEqual(redemandeDuDejaDonne(t, new Set()), [], t);
+    }
+    const juste = 'Merci pour votre message et votre justificatif. Nous vérifions votre envoi pour donner suite au remboursement prévu.';
+    assert.deepEqual(controlerRedaction({ corps: juste, acte: 'information', faitsCites: ['remboursement_prevu'], disponibles: ['remboursement_prevu'], noms: [] }), { issue: 'ok', regles: [], gabarit: `Bonjour {prenom},\n\n${juste}` });
   });
 });
 

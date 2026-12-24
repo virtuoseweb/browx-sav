@@ -1894,3 +1894,17 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
 - Réponse préparée : refusée par le filtre, elle laissait l'ancienne affichée, écrite avec d'autres faits (880, répété sur la copie : « nous n'arrivons pas à retrouver votre commande » alors qu'elle était connue). Un second essai est fait dans le
   même passage, un seul, dans la limite du plafond (`core/reponse-prete.ts`, compte `reponse_prete_second_essai`). Mesure sur 24 passages : 55 refus sur 344 préparations.
 - La garde santé reste entière : sur 392 messages laissés à l'équipe depuis le 2026-12-08, trois vraies alertes santé, dont une brûlure que le lexique ne lit pas et que seule l'IA a signalée ; deux signalées à tort (761, 880).
+
+## Ni redemander un n° déjà écrit, ni ajouter une condition à une promesse de l'équipe (`NUMERO-ECRIT-CONVERSATION-1224`, `PROMESSE-EQUIPE-1224`, 2026-12-24)
+
+- Constats du passage de 19 h 35 : la réponse préparée de 853 redemandait le n° donné dans le premier message (commande à une autre adresse e-mail, donc jamais rattachée). Sur 890, l'équipe avait promis le remboursement dès l'expédition du
+  retour ; la réponse préparée le soumettait à la réception et à un contrôle, et la voie C écrivait « nous étudions votre demande de remboursement » (envoi annulé, l'équipe avait répondu ailleurs).
+- N° écrit : si un n° de commande figure dans la conversation (ancré, ou message réduit à un n° ; jamais une valeur bouche-trou), le fait `conversation_numero:ecrit` le dit à l'IA et un brouillon qui le redemande est refusé, puis refait une
+  fois (`core/reponse-prete.ts numeroDejaEcrit`). La commande n'est toujours pas rattachée : la même adresse e-mail reste exigée.
+- Promesse, réponse préparée : promis dès l'expédition, le remboursement ne peut être soumis ni à la réception ni à un contrôle (`conversation_remboursement:promis_des_expedition`, refus `promesse_conditionnee`). Promis après réception, la
+  condition est celle de l'équipe et reste permise.
+- Promesse, voie C : fait `remboursement_prevu`, lu dans le dernier message de l'équipe qui parle de remboursement (une étape et une promesse ; ni négation, ni hypothèse, ni remboursement partiel). Un texte qui remet la demande à l'étude ou qui
+  ajoute une étape est refusé (`remboursement_deja_prevu`). Phrase attendue : « Nous vérifions votre envoi pour donner suite au remboursement prévu. » Ni montant, ni date ; la demande revient à l'équipe avec l'envoi. `SYSTEME_JUGE` inchangé.
+- Mesures : 626 conversations de 45 jours, 14 promesses avec étape, dont 7 suivies d'un message de la cliente. Réponse préparée de 890 refaite 8 fois sans rien écrire : 8 justes. Voie C sur 890, 5 essais sur la copie : 3 textes acceptés, tous
+  justes, et 2 refus du juge (demande laissée à l'équipe).
+- `VERSION_REPONSE_PRETE` passe à 4 : les réponses préparées en attente sont refaites aux passages suivants, 25 par passage au plus.

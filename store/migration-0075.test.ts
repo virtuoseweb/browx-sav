@@ -27,7 +27,7 @@ describe('migration 0075 : fichier, journal et schéma', () => {
     const liste = [...(/<@ array\[([^\]]*)\]/.exec(ordres[1]!)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1]!);
     assert.deepEqual(liste, [...FAITS_REDACTION_BASE]);
     assert.deepEqual([...FAITS_REDACTION_BASE], Object.keys(FAITS_REDACTION).filter((f) => !['piece_recue', 'commande_connue', 'suivi_joint', 'remboursement_annonce', 'commande_remboursee',
-      'retour_en_route', 'retour_arrive', 'retours_partiels', 'casse_a_documenter', 'casse_photo_recue', 'remboursement_choisi', 'attestation_jointe', 'justificatifs_joints',
+      'retour_en_route', 'retour_arrive', 'retours_partiels', 'casse_a_documenter', 'casse_photo_recue', 'remboursement_choisi', 'remboursement_prevu', 'attestation_jointe', 'justificatifs_joints',
       'lien_partage', 'fichier_non_recu'].includes(f)));
     assert.match(ordres[1]!, /cardinality\("simulations"\."faits_redaction"\) <= 7/);
     assert.doesNotMatch(montee(SQL), /\b(DELETE|UPDATE|INSERT|TRUNCATE|DROP)\b/);

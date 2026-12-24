@@ -4,8 +4,10 @@
 
 - [x] PR 77 (10 h 40) : `RETOURS-REUNION-1223`, `REPONSE-REMPLACEE-1223`, `ACTUALISER-TRAITE-1223`, attestations à joindre, écran « Litiges » en trois onglets, lien direct vers la commande Shopify.
 - [x] PR 78 (11 h 47) : `COLIS-IMMOBILE-1223`, `SUITE-PORTAIL-1223`, `RENVOI-SUIVI-1223`, textes Futurlog courts avec SKU, `SPAM-REMONTE-1223`.
-- [ ] `PREMIER-PASSAGE-1223` : contrôler le passage de 19 h 35, premier avec la PR 78 (réglage `portail_futurlog_liste_le` posé, tickets F1 ouverts sans doublon, suites Futurlog justes).
-- [ ] `DOCUMENTS-IA-1223` : documents joints, contrôlés et transmis par le service (branche `claude/documents-auto`) ; fusion après le passage de 19 h 35 et l'accord de Simon. Ensuite : contrôler le premier F3 ouvert avec une pièce jointe.
+- [x] `PREMIER-PASSAGE-1223` : passage du 23 à 19 h 35 contrôlé, aucun doublon.
+- [x] `DOCUMENTS-IA-1223` (PR 81) : documents joints, contrôlés et transmis par le service. [ ] Reste à contrôler en réel : le premier F3 ouvert avec une pièce jointe (aucun au 24 au soir).
+- [x] PR 83 à 88, en production le 24 à 14 h 26 et le soir (`docs/decisions-delegation.md`) ; passage du 24 à 19 h 35 contrôlé : 5 envois, aucun doublon.
+- [ ] `NUMERO-ECRIT-CONVERSATION-1224`, `PROMESSE-EQUIPE-1224` : branche `claude/reponse-prete-fil-entier`, fusion après l'accord de Simon. Ensuite : relire les réponses préparées de 853 et 890.
 - [ ] `RELANCE-DOCUMENTS` : la relance T24 (documents jamais renvoyés) est fermée en production (`echeances_actives`, `relance_cliente`) : décision de Simon.
 - [ ] `IMMOBILE-AUTRES-TRANSPORTEURS` : l'immobilité n'est prouvée que pour UPS et Colis Privé. Question à Brow.X : réclamation après 5 jours ouvrés sans changement d'état pour Mondial Relay, Colissimo et Chronopost ?
 
