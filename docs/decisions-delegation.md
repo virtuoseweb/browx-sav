@@ -1905,6 +1905,7 @@ Trouvé en relisant les demandes laissées à l'équipe par le passage réel du 
   toujours ; un message du service ou un brouillon ne compte pas comme ce dernier mot ; hors reprise, rien ne change.
 - `SUITE-AVEC-PIECE-1224` (853) : une cliente qui répond au service avec une photo n'atteignait jamais l'IA (`redaction_exclue_rang`) ; la même réponse sans photo y arrive. C'est la même suite : même reprise, mêmes exclusions
   de pièces (identité, consigne, lecture en panne). Sans effet tant que `suite_envoi` n'est pas `envoi`, réglage réservé à Simon et fermé en production ce jour-là. Un premier message avec photo garde son chemin.
-- `AVIS-ENTENDU-1224` (894) : « nous prenons en compte votre remarque sur nos tarifs » était lu comme la promesse d'un geste, et la demande restait « À vous de répondre » après une réponse complète. **Garde assouplie**, en liste
-  fermée : remarque, avis, suggestion, ressenti. Une demande, une adresse, un retour ou un « avis de passage » pris en compte restent à l'équipe, comme tout verbe d'action dans la même phrase.
+- `AVIS-ENTENDU-1224` (894) : « nous prenons en compte votre remarque sur nos tarifs » était lu comme la promesse d'un geste, et la demande restait « À vous de répondre » après une réponse complète. **Garde assouplie**, en forme
+  fermée : la remarque, l'avis, la suggestion ou le ressenti est le seul objet de la phrase, nu ou portant sur les prix. Une demande, une adresse, un retour, un « avis de passage », un autre sujet (« sur l'article manquant ») ou un
+  verbe d'action, seuls ou à côté de l'avis, restent à l'équipe.
 - `SUFFIXE_REPRISE` passe à `+reprise6` : les demandes éligibles encore sans réponse sont relues une fois après la mise en production.

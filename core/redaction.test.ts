@@ -829,7 +829,10 @@ describe('AVIS-ENTENDU-1224 : un avis pris en compte ne promet rien (894)', () =
   it('un geste ou une vérification à côté, une demande, une adresse, un retour de colis : à l\'équipe, comme avant', () => {
     for (const x of ['Nous prenons en compte votre remarque et vérifions ce qui était affiché avant le paiement.', 'Nous prenons en compte votre remarque. Nous étudions votre demande.',
       'Merci pour votre remarque, que nous prenons en compte et transmettons au service concerné.', 'Nous vérifions votre remarque sur les frais.',
-      'Nous prenons en compte votre demande.', 'Nous prenons en compte votre adresse.', 'Nous prenons en compte votre retour.', 'Nous prenons en compte votre avis de passage.']) assert.equal(t(x), true, x);
+      'Nous prenons en compte votre demande.', 'Nous prenons en compte votre adresse.', 'Nous prenons en compte votre retour.', 'Nous prenons en compte votre avis de passage.',
+      'Nous prenons en compte votre remarque et votre demande de remboursement.', 'Nous avons bien noté votre remarque ainsi que votre nouvelle adresse.', 'Nous prenons en compte votre avis, votre adresse et votre commande.',
+      'Votre demande d\'échange et votre remarque, que nous prenons en compte.', 'Merci pour votre nouvelle adresse et votre remarque, que nous prenons en compte.', 'Nous prenons en compte votre remarque sur l\'article manquant.',
+      'Nous vérifions votre colis et nous prenons en compte votre remarque.']) assert.equal(t(x), true, x);
   });
 });
 
