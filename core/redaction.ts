@@ -105,6 +105,8 @@ export const FAITS_REDACTION = {
   remboursement_annonce: 'dans cette conversation, nous avons déjà annoncé à la cliente que nous procédons au remboursement de sa commande',
   // PROMESSE-EQUIPE-1224 (dossier 890) : posé par traiterRedaction seul (remboursementPrevu), jamais avec remboursement_annonce.
   remboursement_prevu: 'dans cette conversation, nous avons déjà écrit à la cliente que nous la remboursons une fois une étape faite (souvent le renvoi des produits) ; ce remboursement est prévu, il n\'est plus à l\'étude',
+  // Même promesse, faite dès l'expédition par la cliente : posé à la place de remboursement_prevu. Les faits sur le colis de retour (« après le contrôle ») ne sont alors pas remis.
+  remboursement_des_envoi: 'dans cette conversation, nous avons déjà écrit à la cliente que nous la remboursons dès qu\'elle a expédié les produits, sans attendre leur réception ni un contrôle ; ce remboursement est prévu, il n\'est plus à l\'étude',
   // COMMANDE-CONVERSATION-1223 (dossiers 468, 771 : « quand vais-je être remboursée ? ») : lu dans Shopify, commande entièrement remboursée depuis peu.
   commande_remboursee: 'le remboursement de la commande identifiée a été effectué de notre côté ; il apparaît sur le compte de la cliente selon les délais de sa banque',
   // FAITS-RETOUR-1223 (dossiers 468, 815) : retours relevés chez Futurlog à chaque passage (store/logistique.ts), jamais dits à la cliente jusque-là : l'IA
@@ -129,7 +131,7 @@ export const FAITS_REDACTION = {
 } as const;
 export type FaitRedaction = keyof typeof FAITS_REDACTION;
 
-const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['commande_remboursee', 'remboursement_prevu', 'relais_a_choisir', 'appel_souhaite']);
+const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['commande_remboursee', 'remboursement_prevu', 'remboursement_des_envoi', 'relais_a_choisir', 'appel_souhaite']);
 // Appel proposé ou demandé à nous : jamais un appel passé, celui d'une autre personne (« le livreur m'a appelée »), un refus, ni « me rappeler la date ».
 const APPEL_SOUHAITE = new RegExp([
   String.raw`\b(?:pouvez|pourriez|pourrez)[ -](?:vous )?(?:me |m )(?:r?appeler|telephoner)\b(?! (?:l|le|la|les|mon|ma|mes|ce|cette|quel|quelle|si|comment|ou|quand|de) )`,
@@ -279,12 +281,11 @@ const PREVU_RESERVE = /\b(?:ne|n|pas|si|sous reserve|partiel\p{L}*|difference|po
 const phrasesPliees = (texte: string): string[] => texte.replace(/\s*\n\s*/g, ' ').split(/(?<=[.!?…])\s+/).map(plie);
 const phrasesPrevues = (texte: string): string[] =>
   phrasesPliees(texte).filter((ph) => REMBOURSEMENT_PREVU.test(ph) && ETAPE_AVANT_REMBOURSEMENT.test(ph) && !PREVU_RESERVE.test(ph));
-export function remboursementPrevu(echanges: string | undefined): boolean {
-  if (echanges === undefined || echangesAilleurs(echanges)) return false;
-  const dernier = messagesDesEchanges(echanges).filter((m) => m.startsWith('Équipe : ') && plie(m).includes('rembours')).at(-1);
-  return dernier !== undefined && phrasesPrevues(dernier.slice('Équipe : '.length)).length > 0;
-}
-// Promis dès que la cliente a expédié, sans attendre la réception ni un contrôle : lu dans UN message de l'équipe (réponse préparée, core/reponse-prete.ts).
+const dernierMotSurLeRemboursement = (echanges: string | undefined): string => echanges === undefined || echangesAilleurs(echanges) ? ''
+  : messagesDesEchanges(echanges).filter((m) => m.startsWith('Équipe : ') && plie(m).includes('rembours')).at(-1)?.slice('Équipe : '.length) ?? '';
+export const remboursementPrevu = (echanges: string | undefined): boolean => phrasesPrevues(dernierMotSurLeRemboursement(echanges)).length > 0;
+export const remboursementDesEnvoi = (echanges: string | undefined): boolean => promisDesExpedition(dernierMotSurLeRemboursement(echanges));
+// Promis dès que la cliente a expédié, sans attendre la réception ni un contrôle : lu dans UN message de l'équipe.
 const DEPART_CLIENTE = /\b(?:expedi|renvoy|renvoi|envoy|envoi|depos|depot)\p{L}*/u;
 const RECEPTION_OU_CONTROLE = /\b(?:recept|recu|recev|arriv|entrepot|control|verifi)\p{L}*/u;
 export const promisDesExpedition = (messageEquipe: string): boolean =>
@@ -300,6 +301,8 @@ export function remboursementSoumisAUneEtape(texte: string): boolean {
     return RECEPTION.test(ph) || (!DEPART_CLIENTE.test(ph) && (reception || /\b(?:retours?|colis)\b/u.test(ph)));
   });
 }
+// « Nous vérifions la réception de votre retour pour donner suite au remboursement prévu » : la réception redevient une condition.
+const REMBOURSEMENT_LIE_A_LA_RECEPTION = /\b(?:reception|entrepot|arrivee|control\p{L}*)\b/u;
 // « Nous étudions votre demande de remboursement », « votre remboursement est à l'étude » : contredit ce que l'équipe a promis.
 const REMBOURSEMENT_A_L_ETUDE = /\b(?:etudi|examin|analys)\p{L}* (?:\p{L}+ ){0,4}?rembours\p{L}*|\brembours\p{L}* (?:\p{L}+ ){0,3}?(?:a l etude|en cours d (?:etude|examen|analyse))\b/u;
 
@@ -349,8 +352,11 @@ const RETOUR_A_VERIFIER = /\b(?:verifi|atten|suiv)\p{L}*\s+(?:\p{L}+\s+){0,4}?(?
 export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<string>): string[] {
   const r: string[] = [];
   if (disponibles.has('retour_arrive') && RETOUR_A_VERIFIER.test(plie(corps))) r.push('retour_deja_arrive');
-  // Une étape ajoutée revient aussi sur la promesse (répétition du 2026-12-24 : « prévu une fois le retour reçu et contrôlé », quand l'équipe avait promis dès l'expédition).
-  if (disponibles.has('remboursement_prevu') && (REMBOURSEMENT_A_L_ETUDE.test(plie(corps)) || remboursementSoumisAUneEtape(corps))) r.push('remboursement_deja_prevu');
+  // Promis dès l'expédition : une étape ajoutée revient aussi sur la promesse (répétition du 2026-12-24 : « prévu une fois le retour reçu et contrôlé »). Promis après
+  // une autre étape (réception, réponse de la cliente), la rappeler est juste.
+  const desEnvoi = disponibles.has('remboursement_des_envoi'), pli = plie(corps);
+  if ((desEnvoi || disponibles.has('remboursement_prevu')) && REMBOURSEMENT_A_L_ETUDE.test(pli)) r.push('remboursement_deja_prevu');
+  else if (desEnvoi && (remboursementSoumisAUneEtape(corps) || phrasesPliees(corps).some((ph) => ph.includes('rembours') && REMBOURSEMENT_LIE_A_LA_RECEPTION.test(ph)))) r.push('remboursement_deja_prevu');
   if (!disponibles.has('casse_photo_recue') && !disponibles.has('casse_a_documenter')) return r;
   const questions = corps.split(/(?<=[.!?])\s+|\n+/).filter((p) => p.includes('?')).map(plie);
   if (disponibles.has('casse_photo_recue') && questions.some((q) => PHOTO_DU_PRODUIT.test(q))) r.push('photo_deja_recue');
@@ -613,10 +619,11 @@ export const SYSTEME_REDACTION = [
   '- Si le fait remboursement_annonce est fourni et que la cliente parle du remboursement : rassure-la avec cette phrase exacte, « Nous procédons bien au',
   '  remboursement de votre commande », et cite remboursement_annonce dans faits_cites. N\'écris jamais qu\'il est déjà fait, ni son montant, ni sa date ; si elle',
   '  conteste une partie (les frais de livraison par exemple), écris que nous vérifions ce point.',
-  '- Si le fait remboursement_prevu est fourni : ce remboursement est déjà promis. N\'écris jamais que nous étudions ou examinons sa demande de remboursement,',
-  '  ni qu\'il dépend d\'une étape (« une fois le retour reçu », « après contrôle ») ; si elle écrit avoir expédié les produits, écris cette phrase exacte,',
-  '  « Nous vérifions votre envoi pour donner suite au remboursement prévu. », et rien d\'autre sur ce remboursement (ni « nous confirmons », ni',
-  '  « est prévu », ni montant, ni date) ; cite remboursement_prevu dans faits_cites.',
+  '- Si le fait remboursement_des_envoi ou remboursement_prevu est fourni et que la cliente écrit avoir expédié ou déposé les produits : c\'est LA réponse. Écris cette',
+  '  phrase exacte, « Nous vérifions votre envoi pour donner suite au remboursement prévu. », et cite ce fait. Rien d\'autre sur le remboursement ni sur la',
+  '  réception du retour : ni « après réception », ni « une fois contrôlé », ni « nous confirmons », ni que nous étudions sa demande, ni montant, ni date.',
+  '  Si elle n\'a pas encore expédié, rappelle l\'étape que nous attendons d\'elle, telle qu\'elle est écrite dans <echanges>, sans en ajouter. Si un fait',
+  '  retour_en_route, retour_arrive ou retours_partiels est fourni aussi, écris seulement sa phrase.',
   '- Si le fait commande_remboursee est fourni et que la cliente parle de son remboursement : c\'est LA réponse. Écris ces deux phrases exactes, « Le remboursement',
   '  de votre commande a bien été effectué de notre côté. Il apparaît sur votre compte selon les délais de votre banque. », et cite commande_remboursee dans',
   '  faits_cites. N\'écris alors ni que nous le vérifions, ni que nous l\'étudions, ni son montant, ni sa date.',
@@ -700,7 +707,9 @@ export const SYSTEME_SECONDE = [
   '- code etat_video : n\'écris pas qu\'une vidéo est reçue et ne remercie pas pour elle ; écris la phrase du fait lien_partage ou fichier_non_recu, sinon écris « votre pièce jointe » ;',
   '- code numero_deja_connu : ne demande pas le numéro de commande et n\'écris pas ces mots ; la commande est déjà connue, dis ce que nous vérifions ;',
   '- code retour_deja_arrive : <faits> dit que le colis de retour est arrivé ; dis-le, et n\'écris pas que nous vérifions ou attendons sa réception ;',
-  '- code remboursement_deja_prevu : nous l\'avons déjà promis ; n\'écris ni que nous étudions sa demande, ni qu\'il dépend de la réception ou d\'un contrôle du retour ; écris « Nous vérifions votre envoi pour donner suite au remboursement prévu. » et rien d\'autre sur ce remboursement ;',
+  '- code remboursement_deja_prevu : nous l\'avons déjà promis ; n\'écris pas que nous étudions sa demande et, avec le fait remboursement_des_envoi, ni qu\'il dépend de',
+  '  la réception ou d\'un contrôle du retour ; si elle écrit avoir expédié les produits, écris « Nous vérifions votre envoi pour donner suite au remboursement',
+  '  prévu. » et rien d\'autre sur ce remboursement ;',
   '- codes photo_deja_recue et description_deja_donnee : la cliente l\'a déjà envoyé ou écrit ; ne le redemande pas ;',
   '- code repond_partie : le juge du service a estimé que le modèle ne répondait qu\'à une partie du message ; nomme CHAQUE demande de la cliente,',
   '  réponds à celles que <faits>, <base> ou <modeles_proches> permettent et, pour les autres, écris au présent que nous les vérifions, sans marqueur ;',
@@ -1206,6 +1215,8 @@ export function elaguerPhrases(c: ControleRedaction, issue: IssueRedaction): { c
   if (retirees === 0 || orpheline) return null;
   const corps = lignes.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (corps.length < ELAGAGE_MIN) return null;
+  // PROMESSE-EQUIPE-1224 (890, répétition) : la phrase fautive sur le remboursement retirée, le reste n'en disait plus un mot à une cliente qui l'attend : réécrire.
+  if (c.faitsCites.some((x) => x === 'remboursement_prevu' || x === 'remboursement_des_envoi') && !plie(corps).includes('rembours')) return null;
   const controle = controlerRedaction({ ...c, corps });
   return controle.issue === 'ok' ? { corps, retirees, controle } : null;
 }
@@ -1713,8 +1724,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const dejaRembourse = n !== null && d.entree.commandes[n]?.remboursement === true;
   if (remboursementAnnonce(d.echanges) && !dejaRembourse) faits.push('remboursement_annonce');
   else if (remboursementChoisi(d.echanges, d.texte) && !dejaRembourse) faits.push('remboursement_choisi');
-  else if (remboursementPrevu(d.echanges) && !dejaRembourse) faits.push('remboursement_prevu');
-  if (n !== null && !faits.includes('commande_remboursee') && o.retours !== undefined) {
+  else if (remboursementPrevu(d.echanges) && !dejaRembourse) faits.push(remboursementDesEnvoi(d.echanges) ? 'remboursement_des_envoi' : 'remboursement_prevu');
+  if (n !== null && !faits.includes('commande_remboursee') && !faits.includes('remboursement_des_envoi') && o.retours !== undefined) {
     const etat = await o.retours(n).catch(() => { compter('redaction_retours_en_echec'); return null; });
     if (etat !== null) {
       faits.push(FAIT_DU_RETOUR[etat]);
@@ -1847,7 +1858,7 @@ const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!
 // FAITS-RETOUR-1223 : de même quand le texte repose sur un remboursement qui reste à faire (retour arrivé, choix pris en compte) : une personne le fait.
 // PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
 export const PIECE_A_REGARDER = 'piece_a_regarder';
-const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'lien_partage', PIECE_A_REGARDER]);
+const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER]);
 // Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
 // n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
 const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;

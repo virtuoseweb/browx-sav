@@ -1903,8 +1903,11 @@ je veux plus d'autonomie normalement c se que sont censé faire les flux ».
   fois (`core/reponse-prete.ts numeroDejaEcrit`). La commande n'est toujours pas rattachée : la même adresse e-mail reste exigée.
 - Promesse, réponse préparée : promis dès l'expédition, le remboursement ne peut être soumis ni à la réception ni à un contrôle (`conversation_remboursement:promis_des_expedition`, refus `promesse_conditionnee`). Promis après réception, la
   condition est celle de l'équipe et reste permise.
-- Promesse, voie C : fait `remboursement_prevu`, lu dans le dernier message de l'équipe qui parle de remboursement (une étape et une promesse ; ni négation, ni hypothèse, ni remboursement partiel). Un texte qui remet la demande à l'étude ou qui
-  ajoute une étape est refusé (`remboursement_deja_prevu`). Phrase attendue : « Nous vérifions votre envoi pour donner suite au remboursement prévu. » Ni montant, ni date ; la demande revient à l'équipe avec l'envoi. `SYSTEME_JUGE` inchangé.
-- Mesures : 626 conversations de 45 jours, 14 promesses avec étape, dont 7 suivies d'un message de la cliente. Réponse préparée de 890 refaite 8 fois sans rien écrire : 8 justes. Voie C sur 890, 5 essais sur la copie : 3 textes acceptés, tous
-  justes, et 2 refus du juge (demande laissée à l'équipe).
+- Promesse, voie C : lue dans le dernier message de l'équipe qui parle de remboursement (une étape et une promesse ; ni négation, ni hypothèse, ni remboursement partiel). Deux faits : `remboursement_des_envoi` (promis dès l'expédition) et
+  `remboursement_prevu` (toute autre étape, par exemple la réception). Dans les deux cas, remettre la demande à l'étude est refusé (`remboursement_deja_prevu`). Ajouter une étape n'est refusé que dans le premier ; dans le second, rappeler
+  l'étape de l'équipe est juste. Les faits sur le colis de retour (« après le contrôle des produits ») ne sont pas remis avec `remboursement_des_envoi`, qu'ils contrediraient.
+- Phrase attendue si la cliente a expédié : « Nous vérifions votre envoi pour donner suite au remboursement prévu. » Ni montant, ni date ; la demande revient à l'équipe avec l'envoi. Si le code retire la phrase fautive et que le reste ne parle
+  plus du remboursement, le texte est refusé. `SYSTEME_JUGE` inchangé.
+- Mesures : 626 conversations de 45 jours, 14 promesses avec étape (3 dès l'expédition, 11 après une autre étape), dont 7 suivies d'un message de la cliente. Réponse préparée de 890 refaite 8 fois sans rien écrire : 8 justes. Voie C sur 890,
+  8 essais sur la copie avec la version finale : 8 textes acceptés, tous avec la phrase attendue. La promesse « après réception » n'a pas de cas réel rejouable (plus de 14 jours) : prouvée par le parcours `32 ter`, sans IA réelle.
 - `VERSION_REPONSE_PRETE` passe à 4 : les réponses préparées en attente sont refaites aux passages suivants, 25 par passage au plus.

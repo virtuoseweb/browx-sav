@@ -699,6 +699,34 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(sans.m.envoyes.length, 0, 'aucun retour relevé : la phrase est refusée');
   });
 
+  // PROMESSE-EQUIPE-1224 (890) : ce que l'équipe a promis fait foi, étape comprise.
+  it('32 ter. remboursement déjà promis : dès l\'expédition, jamais soumis à la réception ; après réception, l\'étape de l\'équipe est rappelée', async () => {
+    const ENVOI = 'Nous vérifions votre envoi pour donner suite au remboursement prévu.', ETAPE = 'Votre remboursement est prévu une fois votre retour reçu.';
+    const cas = async (promesse: string, texte: string, fait: string, corps: string) => jouer({
+      ...QUAND, textes: [texte], sortie: { intention: 'autre_sav' as const, passages: [texte] }, redaction: redige(`Merci pour votre message. ${corps}`, { faits_cites: [fait] }),
+      prefixe: (m: Monde, fil: string, cliente: string): void => {
+        conversation(PREMIER)(m, fil, cliente);
+        m.ecrireMessage(fil, { ...message({ id: `${fil}e1`, de: BOITE, date: new Date(Date.now() - 80_000_000), texte: promesse, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+      },
+      avant: async (hh) => {
+        await hh.sql`delete from retours_futurlog`;
+        await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', 215, '[]', now(), ${creneauSuivant(new Date(), 11).toISOString()})`;
+      },
+    });
+    const DEPART = 'Bonjour, dès que les articles auront été expédiés de votre côté, nous procéderons au remboursement total. Myriam';
+    const EXPEDIE = 'Bonjour, j\'ai tout renvoyé hier, j\'attends mon remboursement.';
+    const juste = await cas(DEPART, EXPEDIE, 'remboursement_des_envoi', ENVOI);
+    assert.match(faitsDonnes(juste), /- remboursement_des_envoi : /);
+    assert.doesNotMatch(faitsDonnes(juste), /- retour_/, 'le fait « après le contrôle des produits » contredirait la promesse');
+    assert.deepEqual([juste.m.envoyes.length, juste.aTraiter], [1, 1], JSON.stringify(juste.comptes));
+    assert.ok(juste.m.envoyes[0]!.texte.includes(ENVOI));
+    const faux = await cas(DEPART, EXPEDIE, 'remboursement_des_envoi', ETAPE);
+    assert.equal(faux.m.envoyes.length, 0, JSON.stringify(faux.comptes));
+    const apres = await cas('Bonjour, dès réception de votre retour, nous procéderons au remboursement total. Myriam', 'Bonjour, quand vais-je recevoir mon remboursement ?', 'remboursement_prevu', ETAPE);
+    assert.match(faitsDonnes(apres), /- remboursement_prevu : [\s\S]*- retour_arrive : /, 'la promesse et le colis de retour vont ensemble');
+    assert.deepEqual([apres.m.envoyes.length, apres.aTraiter], [1, 1], JSON.stringify(apres.comptes));
+  });
+
   it('21. remboursement seulement à l\'étude chez l\'équipe : la même phrase de l\'IA est refusée, rien ne part', async () => {
     const i = await jouer({ ...ACCORD, reglages: { redaction_envoi: 'envoi' }, prefixe: annonce('Bonjour, si le colis nous revient, nous procéderons au remboursement après contrôle. Myriam') });
     assert.doesNotMatch(faitsDonnes(i), /déjà annoncé/);
