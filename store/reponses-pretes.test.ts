@@ -11,7 +11,7 @@ const { decoderFil } = await import('../connectors/gmail.ts');
 const { executerPassage, stockageReel, reponsesPretesApresVerrou } = await import('../jobs/passage.ts');
 const { garderFils } = await import('./fils-gardes.ts');
 const { demandesAPreparer, conversationGardee, pratiqueEquipe } = await import('./reponses-pretes.ts');
-const { GESTES_CONSEILLES } = await import('../core/reponse-prete.ts');
+const { GESTES_CONSEILLES, filtrerBrouillonRelu } = await import('../core/reponse-prete.ts');
 const { GESTES_CONSEILLES_BASE } = await import('./schema-fils.ts');
 const { lireReponsePrete, gabaritReponsePrete, purgerReponsesPretes } = await import('./reponses-pretes-lues.ts');
 
@@ -62,6 +62,19 @@ describe('réponses prêtes sur base réelle (Postgres jetable)', { skip: URL_BA
     await base.sql`update fils set dernier_auteur = 'cliente', dernier_message_le = ${new Date(MAINTENANT.getTime() - 3_600_000).toISOString()}::timestamptz`;
     const [d] = await base.sql`select dossier_id from decisions where dossier_id is not null limit 1`;
     dossierId = d!.dossier_id as number;
+  });
+
+  it('formulaire de la boutique : le nom contrôlé est celui écrit dans le formulaire, jamais celui de l\'enveloppe', async () => {
+    const F1 = 'f1f1f1f1f1f1f1f1';
+    const m = msg('f1m', '"Brow.X Professionnel" <mailer@shopify.com>', `Vous avez reçu un nouveau message du formulaire.\n\nNom:\nJeanne Martin\n\nE-mail:\n${CLIENTE}\n\nMessage:\nVendez-vous aux professionnels ?`, MAINTENANT);
+    m.payload.headers.find((h) => h.name === 'Subject')!.value = 'Nouveau message de client le 24 décembre 2026';
+    m.payload.headers.push({ name: 'Reply-To', value: CLIENTE });
+    await garderFils(base.db, [decoderFil({ id: F1, historyId: '1', messages: [m] })]);
+    const conv = await conversationGardee(base.db, F1, BOITE);
+    assert.deepEqual(conv?.noms, ['Jeanne Martin']);
+    const gabarit = 'Bonjour {prenom},\n\nMerci pour votre message. Notre contact pour les professionnels regarde votre demande.';
+    assert.deepEqual(filtrerBrouillonRelu(gabarit, conv!.noms).refus, []);
+    assert.ok(filtrerBrouillonRelu(gabarit.replace('Merci', 'Merci Jeanne'), conv!.noms).refus.includes('nom_client'));
   });
 
   it('interrupteur coupé : aucun appel, aucune ligne', async () => {
