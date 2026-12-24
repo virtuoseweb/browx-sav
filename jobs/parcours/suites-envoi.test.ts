@@ -5,7 +5,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLUX } from '../../store/db.ts';
-import { BOITE, JOUR_MS, baseDuHarnais, classement, commande, expedition, message, monde, phase, poser, toutAutomatique } from './harnais.test.ts';
+import { BOITE, JOUR_MS, aucunTodoDevenuVert, baseDuHarnais, bilanFinalDesPhases, classement, commande, expedition, message, monde, phase, poser, toutAutomatique } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
 import type { EntreeSuite } from '../../core/suite-classifieur.ts';
@@ -52,7 +52,8 @@ describe('suites avec `suite_envoi` ouvert : une réponse au plus par message', 
   let h: BaseHarnais;
   let p: Phase;
   let m: Monde;
-  let c: Record<'question' | 'relance' | 'merci' | 'sante' | 'repris', Cas>;
+  let c: Record<'question' | 'relance' | 'merci' | 'sante' | 'repris' | 'soeurA' | 'soeurB', Cas>;
+  const relectures: Record<string, number>[] = [];
   const partis = (fil: string) => m.journalAppels.filter((a) => a.outil === 'envoyer' && a.objet === fil).length;
   before(async () => {
     h = await baseDuHarnais(URL_BASE!);
@@ -66,17 +67,26 @@ describe('suites avec `suite_envoi` ouvert : une réponse au plus par message', 
     });
     m.erreursCommandes = new Set(); // erreurs de commande lues chez Futurlog : aucune
     p = phase(h, m);
-    c = { question: nonRecu('0001', '51001'), relance: enRoute('0002', '51002'), merci: enRoute('0003', '51003'), sante: enRoute('0004', '51004'), repris: nonRecu('0005', '51005') };
-    for (const x of Object.values(c)) poser(m, x);
+    c = { question: nonRecu('0001', '51001'), relance: enRoute('0002', '51002'), merci: enRoute('0003', '51003'), sante: enRoute('0004', '51004'), repris: nonRecu('0005', '51005'),
+      soeurA: nonRecu('0006', '51006'), soeurB: nonRecu('0006', '51006') };
+    // Conversation sœur : la même cliente, la même commande, un second fil ouvert au passage suivant avec le même texte que sa réponse dans le premier.
+    c.soeurB = { ...c.soeurA, fil: 'b1c0000000000007', id: 'sb10007', texte: 'Bonjour, il manque le baume dans le colis de ma commande 51006.', sortie: classement({ intention: 'erreur_preparation', sousType: 'produit_manquant', numero: '51006', articlesCites: ['baume'], passages: ['il manque le baume'] }) };
+    for (const [k, x] of Object.entries(c)) if (k !== 'soeurB') poser(m, x);
     await p.passer(11);
     // Un article manque dans les lignes du logisticien (R10b, réglage `manque_prouve_par_lignes`), lu au second passage : la nouvelle demande mène à T4.
-    const e = m.expeditions.find((x) => x.numero === '#51001')!;
-    e.lignesCommande = [{ codeProduit: 'PF0001', quantite: 2 }, { codeProduit: 'PF0002', quantite: 1 }];
-    e.colis[0]!.lignes = [{ codeProduit: 'PF0001', quantite: 2 }];
+    const incomplete = (numero: string) => {
+      const e = m.expeditions.find((x) => x.numero === numero)!;
+      e.lignesCommande = [{ codeProduit: 'PF0001', quantite: 2 }, { codeProduit: 'PF0002', quantite: 1 }];
+      e.colis[0]!.lignes = [{ codeProduit: 'PF0001', quantite: 2 }];
+    };
+    incomplete('#51001');
     repondre(m, c.question, RETROUVE, { intention: 'erreur_preparation', sousType: 'produit_manquant', articlesCites: ['baume'], passages: ['il manque le baume'] });
     repondre(m, c.relance, RELANCE, { intention: 'suivi_colis' });
     repondre(m, c.merci, MERCI, { intention: 'sans_demande' });
     repondre(m, c.sante, SANTE, { intention: 'produit_defectueux', signaux: ['sante'] });
+    repondre(m, c.soeurA, RETROUVE, { intention: 'erreur_preparation', sousType: 'produit_manquant', articlesCites: ['baume'], passages: ['il manque le baume'] });
+    poser(m, c.soeurB);
+    incomplete('#51006');
     // Une personne de l'équipe répond, puis la cliente écrit : gel, même suite ouverte.
     m.ecrireMessage(c.repris.fil, { ...message({ id: `${c.repris.id}e`, de: BOITE, nom: 'SAV', date: new Date(), texte: 'Bonjour, je regarde votre colis.', entetes: { 'message-id': `<equipe-${c.repris.fil}@exemple.test>` } }), labelIds: ['SENT'], a: [{ nom: '', adresse: c.repris.cliente }] });
     await h.horloge.avancer(600_000);
@@ -101,20 +111,35 @@ describe('suites avec `suite_envoi` ouvert : une réponse au plus par message', 
     assert.match((await decisionsDu(h, c.merci.fil)).at(-1)!, /^aucune_action>aucune_action\/-\/suite_remerciement$/);
     assert.match((await decisionsDu(h, c.repris.fil)).at(-1)!, /fil_humain$/);
   });
+  it('conversations sœurs : la même demande dans la réponse et dans un second fil ouvert le même jour : jamais deux réponses, l\'équipe reçoit la demande une fois', async () => {
+    assert.deepEqual((await envoisDu(h, c.soeurA.fil)).map((x) => `${x.code}/${x.statut}`), ['T7/envoye']);
+    assert.deepEqual(await envoisDu(h, c.soeurB.fil), []);
+    assert.equal((await decisionsDu(h, c.soeurA.fil)).at(-1), 'aucune_action>aucune_action/-/doublon_rattache');
+    assert.deepEqual(await decisionsDu(h, c.soeurB.fil), ['exception>exception/-/relance_apres_envoi']);
+  });
   it('SUITES-JAMAIS-DEUX-REPONSES : fils relus sans nouveau message, historyId perdu et version du routeur effacée : aucun envoi de plus, une réponse par message', async () => {
     const avant = Object.fromEntries(Object.entries(c).map(([k, x]) => [k, partis(x.fil)]));
     for (const heure of [11, 19] as const) {
       for (const x of Object.values(c)) m.fils.get(x.fil)!.historyId = undefined;
+      await h.sql`delete from curseurs`; // le passage reprend deux jours en arrière : chaque fil est listé de nouveau
+      await h.sql`update fils set history_id = null`;
       await h.sql`update decisions set version_routeur = regexp_replace(version_routeur, '[+]reprise[0-9]*', '')`;
-      await p.passer(heure);
+      const r = await p.passer(heure);
+      relectures.push(((await h.sql`select comptes from passages where id = ${r.passageId}`)[0]?.comptes ?? {}) as Record<string, number>);
     }
     assert.deepEqual(Object.fromEntries(Object.entries(c).map(([k, x]) => [k, partis(x.fil)])), avant);
     const doubles = await h.sql`select fil_id, message_gmail, count(*)::int as n from envois where statut not in ('annule', 'echec') group by 1, 2 having count(*) > 1`;
     assert.deepEqual([...doubles], []);
     assert.equal(partis(c.question.fil), 2);
+    // La relecture a bien eu lieu : les sept fils listés, tous reconnus déjà décidés (seule cette sortie est prouvée ici).
+    assert.deepEqual(relectures.map((r) => [r.fils_listes, r.deja_decide]), [[7, 7], [7, 7]]);
   });
   it('invariants de chaque passage, aucun appel interdit', () => {
     assert.deepEqual(p.manquements, []);
     assert.deepEqual(m.violations, []);
   });
+
+  // Motifs voulus à l'équipe dans ce fichier : le fil repris par une personne et la relance qui redemanderait le même modèle.
+  bilanFinalDesPhases(['fil_humain', 'suite_meme_modele']);
+  aucunTodoDevenuVert();
 });

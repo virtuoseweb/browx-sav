@@ -7,7 +7,7 @@ import { LEXIQUE_DE } from './lexique-de.ts';
 import { LEXIQUE_EN } from './lexique-en.ts';
 import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
-import { contient, corrigerFautes, jetons, motif, nie, plages, plier, positions, type Plage } from './texte.ts';
+import { contient, corrigerFautes, jetons, motif, NEGATIONS, nie, plages, plier, positions, type Plage } from './texte.ts';
 
 export const VERSION_LEXIQUES = '2026-11-17.8'; // .8 du 17 : revue adverse du lot 12 (T20 vocabulaire fermé, T22 achat déjà fait) ; .7 du 17 : lot 12 (T19 DELAI_DEMANDE et EXPRESS, T20 douane, T21 boutique physique, T22 obtention des produits) ; .6 du 17 : revue adverse de l'annonce, tour 2 (autre commande évoquée par un ordinal ou un adjectif d'altérité : autreCommandeEvoqueeAnnonce) ; .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
@@ -310,11 +310,18 @@ const SIG_RECU_LE_COLIS = compiler(['recu le colis']);
 const SIG_RECU_COLIS_PARTIEL = compiler(['recu le colis complet|entier|incomplet', 'recu le colis en entier|entiere']);
 const SIG_RECU_AUCUN = compiler(['recu aucun']);
 const SIG_RECU_AUCUN_ENVOI = compiler(['recu aucun colis|carton|paquet|mail|email|code|suivi|message|sms|avis|numero|lien', 'recu aucun e mail']);
+// Négation du verbe « reçu » seulement : juste avant lui, ou séparée par ces mots. « Ce n'est pas normal, j'ai reçu le colis » : reçu, le signal reste.
+const ENTRE_NEGATION_ET_RECU = new Set(['encore', 'toujours', 'bien', 'du', 'tout', 'avoir'].map(plier));
+function recuNie(js: string[], recu: number): boolean {
+  let i = recu - 1;
+  while (i >= 0 && ENTRE_NEGATION_ET_RECU.has(js[i]!)) i--;
+  return i >= 0 && NEGATIONS.includes(js[i]!);
+}
 function plagesSansContenu(replie: string): Plage[] {
   const de = (re: RegExp[]): Plage[] => re.flatMap((r) => plages(replie, r));
   const js = jetons(replie);
   const envois = new Set(de(SIG_RECU_AUCUN_ENVOI).map((x) => x.debut));
-  return [...de(SIG_COLIS_SANS_CONTENU), ...de(SIG_RECU_COLIS_PARTIEL), ...de(SIG_RECU_LE_COLIS).filter((x) => !nie(js, x.debut)), ...de(SIG_RECU_AUCUN).filter((x) => !envois.has(x.debut))];
+  return [...de(SIG_COLIS_SANS_CONTENU), ...de(SIG_RECU_COLIS_PARTIEL), ...de(SIG_RECU_LE_COLIS).filter((x) => !recuNie(js, x.debut)), ...de(SIG_RECU_AUCUN).filter((x) => !envois.has(x.debut))];
 }
 const MOTS_EVENEMENT_HORS_POINT_RELAIS = [
   'avis de passage',
