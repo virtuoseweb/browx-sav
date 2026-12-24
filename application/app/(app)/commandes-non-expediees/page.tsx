@@ -36,6 +36,7 @@ export default async function PageNonExpediees({ searchParams }: { searchParams:
       {entete}
       {note !== null && <p className={`message-etat ${ticket === 'planifie' || ticket === 'attente' ? 'etat-envoi' : 'etat-attention'}`} role="status" data-note-non-expediees={String(ticket)}>{note}</p>}
       {corriger}
+      <h2 className="display-sm">{NON_EXPEDIEES.sousTitre}</h2>
       <p className="secondaire marge-nulle" data-derniere-lecture={liste.luLe === null ? 'jamais' : liste.luLe.toISOString()}>
         {liste.luLe === null ? NON_EXPEDIEES.jamais : NON_EXPEDIEES.le(dateParis(liste.luLe))}
       </p>

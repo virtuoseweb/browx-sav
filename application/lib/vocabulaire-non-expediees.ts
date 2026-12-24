@@ -1,6 +1,7 @@
 // Mots de l'écran « Commandes non expédiées » (COMMANDES-NON-EXPEDIEES-1219), dans les mots de l'équipe (docs/ux-equipe.md §4).
 export const NON_EXPEDIEES = {
   titre: 'Commandes non expédiées',
+  sousTitre: 'En retard d’expédition',
   ongletNavigateur: 'Commandes non expédiées · SAV Brow.X',
   intro: (jours: number): string => `Les commandes payées que Futurlog n’a pas expédiées depuis plus de ${jours} jour${jours === 1 ? '' : 's'} ouvré${jours === 1 ? '' : 's'}. Le service les relève à chaque tournée ; rien n’est envoyé sans votre clic.`,
   chargement: 'Chargement des commandes non expédiées',
