@@ -820,6 +820,22 @@ describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste l
   });
 });
 
+describe('AVIS-ENTENDU-1224 : un avis pris en compte ne promet rien (894)', () => {
+  const t = (gabarit: string) => annonceUneSuite({ gabarit, faitsCites: [] });
+  it('remarque, avis, suggestion ou ressenti pris en compte : la réponse est complète', () => {
+    for (const x of ['Nous prenons bien en compte votre remarque sur l\'évolution de nos tarifs par rapport à la concurrence.', 'Nous prenons en compte votre avis.',
+      'Merci pour votre suggestion, que nous prenons en compte.', 'Nous avons bien noté votre ressenti sur nos prix.']) assert.equal(t(x), false, x);
+  });
+  it('un geste ou une vérification à côté, une demande, une adresse, un retour de colis : à l\'équipe, comme avant', () => {
+    for (const x of ['Nous prenons en compte votre remarque et vérifions ce qui était affiché avant le paiement.', 'Nous prenons en compte votre remarque. Nous étudions votre demande.',
+      'Merci pour votre remarque, que nous prenons en compte et transmettons au service concerné.', 'Nous vérifions votre remarque sur les frais.',
+      'Nous prenons en compte votre demande.', 'Nous prenons en compte votre adresse.', 'Nous prenons en compte votre retour.', 'Nous prenons en compte votre avis de passage.',
+      'Nous prenons en compte votre remarque et votre demande de remboursement.', 'Nous avons bien noté votre remarque ainsi que votre nouvelle adresse.', 'Nous prenons en compte votre avis, votre adresse et votre commande.',
+      'Votre demande d\'échange et votre remarque, que nous prenons en compte.', 'Merci pour votre nouvelle adresse et votre remarque, que nous prenons en compte.', 'Nous prenons en compte votre remarque sur l\'article manquant.',
+      'Nous vérifions votre colis et nous prenons en compte votre remarque.']) assert.equal(t(x), true, x);
+  });
+});
+
 describe('ATTENTE-IA-1222 : une question posée à la cliente (834)', () => {
   it('la photo prise en compte ne garde pas la demande ; une adresse, une étude en cours ou une pièce à regarder, si', () => {
     const q = 'Pourriez-vous nous transmettre une photo de l\'étiquette et une photo du carton reçu ?';

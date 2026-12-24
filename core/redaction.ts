@@ -1586,6 +1586,11 @@ export function preparerRedaction(avant: Readonly<Sortie>, apres: Readonly<Sorti
 // elle est sans objet ou accusable (exclusionDure) ; sans lecture, la pièce ferme comme avant.
 // AUTRES-CONVERSATIONS-1223 : `relance_dossier_suivi`, une conversation neuve d'une cliente à qui l'équipe a déjà répondu ailleurs (échanges relus par le passage).
 export const MOTIFS_REPRISE: ReadonlySet<string> = new Set(['fil_humain', 'reponse_apres_modele', 'relance_dossier_suivi']);
+// SUITE-AVEC-PIECE-1224 (dossier 853) : la réponse de la cliente au service porte une photo non demandée ; le routeur s'arrête sur la pièce avant
+// `reponse_apres_modele`, et la voie C fermait au rang 2. C'est la même suite : même reprise, mêmes exclusions de pièces (identité, consigne, non lue). Un premier
+// message avec photo n'a aucun envoi du service : son chemin ne change pas. Les échanges ne sont remis que sous `suite_envoi` (jobs/passage.ts).
+export const motifDeReprise = (sortie: Pick<Sortie, 'motif'>, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
+  MOTIFS_REPRISE.has(sortie.motif) || (sortie.motif === 'piece_jointe_inattendue' && fil.messagesSortants > 0);
 export function entreeDeReprise(entree: Readonly<Entree>): Entree {
   return structuredClone({
     ...entree, historiqueEnvois: [], contexte: { ...entree.contexte, relanceDossierSuivi: false }, constatRecours: true,
@@ -1593,7 +1598,7 @@ export function entreeDeReprise(entree: Readonly<Entree>): Entree {
   }) as Entree;
 }
 export function preparerReprise(sortie: Readonly<Sortie>, entree: Readonly<Entree>): { sortie: Sortie; entree: Entree } | { nonTentee: string } {
-  if (!MOTIFS_REPRISE.has(sortie.motif) || sortie.route !== 'exception') return { nonTentee: 'reprise_motif' };
+  if (sortie.route !== 'exception' || !motifDeReprise(sortie, entree.fil)) return { nonTentee: 'reprise_motif' };
   if (entree.fil.validationHumaine) return { nonTentee: 'reprise_validation' };
   const lecture = entree.A ?? entree.B;
   if (lecture === null) return { nonTentee: 'reprise_classifieur' };
@@ -1862,8 +1867,15 @@ const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'r
 // Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
 // n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
 const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;
+// AVIS-ENTENDU-1224 (dossier 894 : une cliente dit sa déception sur les prix) : « nous prenons en compte votre remarque sur nos tarifs » ne promet aucun geste.
+// Forme entière et fermée : l'avis est le SEUL objet, nu ou sur les prix, jusqu'au point. Tout ce qui s'y ajoute (« et votre demande… », « ainsi que votre adresse »,
+// « sur l'article manquant », un verbe) laisse la demande à l'équipe, comme une demande, une adresse, un « retour » (un colis) ou un « avis de passage ».
+const AVIS = String.raw`(?:remarque|suggestion|ressenti|avis)`;
+const SUR_LES_PRIX = String.raw`(?: (?:sur|concernant) (?:l['’](?:évolution|augmentation) de |la hausse de )?(?:nos|les) (?:tarifs|prix)(?: par rapport à la concurrence)?)?`;
+const AVIS_PRIS_EN_COMPTE = new RegExp(String.raw`(?<!\p{L})nous (?:prenons (?:bien )?en compte|avons bien noté|notons(?: bien)?) votre ${AVIS}${SUR_LES_PRIX}(?=\s*(?:[.!]|$))`, 'giu');
+const AVIS_QUE_NOUS_PRENONS = new RegExp(String.raw`(?<=(?:^|[.!?}]|\n)[\s,]*)merci pour votre (?:message et (?:pour )?votre )?${AVIS}${SUR_LES_PRIX},? que nous prenons (?:bien )?en compte(?=\s*(?:[.!]|$))`, 'giu');
 const promesseDeSuite = (gabarit: string): boolean => {
-  const t = gabarit.normalize('NFC');
+  const t = gabarit.normalize('NFC').replace(AVIS_PRIS_EN_COMPTE, ' ').replace(AVIS_QUE_NOUS_PRENONS, ' ');
   return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
 };
 export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>): boolean =>

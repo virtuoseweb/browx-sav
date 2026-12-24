@@ -1699,6 +1699,12 @@ export function echangesDuFil(fil: Pick<FilGmail, 'messages'>, boite: string, no
   });
   return lignes.length === 0 ? null : lignes.join('\n\n');
 }
+// EQUIPE-ICI-APRES-1224 (dossier 890) : date du dernier message écrit par une personne de l'équipe dans cette conversation avant `avant`, s'il a été remis à la
+// rédaction (ECHANGES_MAX). Null : aucun, brouillon seul, ou message trop ancien pour avoir été lu.
+export function dernierMotDeLEquipeLu(fil: Pick<FilGmail, 'messages'>, boite: string, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>, avant: number): number | null {
+  const dates = messagesRemis(fil.messages, avant).filter((m) => deLEquipe(m, boite) && !m.labelIds.includes('DRAFT') && !estNotreEnvoi(m, nos)).map((m) => m.date);
+  return dates.length === 0 ? null : Math.max(...dates);
+}
 // AUTRES-CONVERSATIONS-1223 : parmi des conversations fusionnées, celles dont le dernier message de l'équipe est vraiment remis à la rédaction (coupée à
 // ECHANGES_MAX messages). Les autres n'ont pas été lues : la garde S4 les juge à l'envoi sur toute sa fenêtre.
 export function filsVraimentLus(fils: readonly Pick<FilGmail, 'id' | 'messages'>[], boite: string, avant: number, retirerCitations: (t: string) => string): string[] {

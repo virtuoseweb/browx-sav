@@ -43,6 +43,7 @@ interface Situation {
   // ESCALIER-REDACTION-1222 : messages d'avant posés dans le fil de la première demande (conversation reprise par l'équipe).
   prefixe?: (m: Monde, fil: string, cliente: string) => void;
   piece?: Record<string, unknown>; // photo jointe au premier message ; codes rendus par la lecture des pièces
+  sansPieceAuDebut?: boolean; // la photo n'arrive qu'avec la suite (`entre`)
   taillePiece?: number; // taille annoncée de cette photo (au-delà de TAILLE_MAX_OCTETS, elle n'est jamais ouverte)
   passages?: number; // passages joués (défaut 1) ; `entre` est appelé avant chaque passage suivant
   entre?: (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>;
@@ -78,7 +79,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     for (const [i, texte] of (s.textes ?? [FORMATION]).entries()) {
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
-      poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: s.objet ?? 'Question', ...(s.piece === undefined ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
+      poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: s.objet ?? 'Question', ...(s.piece === undefined || s.sansPieceAuDebut === true ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
       if (s.taillePiece !== undefined) m.fils.get(fil)!.messages.at(-1)!.pieces![0]!.taille = s.taillePiece;
     }
     await h.horloge.aller(creneauSuivant(new Date(), 11));
@@ -312,6 +313,31 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       });
       if (!relue) await h.sql.unsafe('drop trigger sans_relus on envois; drop function sans_relus()');
       assert.deepEqual(i.envois.map((e) => [e.statut, e.detail]), relue ? [['envoye', null]] : [['annule', 'reponse_equipe_autre_conversation']], JSON.stringify(i.comptes));
+    }
+  });
+
+  // EQUIPE-ICI-APRES-1224 (dossier 890) : l'équipe avait écrit dans une autre conversation il y a cinq semaines, puis dans celle-ci, que la rédaction a lue.
+  it('12 quater ter. l\'équipe a écrit ici après sa réponse dans une autre conversation : la réponse part ; écrit ailleurs après, ou brouillon ailleurs après : retenue (S4)', async () => {
+    const autre = 'e0c0de0000fffd';
+    for (const [cas, minutes, label, attendu] of [['avant', 120, 'SENT', null], ['après', 240, 'SENT', 'reponse_equipe_autre_conversation'], ['brouillon après', 240, 'DRAFT', 'brouillon_equipe_autre_fil']] as const) {
+      const i = await jouer({
+        reglages: { redaction_envoi: 'ombre' }, prefixe: reprise, passages: 2,
+        entre: async (hh, m, fil, cliente) => {
+          await regler(hh, { redaction_envoi: 'envoi' });
+          const t = Date.now();
+          const equipe = (f: string, id: string, date: number, l: string) => m.ecrireMessage(f, { ...message({ id, de: BOITE, date: new Date(date), texte: 'Bonjour, voici notre réponse. Myriam', objet: 'Re: Question' }), labelIds: [l], a: [{ nom: 'Cliente', adresse: cliente }] });
+          m.classements.push({ texte: FORMATION, sortie: classement({ intention: 'autre_sav', passages: [FORMATION.slice(0, 40)] }) });
+          m.ecrireMessage(autre, message({ id: `${autre}m1`, de: cliente, date: new Date(t + 60 * 60_000), texte: FORMATION, objet: 'Formation' }));
+          equipe(autre, `${autre}e1`, t + minutes * 60_000, label);
+          equipe(fil, `${fil}e2`, t + 180 * 60_000, 'SENT');
+          const suite = 'Merci. Et proposez-vous aussi des formations pour les sourcils ?';
+          m.classements.push({ texte: suite, sortie: classement({ intention: 'autre_sav', passages: ['proposez-vous aussi des formations'] }) });
+          m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(t + 300 * 60_000), texte: suite, objet: 'Re: Question' }));
+        },
+      });
+      assert.equal((await h.sql`select motif from decisions where fil_id = ${autre}`)[0]?.motif, 'fil_humain', 'l\'autre conversation est connue, reprise par l\'équipe');
+      const envoi = [...await h.sql`select statut, detail from envois where fil_id <> ${autre} order by id desc limit 1`].map((e) => [e.statut, e.detail]);
+      assert.deepEqual(envoi, attendu === null ? [['envoye', null]] : [['annule', attendu]], `${cas} ${JSON.stringify(i.comptes)}`);
     }
   });
 
@@ -909,5 +935,23 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.envoyes.length, 2, JSON.stringify(i.comptes));
     assert.ok(i.requetes.some((x) => x.includes('<echanges>') && x.includes('sourcils')), 'échanges remis au rédacteur');
     assert.equal(i.aTraiter, 0);
+  });
+
+  // SUITE-AVEC-PIECE-1224 (dossier 853) : la cliente répond au service avec une photo.
+  it('30 bis. la cliente répond à l\'IA avec une photo : `suite_envoi` ouvert, l\'IA poursuit ; fermé, pièce d\'identité ou consigne dans l\'image : à l\'équipe', async () => {
+    const reponse = 'Bonjour, voir ma photo jointe. Proposez-vous aussi des formations pour les sourcils ?';
+    for (const [suite, piece, partis] of [['envoi', {}, 2], ['ombre', {}, 1], ['envoi', { type_piece: 'piece_identite' }, 1], ['envoi', { instruction_detectee: true }, 1]] as const) {
+      const i = await jouer({
+        reglages: { redaction_envoi: 'envoi', suite_envoi: suite }, passages: 2,
+        piece: { ...PHOTO, ...piece }, sansPieceAuDebut: true,
+        entre: async (hh, m, fil, cliente) => {
+          await regler(hh, { lecture_pieces_active: 'oui' });
+          m.classements.push({ texte: reponse, sortie: classement({ intention: 'autre_sav', passages: ['Proposez-vous aussi des formations'] }) });
+          m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Question', piecesJointes: true }));
+        },
+      });
+      assert.equal((await h.sql`select motif from decisions where message_gmail like '%m2' order by id limit 1`)[0]!.motif, 'instruction_detectee' in piece ? 'consigne_ia' : 'piece_jointe_inattendue');
+      assert.equal(i.m.envoyes.length, partis, JSON.stringify([suite, piece, i.comptes]));
+    }
   });
 });
