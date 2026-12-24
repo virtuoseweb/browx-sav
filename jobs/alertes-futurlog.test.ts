@@ -42,7 +42,7 @@ describe('releverAlertes', () => {
   it('n\'ouvre que les messages jamais ouverts ; un message non reconnu n\'est pas rouvert', async () => {
     const m = monde([message('m1'), message('m2', { objet: 'Autre objet' }), message('m3')], { alertes: [alerteDuMessage(message('m3'))!], ignores: ['parti'] });
     await m.relever(new Set(['#90102']));
-    assert.deepEqual(m.ouverts, ['m1', 'm2']);
+    assert.deepEqual(m.ouverts, ['m2', 'm1'], 'le plus ancien d\'abord');
     assert.deepEqual(m.garde!.alertes.map((a) => a.id), ['m3', 'm1']);
     assert.deepEqual(m.garde!.ignores, ['m2'], 'un message disparu de Gmail quitte la mémoire');
     assert.deepEqual(m.erreurs, ['#90102']);
@@ -84,7 +84,7 @@ describe('releverAlertes', () => {
     let t = 0;
     const lent = monde([message('m1'), message('m2'), message('m3')]);
     await lent.relever(new Set(), { horloge: () => (t += BUDGET_ALERTES_MS * 0.6) });
-    assert.deepEqual([lent.ouverts, lent.comptes.alertes_futurlog_reportees], [['m1'], 2]);
+    assert.deepEqual([lent.ouverts, lent.comptes.alertes_futurlog_reportees], [['m3'], 2]);
   });
   it('la recherche vise le seul expéditeur et les deux objets ; ce fichier ne sait ni écrire dans Gmail ni appeler l\'IA', () => {
     assert.match(REQUETE_ALERTES, /^from:noreply@futurlog\.com \{subject:"problème de livraison" subject:"erreur sur la commande"\} newer_than:60d$/);

@@ -1755,7 +1755,7 @@ Demande : que les e-mails automatiques de `noreply@futurlog.com` servent, sans r
 **Règle** (`core/alertes-futurlog.ts`, sans IA). Expéditeur exact, authentifié par Google, objet et phrase du corps exacts, même n° dans les deux. Causes et transporteurs en liste fermée ; une cause inconnue se lit « Cause à lire chez Futurlog ».
 « Erreur sur le produit » n'est pas repris. Jamais gardés : le nom de la cliente (écrit dans l'e-mail), le n° de suivi, l'heure écrite (en UTC, une heure de moins qu'à Paris) ; la date gardée est celle de réception.
 
-- Relevé (`jobs/alertes-futurlog.ts`) après les décisions de chaque passage ordinaire, corbeille comprise, 40 messages ouverts au plus : les 150 premiers se rattrapent en quatre passages. Une panne est comptée, jamais un échec du passage. Aucune écriture dans Gmail.
+- Relevé (`jobs/alertes-futurlog.ts`) après les décisions de chaque passage ordinaire, corbeille comprise, 40 messages ouverts au plus, les plus anciens d'abord : les 150 premiers se rattrapent en quatre passages. Une panne est comptée, jamais un échec du passage. Aucune écriture dans Gmail.
 - Une commande n'est « à corriger » que si Futurlog la dit en erreur au dernier passage (`GetOrderErrors`, déjà lu) ; l'e-mail donne la cause et la date. Corrigée, elle sort seule. Lecture impossible : la liste précédente reste, avec sa date.
 - Gardé dans `lectures_gardees` (aucune migration), 60 jours.
 - Écrans : section « À corriger chez Futurlog » en tête de « Commandes non expédiées » (indépendante de `commandes_non_expediees_actives`) ; bloc sur la page d'une demande, pour une commande bloquée, ou un problème de livraison

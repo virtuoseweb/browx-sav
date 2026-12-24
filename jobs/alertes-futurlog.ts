@@ -10,7 +10,7 @@ import { authentifieParGoogle } from './entree.ts';
 
 export const REQUETE_ALERTES = `from:${EXPEDITEUR_ALERTES} {subject:"problème de livraison" subject:"erreur sur la commande"} newer_than:${ALERTES_JOURS}d`;
 export const PAR_PAGE_ALERTES = 500;
-export const ALERTES_LUES_MAX = 40; // messages ouverts par passage, les plus récents d'abord : environ cinq arrivent par jour, et le quota Gmail sert d'abord aux demandes
+export const ALERTES_LUES_MAX = 40; // messages ouverts par passage : environ cinq arrivent par jour, et le quota Gmail sert d'abord aux demandes
 export const BUDGET_ALERTES_MS = 60_000;
 
 export interface GmailAlertes {
@@ -42,7 +42,8 @@ export async function releverAlertes(d: {
     const memoire = await depot.lire(); // illisible : lève, et rien n'est écrasé
     const listes = await gmail.lister();
     const connus = new Set([...memoire.alertes.map((a) => a.id), ...memoire.ignores]);
-    const nouveaux = listes.filter((id) => !connus.has(id));
+    // Les plus anciens d'abord : la commande la plus proche du rejet, et les e-mails que la Corbeille va effacer.
+    const nouveaux = listes.filter((id) => !connus.has(id)).reverse();
     const alertes = [...memoire.alertes];
     const ignores = memoire.ignores.filter((id) => listes.includes(id));
     const horloge = d.horloge ?? Date.now;
