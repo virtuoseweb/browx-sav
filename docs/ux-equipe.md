@@ -65,7 +65,8 @@ l'activation reste à l'administration quand le sujet est en réponse automatiqu
 ### Administration : les dix entrées, plus « Espace Simon »
 
 Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Campagnes SAV `/campagnes`,
-Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Un seul nom pour l'écran des campagnes (`NOM_CAMPAGNES`, `lib/noms-ecrans.ts`) : menu, titre, onglet, fil d'Ariane, lien des dossiers ; « Relances » seul est l'entrée de Mes chiffres (marketing), sans rapport. Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
+Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Un seul nom pour l'écran des campagnes (`NOM_CAMPAGNES`, `lib/noms-ecrans.ts`) : menu, titre, onglet, fil d'Ariane, lien des dossiers ; « Relances » seul est l'entrée de Mes chiffres (marketing), sans rapport. Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit le même écran que l'équipe, dans les mêmes
+mots, plus un bloc replié en bas de page (revue de design du 2026-12-23, `FICHE-COMMUNE-1223`, `CARNET-COMMUN-1223` : l'équipe et Simon partagent un compte) :
 « Détails techniques » (classé A et B, motif, règle, modèle, fil, empreinte, « Relancer le flux »).
 
 **Garde serveur.** Masquer une entrée du menu ne protège rien.
@@ -388,6 +389,8 @@ Au téléphone : en-tête, « En bref », conversation, Répondre, puis « Ce qu
   phrase prend une ligne entière et « Retirer » fait 44 px de haut. Quand l'état est un groupe d'e-mail, le titre de la section prend son nom.
 - Lignes : nom, nombre de commandes, montant total, dernière commande. Aucune empreinte.
 - Au téléphone : cartes, 25 par page par défaut (50 ou 100 au choix), boutons de 44 px.
+- Administration : le même carnet ; les filtres chiffrés et la liste par empreinte (`/clients?vue=sav`) sont dans « Détails techniques ». « Client depuis »
+  et l'identifiant Shopify se lisent sur la fiche.
 
 **Actions.** Ouvrir la fiche. « Préparer un e-mail » vers `/emails?groupe=…` : le groupe que la liste montre, filtres compris
 (`hrefPreparerEmail`, `lib/business.ts`) ; si les filtres ne forment aucun groupe, l'onglet entier, et une phrase sous le bouton le dit
@@ -422,7 +425,8 @@ Sonia B.       3 commandes      420 €    dernière le 2 mai
   - Date future : « Prochaine commande attendue vers le 20 novembre. »
   - Moins de deux commandes : rien.
 - Ce qu'elle achète : produits et quantités [lecture, lignes de commande, lot U2].
-- Vue client (lot C, 2026-11-19), aussi sur `/clients/[empreinte]` : « Ce que le service attend » réduit à ses demandes (de qui, depuis quand, lien) et
+- Vue client (lot C, 2026-11-19), aussi sur `/clients/[empreinte]` : « Ce que le service attend » réduit à ses demandes (de qui, depuis quand, lien ;
+  « Votre réponse » pour celles à vous, `ATTENTES-FICHE-1223` ; sans comptes, déjà dits dans « Ses demandes ») et
   « Ses remboursements » (commande, montant, état, ancienneté, lien), `components/suivi-cliente.tsx` ; « Rien n'attend pour elle », « Aucun remboursement
   préparé pour elle », lecture en échec dite en mots. Une empreinte valide sans demande : page « Cliente » avec « Aucune demande depuis que je lis vos
   e-mails. », jamais une 404 [existe].
@@ -694,7 +698,7 @@ coupe, l'administration ouvre et passe en automatique depuis « Détails techniq
 l'automatique ne joue plus, la fiche le dit et attend un clic. Étapes dites : « Annulez la commande dans Shopify, sans rembourser » (avec le lien),
 annulation lancée dans Shopify, attente d'un transporteur connu avant la réponse à la cliente. Renvoi (H13, fin) : bloc « Renvoyer des articles » sur la
 page d'une demande quand le renvoi n'est pas coupé (constat en boutons radio, « perte » seulement si « Renvoi après une perte » est ouvert, cinq lignes
-référence et quantité, la première requise, case « Je confirme », UN bouton « Préparer le renvoi ») ; la fiche montre les articles, puis, sans preuve
+référence et quantité, la première visible et requise, les autres sous « Ajouter d'autres articles », case « Je confirme », UN bouton « Préparer le renvoi ») ; la fiche montre les articles, puis, sans preuve
 du premier appel, « Créez le renvoi dans Shopify à 0 € » avec le lien et le champ « Numéro du renvoi créé dans Shopify » (« C'est créé dans Shopify »),
 l'attente de l'expédition et l'alerte « pas encore expédié » une fois posée. Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
 jamais « geste », « ticket » ni un code à l'écran (garde des mots et `lib/fiche-geste-rendu.spec.ts`).

@@ -76,7 +76,8 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
   const effet = type === 'message'
     ? `ce message part à chacune des ${nombre} clientes, dans sa conversation (heures d'envoi et limite comprises)${reclamation ? ', et la réclamation Futurlog de chaque commande s\'ouvre si le colis n\'a pas bougé depuis maintenant' : ''}`
     : `chacune des ${nombre} demandes est relue, la réclamation Futurlog s'ouvre là où les faits la justifient et le message Brow.X qui l'annonce part`;
-  const bloque = raison !== null || nombre === 0 || (type === 'message' && !envoiManuelActif);
+  const ferme = raison !== null || nombre === 0;
+  const bloque = ferme || (type === 'message' && !envoiManuelActif);
 
   async function envoyer(f: FormData) {
     setEnCours(true);
@@ -112,16 +113,19 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
     <form action={envoyer} className="formulaire carte" data-formulaire-campagne={bloque ? 'desactive' : 'actif'}>
       {Object.entries(criteres).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <input type="hidden" name="nombre" value={nombre} />
-      <fieldset className="rg-fieldset" disabled={bloque || enCours}>
+      {/* Hors du groupe désactivé : l'envoi manuel coupé ne ferme que « Message de l'équipe », jamais le choix de l'autre type. */}
+      <fieldset disabled={ferme || enCours}>
         <div className="cp-types" role="radiogroup" aria-label="Type de campagne">
           <label className="rg-case"><input type="radio" name="type" value="message" checked={type === 'message'} onChange={() => setType('message')} /><span>Message de l&apos;équipe</span></label>
           <label className="rg-case" title="relance"><input type="radio" name="type" value="relance" checked={type === 'relance'} onChange={() => setType('relance')} /><span>Relancer l&apos;analyse</span></label>
         </div>
+      </fieldset>
+      <fieldset className="rg-fieldset" disabled={bloque || enCours}>
         {type === 'message' && (
           <label className="champ-etiquete">
-            <span className="caption-mono secondaire">{BALISES_AIDE.libelle}</span>
+            <span className="fort">{BALISES_AIDE.libelle}</span>
             <textarea name="texte" className="champ cp-texte" rows={6} maxLength={5000} required value={texte} onChange={(e) => setTexte(e.target.value)} />
-            <span className="secondaire" data-aide-balises>{BALISES_AIDE.precision}</span>
+            <span className="caption secondaire" data-aide-balises>{BALISES_AIDE.precision}</span>
           </label>
         )}
         {type === 'message' && (
@@ -156,7 +160,7 @@ export function ReprendreCampagne({ id, restantes }: { id: number; restantes: st
   return (
     <form action={() => traiter(id, restantes, texte, setP)} className="formulaire carte" data-reprise={id}>
       <label className="champ-etiquete">
-        <span className="caption-mono secondaire">Texte de la campagne, ressaisi à l&apos;identique</span>
+        <span className="fort">Texte de la campagne, ressaisi à l&apos;identique</span>
         <textarea name="texte" className="champ cp-texte" rows={6} maxLength={5000} required value={texte} onChange={(e) => setTexte(e.target.value)} />
       </label>
       <button type="submit" className="bouton bouton-principal">Reprendre ({restantes.length} demande{restantes.length > 1 ? 's' : ''})</button>

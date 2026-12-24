@@ -223,10 +223,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const etatDit = p.cas !== 'marche' ? p.longue[0] : p.sujets.every((x) => x.etat === 'observe') ? REPONSES_TYPES.introObserve : null;
   return (
     <>
-      <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
-        phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>}
-        actions={<Link className="bouton bouton-secondaire" href="/modeles/futurlog" data-vers-futurlog>Réponses types Futurlog</Link>} />
-      <ReglagesEcran ecran="reponses_types" q={recherche} />
+      <div className="entete-reglages">
+        <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
+          phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>}
+          actions={<Link className="bouton bouton-secondaire" href="/modeles/futurlog" data-vers-futurlog>Réponses types Futurlog</Link>} />
+        <ReglagesEcran ecran="reponses_types" q={recherche} />
+      </div>
       <FiltreReponsesTypes parties={[
         // Réunion du 2026-12-17 (« où sont mes réponses ? ») : celles de l'équipe d'abord, en tête de page dès qu'il y en a une.
         ...(reponses.length > 0 ? [{ ancre: 'titre-reponses-equipe', libelle: 'Réponses de l’équipe' }] : []),

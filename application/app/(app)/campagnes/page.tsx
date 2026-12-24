@@ -22,11 +22,13 @@ export default async function Campagnes({ searchParams }: { searchParams: Promis
   const liste = await requeteCampagnes(base().db, LIGNES);
   return (
     <>
-      <EnTete
-        titre={NOM_CAMPAGNES}
-        phrase="Un message de l'équipe ou une relance du flux, sur une sélection de dossiers existants. Chaque dossier reçoit dans son propre fil, jamais deux réponses."
-      />
-      <ReglagesEcran ecran="campagnes" q={q} />
+      <div className="entete-reglages">
+        <EnTete
+          titre={NOM_CAMPAGNES}
+          phrase="Un message de l'équipe ou une relance du flux, sur une sélection de dossiers existants. Chaque dossier reçoit dans son propre fil, jamais deux réponses."
+        />
+        <ReglagesEcran ecran="campagnes" q={q} />
+      </div>
       <Section titre={`${liste.length} campagne${liste.length > 1 ? 's' : ''}`} id="titre-campagnes"
         action={<Link href="/campagnes/nouvelle" className="bouton bouton-principal">Nouvelle campagne</Link>}>
         {liste.length === 0

@@ -1,6 +1,6 @@
-// VUE CLIENT (lot C, 2026-11-19), partagée par /clients/[empreinte] et /clients/shopify/[id] : ce qui attend pour la cliente (la même lecture que
-// « Ce que le service attend » de Demandes, lib/demandes-base.ts lireAttentesDuService, réduite à ses demandes : sa réponse, Futurlog, un geste de
-// l'équipe, un événement, avec l'ancienneté) et ses fiches de remboursement réelles (store/remboursements.ts fichesDesDossiers), chacune en lien vers
+// VUE CLIENT (lot C, 2026-11-19), partagée par /clients/[empreinte] et /clients/shopify/[id] : ce qui attend pour la cliente (lib/demandes-base.ts
+// lireAttentesDeLaCliente : « Ce que le service attend » de Demandes réduit à ses demandes, plus celles « À vous de répondre » et celles que l'équipe suit
+// chez Futurlog, avec l'ancienneté) et ses fiches de remboursement réelles (store/remboursements.ts fichesDesDossiers), chacune en lien vers
 // sa demande. Lectures de la base seules ; une lecture en échec le dit en mots, la page se lit sans elle. Classes existantes (docs/design.md).
 import 'server-only';
 import Link from 'next/link';
@@ -8,7 +8,7 @@ import { AttentesConversation, anciennete } from './attentes-conversation.tsx';
 import { Marqueur, Section } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { base } from '../lib/base.ts';
-import { lireAttentesDuService, sujetsDesDossiers } from '../lib/demandes-base.ts';
+import { lireAttentesDeLaCliente, sujetsDesDossiers } from '../lib/demandes-base.ts';
 import { sujetAffiche } from '../lib/demandes.ts';
 import { nomDuLien } from '../lib/journal.ts';
 import { ATTENTES_CONVERSATION, FICHE_CLIENTE, REMBOURSEMENT } from '../lib/vocabulaire-equipe.ts';
@@ -54,14 +54,11 @@ export function SuiviClienteVue({ attentes, libelles, fiches, maintenant }: {
   );
 }
 
-// Les attentes du service réduites aux demandes de la cliente (jamais celles d'une autre).
-export const attentesDe = (l: readonly DossierEnAttente[], ids: readonly number[]): DossierEnAttente[] => { const garde = new Set(ids); return l.filter((a) => garde.has(a.dossierId)); };
-
-// Lecture pour une liste de demandes (celles de la cliente) : attentes du service réduites à ces demandes, sujets, fiches réelles.
+// Lecture pour une liste de demandes (celles de la cliente) : ce qui attend, sujets, fiches réelles.
 export async function SuiviCliente({ ids, maintenant }: { ids: readonly number[]; maintenant: Date }) {
   const { db } = base();
   const [attentes, fiches] = await Promise.all([
-    ids.length === 0 ? Promise.resolve([]) : lireAttentesDuService(db, maintenant).then((l) => attentesDe(l, ids)).catch(() => null),
+    lireAttentesDeLaCliente(db, ids, maintenant).catch(() => null),
     fichesDesDossiers(db, ids).catch(() => null),
   ]);
   const nommes = [...new Set([...(attentes ?? []).map((a) => a.dossierId), ...(fiches ?? []).map((f) => f.dossierId)])];

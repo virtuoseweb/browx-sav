@@ -540,6 +540,28 @@ export async function lireAttentesDuService(db: Pick<Db, 'select'>, maintenant: 
   ].sort((a, b) => a.depuis.getTime() - b.depuis.getTime() || a.dossierId - b.dossierId);
 }
 
+// ATTENTES-FICHE-1223 : la fiche d'une cliente dit aussi ce que l'onglet « En attente » montre ailleurs : ses demandes « À vous de répondre », et celles que
+// l'équipe a portées elle-même chez Futurlog (aucune réclamation du service, donc absentes de dossiersEnAttente). Sans elles, la fiche écrivait « Rien
+// n'attend pour elle » alors qu'une réponse était attendue. Une demande déjà nommée pour la même personne n'est pas répétée ; un e-mail ignoré n'y entre
+// jamais. `depuis` : le dernier message de la cliente ; pour Futurlog, notre dernier message au logisticien quand il existe.
+export async function lireAttentesDeLaCliente(db: Pick<Db, 'select'>, ids: readonly number[], maintenant: Date): Promise<DossierEnAttente[]> {
+  if (ids.length === 0) return [];
+  const garde = new Set(ids);
+  const ecritFuturlog = sql`(select max(coalesce("fm"."envoye_le", "fm"."cree_le")) from "tickets_manuels" "fm" where "fm"."dossier_id" = "dossiers"."id" and "fm"."statut" not in ('annule', 'echec'))`;
+  const [service, siennes] = await Promise.all([
+    lireAttentesDuService(db, maintenant).then((l) => l.filter((a) => garde.has(a.dossierId))),
+    db.select({ dossierId: dossiers.id, groupe: groupeEnBase(maintenant), demandeLe: dateDemandeEnBase.mapWith(enDate), futurlogLe: sql<Date>`coalesce(${ecritFuturlog}, ${dateDemandeEnBase})`.mapWith(enDate) })
+      .from(dossiers).where(and(inArray(dossiers.id, [...ids]), not(exclueEnBase))),
+  ]);
+  const vues = new Set(service.map((a) => `${a.dossierId}:${a.attenteDe}`));
+  const ajouts = siennes.flatMap((d): DossierEnAttente[] => {
+    const attenteDe = d.groupe === 'aVous' ? 'equipe' as const : d.groupe === 'futurlog' ? 'futurlog' as const : null;
+    if (attenteDe === null || vues.has(`${d.dossierId}:${attenteDe}`)) return [];
+    return [{ dossierId: d.dossierId, attenteDe, depuis: attenteDe === 'equipe' ? d.demandeLe : d.futurlogLe, gelee: false, source: 'liste' }];
+  });
+  return [...service, ...ajouts].sort((a, b) => a.depuis.getTime() - b.depuis.getTime() || a.dossierId - b.dossierId);
+}
+
 // ATTENTES-NOMS : empreinte et commande de quelques demandes (pour lire le nom de la cliente dans Shopify) ; jamais l'adresse.
 export function clientesDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<{ id: number; client: string | null; commande: string | null }[]> {
   if (ids.length === 0) return Promise.resolve([]);

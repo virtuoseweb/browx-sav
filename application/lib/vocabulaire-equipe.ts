@@ -864,6 +864,7 @@ export const ATTENTES_CONVERSATION = {
   nomEnCours: 'Recherche du nom',
   illisible: 'Les attentes du service n’ont pas pu être lues.',
   type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
+  votreReponse: 'Votre réponse', // ATTENTES-FICHE-1223 : une demande « À vous de répondre », sur la fiche de la cliente
   qui: { cliente: 'La cliente', futurlog: 'Futurlog', equipe: 'À vous', evenement: 'Le service' },
   prise: 'votre équipe s’en occupe',
   demande: 'Demande', // sujet inconnu : jamais un numéro de demande
@@ -905,6 +906,7 @@ export const DEMANDES = {
     libelle: 'Demandes non réglées',
     toutes: 'Toutes',
     seuil: (n: number) => `${n} ou plus`,
+    resume: (n: number) => `${n} demandes non réglées ou plus`,
     vide: (n: number) => `Aucune cliente n’a au moins ${n} demandes non réglées ici.`,
     videSujet: (n: number) => `Aucune demande sur ce sujet ici, parmi les clientes qui ont au moins ${n} demandes non réglées.`,
     // Limite connue, dite sous le contrôle : le compte se fait par adresse, ou par cliente Shopify retrouvée ; deux adresses reliées seulement par
@@ -2415,7 +2417,9 @@ export const GESTE = {
   // H13, fin : renvoi (constat sur la page d'une demande, n° d'un renvoi créé à la main, envoi en retard chez Futurlog).
   renvoi: {
     titre: 'Renvoyer des articles',
-    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le moi ici avec les articles à renvoyer. Je prépare le renvoi ; rien ne part sans les réglages de Réglages.',
+    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le-moi ici avec les articles à renvoyer.',
+    ensuite: { confirme: 'Je prépare le renvoi ; il attend ensuite votre clic sur « Créer le renvoi ».', auto: 'Je prépare le renvoi ; il peut ensuite partir seul, selon Réglages.' },
+    autres: 'Ajouter d’autres articles',
     constat: { futurlog_reconnait_erreur: 'Futurlog reconnaît l’erreur de préparation', perte_confirmee: 'Futurlog confirme la perte du colis' },
     reference: (i: number) => `Référence de l’article ${i}`,
     quantite: (i: number) => `Quantité de l’article ${i}`,

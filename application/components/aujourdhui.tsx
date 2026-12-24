@@ -536,19 +536,23 @@ function SqueletteListe() {
   return <Squelette lignes={3} hauteur={88} libelle={AUJOURDHUI.titreAVous} />;
 }
 
-// `reglages` (lot UI 8) : le bouton Réglages de l'écran se pose sous la salutation, comme sur les autres écrans (sous le titre), et non au-dessus.
+// `reglages` (lot UI 8) : le bouton Réglages de l'écran, à droite du titre comme sur les autres écrans (.entete-reglages, reglages.css).
 export function Aujourdhui({ role, prenom, maintenant, recents = false, reglages = null }: { role: Role; prenom: string | null; maintenant: Date; recents?: boolean; reglages?: ReactNode }) {
   return (
     <div className="aujourdhui">
-      <header className="aj-entete">
-        <h1 className="display-md">{salutation(prenom)}</h1>
-        <p className="aj-date"><time dateTime={maintenant.toISOString()}>{dateDuJour(maintenant)}</time></p>
-        {/* Passage forcé (PASSAGE-FORCE-1215) : relit Gmail, Futurlog et Shopify maintenant, avec l'écran de progression. */}
-        <form action={toutActualiser} className="aj-actualiser">
-          <BoutonAction className="bouton bouton-secondaire">Tout actualiser maintenant</BoutonAction>
-        </form>
-      </header>
-      {reglages}
+      <div className="entete-reglages">
+        <header className="aj-entete">
+          <div className="aj-titre">
+            <h1 className="display-md">{salutation(prenom)}</h1>
+            <p className="aj-date"><time dateTime={maintenant.toISOString()}>{dateDuJour(maintenant)}</time></p>
+          </div>
+          {/* Passage forcé (PASSAGE-FORCE-1215) : relit Gmail, Futurlog et Shopify maintenant, avec l'écran de progression. */}
+          <form action={toutActualiser} className="aj-actualiser">
+            <BoutonAction className="bouton bouton-secondaire">Tout actualiser maintenant</BoutonAction>
+          </form>
+        </header>
+        {reglages}
+      </div>
       <Suspense fallback={<Squelette lignes={2} hauteur={20} libelle="État du service" />}>
         <PhraseDuJour />
       </Suspense>

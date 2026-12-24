@@ -6,7 +6,7 @@ export const CONNAISSANCE = {
   menu: 'Base de connaissance',
   titre: 'Base de connaissance',
   ongletNavigateur: 'Base de connaissance',
-  intro: 'Base de connaissance pour répondre aux clientes. Seules les informations vérifiées servent. Ce qu’il ajoute arrive ici, à vérifier.',
+  intro: 'Le service s’en sert pour répondre aux clientes, sauf les informations marquées « Toujours l’équipe ». Ce qu’il trouve seul attend votre vérification.',
   ajouter: 'Ajouter une information',
   chargement: 'Chargement de la base de connaissance',
   chargementFiche: 'Chargement de l’information',

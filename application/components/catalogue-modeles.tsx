@@ -64,7 +64,7 @@ export function Catalogue({ lignes, filtre, valeursIllisibles = false }: { ligne
                       <span className="caption secondaire">{l.quand}</span>
                     </Link>
                     {estACompleter(l.manque) && (
-                      <div className="caption">
+                      <div className="caption ct-detail">
                         <span className="secondaire">{CATALOGUE_EQUIPE.manque}</span>
                         <ul className="ct-manques" data-manques={l.code}>
                           {l.manque.texte.map((v) => <li key={v.nom}>{`${v.description}, ${CATALOGUE_EQUIPE.dansLeTexte}`}</li>)}
@@ -73,7 +73,7 @@ export function Catalogue({ lignes, filtre, valeursIllisibles = false }: { ligne
                     )}
                     {/* Valeurs de condition et pièces jointes : pas encore saisissables ici, jamais comptées dans « À compléter » (revue de la tranche 3a). */}
                     {l.manque.condition.length > 0 && (
-                      <div className="caption" data-plus-tard={l.code}>
+                      <div className="caption ct-detail" data-plus-tard={l.code}>
                         <span className="secondaire">{CATALOGUE_EQUIPE.plusTardListe}</span>
                         <ul className="ct-manques">
                           {l.manque.condition.map((v) => <li key={v.nom}>{v.description}</li>)}

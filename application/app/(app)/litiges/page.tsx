@@ -81,7 +81,9 @@ export default async function PageLitiges({ searchParams }: { searchParams: Prom
     const garde = (s: readonly string[] | null) => (ouverts ?? []).filter((t) => s === null || s.includes(t.statut));
     const candidats = presente ? await (async () => propositionsLitiges(db, hacheurDeLEnvironnement().commande))().catch(() => null) : null;
     const etats = (...e: string[]) => (litiges ?? []).filter((l) => e.includes(l.etat));
-    const aReclamer = etats('a_reclamer');
+    const [aReclamer, reclames] = [etats('a_reclamer'), etats('reclame', 'accepte')];
+    // Une section vide n'a pas de titre : les phrases de ce qui est vide tiennent sur une ligne.
+    const vides = [candidats?.length === 0 ? LITIGES.videAVerifier : null, aReclamer.length === 0 ? LITIGES.videAReclamer : null, reclames.length === 0 ? LITIGES.videReclames : null].filter((x) => x !== null);
     corps = (
       <>
         <section className="section" aria-label={LITIGES.onglets.futurlog} data-litiges="tickets">
@@ -100,10 +102,11 @@ export default async function PageLitiges({ searchParams }: { searchParams: Prom
         {!presente ? <EtatVide>{LITIGES.indisponible}</EtatVide> : litiges === null ? illisible : (
           <>
             <TotauxLitiges litiges={litiges} />
-            <ListePropositions candidats={candidats} actions={ACTIONS} />
-            <SectionLitiges cle="a_reclamer" titre={LITIGES.aReclamer} vide={LITIGES.videAReclamer} litiges={aReclamer} actions={ACTIONS} />
+            {candidats?.length !== 0 && <ListePropositions candidats={candidats} actions={ACTIONS} />}
+            {aReclamer.length > 0 && <SectionLitiges cle="a_reclamer" titre={LITIGES.aReclamer} litiges={aReclamer} actions={ACTIONS} />}
             <TexteFuturlog litiges={aReclamer} />
-            <SectionLitiges cle="reclames" titre={LITIGES.reclames} vide={LITIGES.videReclames} litiges={etats('reclame', 'accepte')} actions={ACTIONS} />
+            {reclames.length > 0 && <SectionLitiges cle="reclames" titre={LITIGES.reclames} litiges={reclames} actions={ACTIONS} />}
+            {vides.length > 0 && <p className="secondaire marge-nulle" data-vide>{vides.join(' ')}</p>}
           </>
         )}
       </>

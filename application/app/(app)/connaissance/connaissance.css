@@ -25,9 +25,11 @@
 .kc-case { display: flex; gap: var(--e-2); align-items: flex-start; }
 .kc-deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--e-3); }
 .kc-formulaire .champ { height: 40px; width: 100%; }
+/* « Mettre au propre avec l'IA » : le bouton et sa phrase d'aide ne se touchent pas (`.dm-retouches` vient de demandes.css, absente ici). */
+.kc-formulaire [data-aide-fiche] { display: grid; gap: var(--e-1); }
 .kc-formulaire textarea.champ { height: auto; padding-top: var(--e-2); padding-bottom: var(--e-2); line-height: 20px; resize: vertical; }
 .kc-version-texte > summary { cursor: pointer; color: var(--body); }
-.kc-version-texte[open] { display: grid; gap: var(--e-2); }
+.kc-version-texte > :not(summary) { margin-top: var(--e-2); }
 .kc-version-texte p { white-space: pre-line; }
 .kc-sources li { overflow-wrap: anywhere; }
 .kc-details > summary { cursor: pointer; }

@@ -113,7 +113,7 @@ export function ModeleFuturlogChoix({ modeles, valeurs, ticket, produits, comman
           setAvant(null); setDit(null);
         }}>Revenir au texte d’avant</button>
       )}
-      <Link className="caption" href={`/modeles/futurlog${demande === undefined ? '' : `?demande=${demande}`}`} data-modifier-modeles-futurlog>Modifier ces réponses types</Link>
+      <Link className="caption dm-lien-detail" href={`/modeles/futurlog${demande === undefined ? '' : `?demande=${demande}`}`} data-modifier-modeles-futurlog>Modifier ces réponses types</Link>
       {dit !== null && <p className="caption secondaire marge-nulle dm-pleine" role="status">{dit}</p>}
       {promesse !== undefined && (
         <Suspense key={commande} fallback={<p className="caption secondaire marge-nulle dm-pleine">Lecture des produits de la commande…</p>}>

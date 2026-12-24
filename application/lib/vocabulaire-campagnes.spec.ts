@@ -54,7 +54,7 @@ describe('suggestions rendues', () => {
 
 describe('balises : aide et refus lisibles', () => {
   it('l\'aide liste les trois balises et ne promet plus « sans variable »', () => {
-    for (const b of ['{prenom}', '{numero_commande}', '{numero_suivi}']) assert.ok(BALISES_AIDE.libelle.includes(b), b);
+    for (const b of ['{prenom}', '{numero_commande}', '{numero_suivi}']) assert.ok(BALISES_AIDE.precision.includes(b), b);
     assert.doesNotMatch(`${BALISES_AIDE.libelle} ${BALISES_AIDE.precision}`, /sans variable/);
   });
   it('le formulaire utilise cette aide (plus de « sans variable »), le refus nouveau et la phrase de précision', () => {
@@ -63,6 +63,13 @@ describe('balises : aide et refus lisibles', () => {
     assert.match(src, /\{BALISES_AIDE\.precision\}/);
     assert.match(src, /refusCreation\(refus\)/);
     assert.doesNotMatch(src, /sans variable/);
+  });
+  it('envoi manuel coupé : le choix du type reste ouvert, seul le groupe du message se ferme', () => {
+    const src = readFileSync(new URL('../app/(app)/campagnes/campagne-client.tsx', import.meta.url), 'utf8');
+    const [types, suite] = [src.indexOf('<fieldset disabled={ferme || enCours}>'), src.indexOf('<fieldset className="rg-fieldset" disabled={bloque || enCours}>')];
+    assert.ok(types > 0 && suite > types, 'deux groupes, le choix du type d\'abord');
+    assert.equal(src.slice(types, suite).match(/type="radio" name="type"/g)?.length, 2);
+    assert.match(src, /const ferme = raison !== null \|\| nombre === 0;/);
   });
   it('le refus nouveau a sa phrase ; un autre code s\'affiche tel quel', () => {
     assert.match(refusCreation('balise_interdite'), /\{prenom\}.*\{numero_commande\}.*\{numero_suivi\}/);

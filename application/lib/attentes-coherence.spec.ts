@@ -9,10 +9,11 @@ import { after, before, describe, it } from 'node:test';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import * as s from '../../store/schema.ts';
+import { ticketsManuels } from '../../store/schema-fils.ts';
 import { conversations, etapesConversation } from '../../store/schema-conversations.ts';
 import { dossiersEnAttente } from '../../store/attentes.ts';
 import { lireJournal } from '../../store/journal-jour.ts';
-import { compterDemandes, demandesEnAttenteCliente, lireAttentesDuService, lireDemandes } from './demandes-base.ts';
+import { compterDemandes, demandesEnAttenteCliente, lireAttentesDeLaCliente, lireAttentesDuService, lireDemandes } from './demandes-base.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -123,5 +124,23 @@ describe('attentes : une définition, trois comptes égaux (ATTENTES-ONGLET-COHE
     assert.ok(l.some((x) => x.dossierId === id.reclamationAncienne && x.attenteDe === 'futurlog'), 'réclamation ouverte : attend Futurlog à J+40');
     const journal = await lireJournal(base.db, j(1), MAINTENANT, MAINTENANT, { attenteCliente: demandesEnAttenteCliente });
     assert.deepEqual(journal.attenteFuturlog.map((x) => x.dossierId), [id.reclamationAncienne], 'le Journal la compte aussi (jamais filtrée sur la durée)');
+  });
+
+  // ATTENTES-FICHE-1223 : la fiche d'une cliente écrivait « Rien n'attend pour elle » alors que sa demande était « À vous de répondre ».
+  it('fiche d’une cliente : ses demandes « À vous de répondre » et celles que l’équipe suit chez Futurlog, sans répétition', async () => {
+    const lire = async (...ids: number[]) => (await lireAttentesDeLaCliente(base.db, ids, MAINTENANT)).map((x) => [x.dossierId, x.attenteDe, x.source, x.depuis.getTime()]);
+    const aVous = id.etatPrecision!;
+    assert.deepEqual((await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1)).lignes.some((l) => l.id === aVous), true, 'la liste la montre « À vous de répondre »');
+    assert.ok(!(await lireAttentesDuService(base.db, MAINTENANT)).some((x) => x.dossierId === aVous), 'absente de l’onglet « En attente », inchangé');
+    assert.deepEqual(await lire(aVous), [[aVous, 'equipe', 'liste', j(1).getTime()]]);
+    assert.deepEqual(await lire(id.repondue!), [[id.repondue, 'cliente', 'liste', j(2).getTime()]], 'en attente de la cliente : une seule ligne');
+    assert.deepEqual(await lire(), []);
+    // L'équipe écrit elle-même à Futurlog : la demande attend Futurlog, depuis ce message, sans réclamation du service.
+    const [m] = await base.db.insert(ticketsManuels).values({ dossierId: aVous, commande: '#10050', sujet: 'Colis', texte: 'Bonjour', auteur: 'equipe@example.test', statut: 'envoye', creeLe: j(0.5), envoyeLe: j(0.5) }).returning();
+    try {
+      assert.deepEqual(await lire(aVous, id.repondue!), [[id.repondue, 'cliente', 'liste', j(2).getTime()], [aVous, 'futurlog', 'liste', j(0.5).getTime()]]);
+    } finally {
+      await base.sql`delete from tickets_manuels where id = ${m!.id}`;
+    }
   });
 });

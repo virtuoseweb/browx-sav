@@ -46,7 +46,7 @@ const fmtJourSemaine = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Pari
 // « 19 h 30 », « 11 h » (minutes nulles omises), toujours à l'heure de Paris.
 export function heureParis(d: Date): string {
   const [h, m] = fmtHeureParis.format(d).split(':');
-  return m === '00' ? `${Number(h)} h` : `${Number(h)} h ${m}`;
+  return m === '00' ? `${Number(h)}\u00a0h` : `${Number(h)}\u00a0h\u00a0${m}`;
 }
 const jourNum = (d: Date): number => Date.parse(`${fmtJourParis.format(d)}T00:00:00Z`) / 86_400_000;
 // « aujourd'hui à 19 h 30 », « demain à 11 h », « hier à 19 h 30 », « lundi à 11 h ».
@@ -59,10 +59,10 @@ export function momentParis(d: Date, maintenant: Date): string {
 export function dansCombien(ms: number): string {
   const min = Math.floor(ms / 60_000);
   if (min < 1) return 'dans moins d’une minute';
-  if (min < 60) return `dans ${min} min`;
+  if (min < 60) return `dans ${min}\u00a0min`;
   const h = Math.floor(min / 60);
   const r = min % 60;
-  return `dans ${h} h ${String(r).padStart(2, '0')}`;
+  return `dans ${h}\u00a0h\u00a0${String(r).padStart(2, '0')}`; // insécables : « 13 h 35 » ne se coupe pas dans le menu
 }
 
 export const DUREE_PASSAGE_EN_COURS_MS = 15 * 60_000;

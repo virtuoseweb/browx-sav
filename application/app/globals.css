@@ -284,7 +284,7 @@ a { color: var(--link-deep); text-decoration: none; }
 .onglet[aria-current='page'] { color: var(--ink); background: var(--canvas); border-color: var(--hairline); font-weight: 500; }
 /* Contrôle segmenté (période du canvas) : un filet autour, segments de 28 px, le segment courant en canvas-soft-2 et encre. Pas
    d'overflow-x : il rognerait le contour de focus. */
-.segmente { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--canvas); }
+.segmente { display: inline-flex; justify-self: start; max-width: 100%; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--canvas); }
 .segmente a {
   display: inline-flex; align-items: center; height: 28px; padding: 0 var(--e-3); border-radius: var(--r-xs); color: var(--body);
   transition: background-color 120ms, color 120ms;
@@ -432,6 +432,9 @@ td.td-court .rangee { flex-wrap: nowrap; }
 
 /* Formulaires d'action (Répondre, Relancer le flux, campagne) : champs empilés, une action ; état de retour au-dessus. */
 .formulaire { display: grid; gap: var(--e-3); }
+/* Un groupe désactivable n'a ni cadre ni retrait du navigateur ; `.rg-fieldset` espace ses lignes comme `.formulaire`. */
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rg-fieldset { display: grid; gap: var(--e-3); }
 .formulaire .bouton { justify-self: start; }
 .formulaire .bouton:disabled, .formulaire .champ:disabled { cursor: not-allowed; opacity: 0.5; }
 .champ-etiquete { display: grid; gap: var(--e-1); }
@@ -617,6 +620,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
   /* Règle commune des cibles tactiles (jeton --cible-tactile, gardée par lib/cibles-tactiles.spec.ts) : :where() garde la spécificité d'une classe, une règle de page
      plus précise la remplace. Les liens du texte courant restent en ligne : min-height n'y a pas d'effet. */
   .contenu :where(.bouton, .onglet, .filtre-case, .lien-bouton, .champ, .champ-filtre, summary, select, textarea, input:not([type='hidden'], [type='checkbox'], [type='radio'])) { min-height: var(--cible-tactile); }
+  /* Le titre d'un bloc replié reste au milieu de sa cible de 44 px (sinon un vide de 24 px s'ouvre sous lui). */
+  .contenu :where(summary) { align-content: center; }
   .filtre { flex: 1 1 100%; }
 
   /* Tableau empilé : une carte séparée par ligne (même motif que les tableaux des dossiers), chaque cellule précédée de son libellé
@@ -957,7 +962,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .liste-etapes .etape-faite .etape-marque { color: var(--success-deep); }
 .liste-etapes .etape-a_venir .etape-libelle { color: var(--body); opacity: .7; }
 .liste-etapes .etape-en_cours .etape-libelle { font-weight: 600; }
-.aj-actualiser { margin-block-start: 8px; }
+@media (max-width: 600px) { .aj-actualiser { margin-block-start: 8px; } }
 
 /* UI-1219 : un choix de période ou de vue fait de boutons montre lequel est en cours (il ne se distinguait pas des autres). */
 .bouton-secondaire[aria-current='page'] { background: var(--action-soft); color: var(--action-fort); border-color: var(--action); font-weight: 600; }
@@ -970,3 +975,17 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .horloge { display: grid; gap: 2px; margin: 0 0 var(--e-3); padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--canvas-soft-2); }
 .horloge-ligne { margin: 0; }
 .horloge-heure { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* Détails techniques (administration) : replié sous la page, filet en haut. Un seul motif pour tous les écrans (docs/design.md). */
+.dm-details { border-top: 1px solid var(--hairline); padding-top: var(--e-4); }
+.dm-details-resume {
+  list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); cursor: pointer; border-radius: var(--r-sm); color: var(--body);
+}
+.dm-details-resume::-webkit-details-marker { display: none; }
+.dm-details-resume::before {
+  content: ''; width: 6px; height: 6px; margin: 0 var(--e-1); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform 120ms; flex: none;
+}
+.dm-details[open] > .dm-details-resume::before { transform: rotate(45deg); }
+.dm-details-resume:hover { color: var(--ink); }
+.dm-details-corps { display: grid; gap: var(--e-6); padding-top: var(--e-4); }

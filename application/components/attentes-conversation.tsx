@@ -28,26 +28,31 @@ export function trierAttentes(l: readonly DossierEnAttente[], tri: string): Doss
 // `chargement` : lecture en cours (squelette) ; absent, null (Shopify sans réponse) ou une demande sans nom lu : son sujet en tête. Avec un nom, le
 // sujet passe après lui.
 // `cadre` (revue adverse du lot C) : `onglet` (Demandes, onglet « En attente de la cliente ») compte les demandes « Réponse de la cliente » sans les
-// lister (la liste juste dessous les montre déjà, une seule fois) et dit la définition ; `fiche` (fiche d'une cliente) liste tout, sans la phrase
-// sur l'onglet. `filtre` : un filtre de la page est actif ; le Journal du jour, sans filtre, n'est alors plus cité comme le même nombre.
+// lister (la liste juste dessous les montre déjà, une seule fois) et dit la définition ; `fiche` (fiche d'une cliente) liste tout, sans les comptes ni la
+// phrase sur l'onglet, et l'aide (Futurlog, la cliente) seulement si l'un des deux est attendu. `filtre` : un filtre de la page est actif ; le Journal du jour, sans filtre, n'est alors plus cité comme le même nombre.
 export function AttentesConversation({ attentes, maintenant, tri, libelles, noms, cadre = 'fiche', filtre = false }: { attentes: readonly DossierEnAttente[] | null; maintenant: Date; tri: string; libelles?: ReadonlyMap<number, string>; noms?: ReadonlyMap<number, string> | null | 'chargement'; cadre?: 'onglet' | 'fiche'; filtre?: boolean }) {
   if (attentes === null) return <p className="caption secondaire" data-attentes-illisibles>{ATTENTES_CONVERSATION.illisible}</p>;
   if (attentes.length === 0) return null;
   const par = new Map<DossierEnAttente['attenteDe'], number>();
   for (const a of attentes) par.set(a.attenteDe, (par.get(a.attenteDe) ?? 0) + 1);
   const listees = cadre === 'onglet' ? attentes.filter((a) => a.attenteDe !== 'cliente') : attentes;
+  const aide = cadre === 'onglet' || par.has('futurlog') || par.has('cliente');
   return (
     <section className="section" aria-label={ATTENTES_CONVERSATION.titre} data-attentes-conversation={cadre}>
-      <div className="dm-simule-bilan">
+      {/* FICHE-SANS-DOUBLON-1223 : sur la fiche, « Ses demandes » donne déjà les comptes juste au-dessus ; le titre seul, puis la liste. */}
+      {cadre === 'fiche' ? <>
+        <div className="entete-section"><h2 className="display-sm">{ATTENTES_CONVERSATION.titre}</h2></div>
+        {aide && <p className="caption secondaire marge-nulle" data-attentes-aide>{ATTENTES_CONVERSATION.aide}</p>}
+      </> : <div className="dm-simule-bilan">
         <h2 className="display-sm marge-nulle">{ATTENTES_CONVERSATION.titre}</h2>
         <dl className="dm-simule-comptes">
           {ORDRE.filter((t) => par.has(t)).map((t) => (
             <div key={t} data-attente-compte={t}><dt>{ATTENTES_CONVERSATION.type[t]}</dt><dd>{par.get(t)}</dd></div>
           ))}
         </dl>
-        {cadre === 'onglet' && <p className="caption secondaire marge-nulle" data-attentes-definition>{ATTENTES_CONVERSATION.definition(filtre)}</p>}
-        <p className="caption secondaire marge-nulle">{ATTENTES_CONVERSATION.aide}</p>
-      </div>
+        <p className="caption secondaire marge-nulle" data-attentes-definition>{ATTENTES_CONVERSATION.definition(filtre)}</p>
+        <p className="caption secondaire marge-nulle" data-attentes-aide>{ATTENTES_CONVERSATION.aide}</p>
+      </div>}
       {listees.length > 0 && <ul className="dm-lignes" aria-label={ATTENTES_CONVERSATION.legende}>
         {trierAttentes(listees, tri).map((a) => {
           const j = anciennete(a.depuis, maintenant);
@@ -59,7 +64,7 @@ export function AttentesConversation({ attentes, maintenant, tri, libelles, noms
                 <span className="dm-ligne-nom" data-nom-attente={nom ? '' : undefined}>
                   {nom === undefined ? <span className="squelette dm-squelette-nom" aria-label={ATTENTES_CONVERSATION.nomEnCours} /> : nom ?? sujet}
                 </span>
-                <span className="dm-ligne-sujet">{nom ? `${sujet} · ` : ''}{ATTENTES_CONVERSATION.type[a.attenteDe]}</span>
+                <span className="dm-ligne-sujet">{nom ? `${sujet} · ` : ''}{a.attenteDe === 'equipe' && a.source === 'liste' ? ATTENTES_CONVERSATION.votreReponse : ATTENTES_CONVERSATION.type[a.attenteDe]}</span>
                 <time className="dm-ligne-quand" dateTime={a.depuis.toISOString()} data-anciennete={j}>{ATTENTES_CONVERSATION.depuis(j)}</time>
                 <span className="dm-ligne-etat"><Marqueur famille={FAMILLE[a.attenteDe]}>{ATTENTES_CONVERSATION.qui[a.attenteDe]}</Marqueur></span>
                 {/* ATTENTES-LIGNE-390 : sur sa propre rangée, qui passe à la ligne au lieu d'être coupée au téléphone. */}
