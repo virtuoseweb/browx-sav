@@ -329,7 +329,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
   // dans Shopify en tête (état présent), gestes de la fenêtre, fiches d'essai à part ; aucun n° de commande, montant ni motif dans l'e-mail.
   it('remboursements : à valider en tête avec l’ancienneté, gestes de la fenêtre, essais à part, aucune donnée de la fiche dans l’e-mail', async () => {
     const { creerFiche, validerFiche, refuserFiche } = await import('./remboursements.ts');
-    await base.sql`truncate fiches_remboursement restart identity`;
+    await base.sql`truncate envois_manuels_remboursement, fiches_remboursement restart identity`;
     const d1 = await dossier({ majLe: DEBUT2 });
     const d2 = await dossier({ majLe: DEBUT2 });
     const d3 = await dossier({ majLe: DEBUT2 });
