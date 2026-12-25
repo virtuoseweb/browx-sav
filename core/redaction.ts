@@ -616,6 +616,8 @@ export const SYSTEME_REDACTION = [
   '- Si le fait lien_partage ou fichier_non_recu est fourni : écris toujours sa phrase, telle quelle, et cite ce fait. Elle répond aussi à une demande de numéro de',
   '  téléphone ou de WhatsApp.',
   '- Si le fait commande_connue est fourni : ne demande JAMAIS le numéro de commande, et n\'affirme rien de cette commande.',
+  '- Si ni commande_identifiee ni commande_connue n\'est fourni et que sa demande porte sur une commande déjà passée (adresse, point relais, annulation, colis,',
+  '  produit reçu) : demande son numéro de commande, dans la même phrase que le reste de ce qui manque.',
   '- Si le fait remboursement_annonce est fourni et que la cliente parle du remboursement : rassure-la avec cette phrase exacte, « Nous procédons bien au',
   '  remboursement de votre commande », et cite remboursement_annonce dans faits_cites. N\'écris jamais qu\'il est déjà fait, ni son montant, ni sa date ; si elle',
   '  conteste une partie (les frais de livraison par exemple), écris que nous vérifions ce point.',
@@ -1928,20 +1930,24 @@ export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' |
 // d'après l'état du matin) ou qui disent que nous vérifions le suivi sont retirées, le paragraphe vient avant la signature.
 // Le colis est l'objet direct du verbe : « nous vérifions votre demande de changement de livraison » ou « que votre colis est complet » répond à autre chose
 // et reste (le retrait a lieu après l'accord du juge : une phrase retirée à tort ferait taire la réponse à une seconde demande).
-const SUIVI_A_VERIFIER = /\b(?:verifi|regard|consult|surveill|suiv)\p{L}* (?:actuellement |bien |donc |aussi |attentivement |de pres |de notre cote )*(?:(?:aupres|avec) (?:du |le |de la )?(?:transporteur|livreur)|ou (?:en est|se trouve) |(?:le |la |l['’ ]|votre |son |ce |cette )?(?:(?:etat|statut|detail|situation|suivi|avancement) )?(?:du |de la |de l['’ ]|de |d['’ ])?(?:votre |ce |cette |son )?(?:suivi|transporteur|acheminement|colis|livraison)\b)/u;
+const SUIVI_A_VERIFIER = /\b(?:verifi|regard|consult|surveill|suiv)\p{L}* (?:actuellement |bien |donc |aussi |attentivement |de pres |de notre cote )*(?:(?:aupres|avec) (?:du |le |de la )?(?:transporteur|livreur)|ou (?:en est|se trouve) |(?:le |la |l['’ ]|votre |son |ce |cette )?(?:(?:etat|statut|detail|situation|suivi|avancement) )?(?:du |de la |de l['’ ]|de |d['’ ])?(?:votre |ce |cette |son )?(?:suivi|transporteur|acheminement|colis|livraison)\b|l['’ ]?(?:etat|avancement|expedition|preparation) de (?:votre |la |cette )?com+ande\b)/u;
 export function sansEtatDuColis(gabarit: string): string {
   const parle = (ph: string): boolean => affirmationsEtat(ph).length > 0 || SUIVI_A_VERIFIER.test(plie(ph));
   return gabarit.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => ph.trim() === '' || ph.includes('?') || !parle(ph)).join(' ').trimEnd())
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 // `document` (DOCUMENTS-IA-1223) : paragraphe du code (core/documents-ia.ts), ajouté de même ; il dit que le colis est indiqué livré, le gabarit n'en dit rien.
-export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[], suivi: string | null = null, document: string | null = null): string | null {
+// `tardive` (SPAM-REPOND-1225) : son message a plus de RETARD_MS sans réponse (sorti du Spam, repris) : le code s'excuse, sauf si le texte le fait déjà.
+export const RETARD_MS = 3 * 86_400_000;
+export const EXCUSE_RETARD = 'Nous vous prions de nous excuser pour notre réponse tardive.';
+export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[], suivi: string | null = null, document: string | null = null, tardive = false): string | null {
   if (!gabarit.startsWith(SALUTATION) || porteUnMarqueur(gabarit)) return null;
   if (filtreVoieC(gabarit, sansMarqueur(gabarit.slice(SALUTATION.length)), noms).length > 0) return null;
   if (/\{commande\}/.test(gabarit) && (commande === null || commande.trim() === '')) return null;
   const p = prenom?.trim() ?? '';
   const ajout = suivi ?? document;
-  const corps = (ajout === null ? gabarit : sansEtatDuColis(gabarit)).replace(SALUTATION, p === '' ? 'Bonjour,' : `Bonjour ${p},`).replaceAll('{commande}', commande?.trim() ?? '');
+  const retard = tardive && !/\b(?:excus|desol|tardi)/.test(plie(gabarit)) ? `\n\n${EXCUSE_RETARD}` : '';
+  const corps = (ajout === null ? gabarit : sansEtatDuColis(gabarit)).replace(SALUTATION, `${p === '' ? 'Bonjour,' : `Bonjour ${p},`}${retard}`).replaceAll('{commande}', commande?.trim() ?? '');
   if (/[{}[\]]/.test(corps)) return null;
   return `${corps}${ajout === null ? '' : `\n\n${ajout}`}\n\n${SIGNATURE_CODE}`;
 }

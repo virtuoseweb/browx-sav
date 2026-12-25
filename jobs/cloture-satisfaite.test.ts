@@ -78,7 +78,11 @@ describe('clôture des demandes satisfaites, sur base jetable', { skip: URL_BASE
     await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, etat, montant_propose_centimes, deja_rembourse_centimes) values (${b}, '#15433', 'annulation_avant_expedition', false, 'a_valider', 100, 0)`;
     await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
       select passage_id, fil_id, 'attente:x', 'v', 'exception', 'exception', '[]'::jsonb, 'reponse_attente_suite_equipe', 'R', false, dossier_id, now() from decisions where dossier_id = ${c}`;
-    await base.sql`update fils set dernier_auteur = 'service' where id = 'c'`; // la réponse du service annonce une suite que personne n'a encore faite
+    // c : la réponse est du service et annonce une suite que personne n'a encore faite.
+    await base.sql`update fils set dernier_auteur = 'service' where id = 'c'`;
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id, cree_le, envoye_le)
+      select passage_id, id, fil_id, message_gmail, 'T2', 'T2', '<c-auto@boite.test>', 'envoye', dossier_id, ${il(15).toISOString()}, ${il(15).toISOString()} from decisions where dossier_id = ${c} and message_gmail = 'c1'`;
+    await base.sql`delete from envois_manuels where dossier_id = ${c}`;
     assert.deepEqual((await candidatesACloturer(base.db, M)).map((x) => x.id), [], `a ${a}, b ${b}, c ${c}`);
     assert.deepEqual(await cloreSatisfaites(base.db, client, BOITE, M), {});
     assert.deepEqual([appels.length, await closes()], [0, []]);
