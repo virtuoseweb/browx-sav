@@ -1954,3 +1954,18 @@ Simon : « je vois pas la possibilité d'envoyer une pièce jointe à futurlog [
   passage, chaque pièce est relue et vérifiée avant l'appel ; une seule absente, illisible ou refusée arrête le message (« rien n'est parti »), jamais un « ci-joint » incomplet. Issue incertaine : jamais rejouée.
 - Non mesuré en réel : aucun appel avec `Attachments` n'a encore été fait. Le premier envoi de l'équipe sera ce premier appel.
 - Couleur : Brow.X à Futurlog en encre sur carte blanche, l'équipe à la cliente en vert. Le gras des gabarits de Futurlog (`**…**`) ne s'affiche plus en étoiles.
+
+## « À vous de répondre » seulement quand la cliente attend ; le reste dans « À confirmer » (`A-CONFIRMER-1225`, 2026-12-25)
+
+Simon : « certains fils où c'est traité par le service ne s'affichent pas comme traités […] parfois à vous de répondre indique quelque chose alors qu'il n'y a rien à répondre […] dans à confirmer devrait se retrouver les
+choses que le système n'a pas pu faire ».
+
+- **Mesure** (production, 37 « À vous de répondre ») : la cliente avait écrit en dernier dans 19, le service avait déjà répondu dans 14, l'équipe dans 4. Dans les 19, 3 n'étaient qu'un merci.
+- « À vous de répondre » : la cliente attend une réponse. « À confirmer » (nouveau groupe `aConfirmer`, SQL et fonction) : elle l'a, et il reste un geste annoncé par le service, ou une réponse à donner à Futurlog. Remplace
+  « la demande revient à l'équipe avec l'envoi » d'`ATTENTE-IA-1222` pour l'affichage seul : l'exception est toujours écrite avec l'envoi, elle se lit dans « À confirmer ». Résultat : 16 et 18, une réglée d'elle-même.
+- Un merci solde les questions d'avant **dans sa conversation** (il ne naît que si tout ce qu'elle a écrit depuis notre réponse est un merci) ; jamais une question restée dans une autre conversation. Affichage seul :
+  `cloture_sur_remerciement` ne change pas.
+- `REPONDUE-AVANT-LECTURE-1225` (861) : l'équipe avait répondu depuis l'application avant que le passage lise le message ; la réponse précédait donc la décision et ne comptait pas. Elle compte quand le dernier message de la
+  conversation est cet envoi.
+- La page « À confirmer » montre une carte par demande : ce qu'elle a écrit, ce que le service a répondu, le geste à faire (conseil gardé par le passage, sinon le sujet), « Répondre à la cliente » (l'action de la page d'une
+  demande, avec ses relectures et ses documents), « C'est fait ». Une demande qui a une fiche ouverte n'est pas répétée. Compteur du menu, lien d'Aujourd'hui et rappel après deux jours suivent la même lecture.

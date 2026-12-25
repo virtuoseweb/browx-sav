@@ -102,12 +102,16 @@ export const sourceDateEnBase = sql.raw(`(case when ${dateMessageClienteSql} is 
 //   - un geste : la réponse du service est partie et annonce une suite, ou Futurlog a écrit par e-mail. La cliente n'attend pas de réponse : groupe « À confirmer » ;
 //   - un merci seul : rien à répondre, quel que soit le réglage de clôture (qui décide, lui, de ce que fait le moteur).
 export const MOTIFS_GESTE = ['reponse_attente_suite_equipe', 'mail_futurlog_a_lire'] as const;
-export const MOTIFS_MERCI = ['remerciement_apres_reponse', 'suite_remerciement', 'cloture_formule'] as const;
+export const MOTIFS_MERCI = ['remerciement_apres_reponse', 'suite_remerciement'] as const;
 const listeMotifs = (m: readonly string[]): SQL => sql.join(m.map(litteral), sql`, `);
 const exceptionOuverte = (motifs: SQL): SQL<boolean> =>
   sql<boolean>`exists (select 1 from ${decisions} where ${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${motifs} and ${exceptionNonTraitee})`;
+// Un merci lu plus tard dans la MÊME conversation solde ses messages d'avant : ces motifs ne naissent que si chaque message depuis notre réponse est un merci (core/route.ts
+// merciApresReponse, lecture de la suite). Jamais ceux d'une autre conversation de la demande : une question restée sans réponse ailleurs attend toujours.
+const mercisApres = sql`exists (select 1 from "decisions" "dmc" where "dmc"."fil_id" = ${decisions.filId} and "dmc"."dossier_id" = ${DOSSIER} and "dmc"."motif" in (${listeMotifs(MOTIFS_MERCI)})
+  and "dmc"."decide_le" >= ${decisions.decideLe} and ${sql.raw(routeurSql('dmc'))})`;
 // Une décision « à vous » en attente sur la demande : la cliente attend une réponse.
-export const exceptionEnAttenteEnBase = exceptionOuverte(sql`${decisions.motif} not in (${listeMotifs([...MOTIFS_GESTE, ...MOTIFS_MERCI])})`);
+export const exceptionEnAttenteEnBase = exceptionOuverte(sql`${decisions.motif} not in (${listeMotifs([...MOTIFS_GESTE, ...MOTIFS_MERCI])}) and not ${mercisApres}`);
 export const gesteEnAttenteEnBase = exceptionOuverte(sql`${decisions.motif} in (${listeMotifs(MOTIFS_GESTE)})`);
 
 // Close : la règle d'estClos (store/dossiers.ts closEnSql) : clos_le posé, ou 30 jours sans activité SANS réclamation Futurlog ouverte (G13,
@@ -287,7 +291,7 @@ export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
   const merci = f.merciEnDernier === true;
   const repondue = f.repondueDansGmail || f.repondueAvantLecture === true;
   const agi = repondue || f.futurlogDepuis === true; // nous avons répondu, ou écrit à Futurlog, depuis le message
-  if (f.envoiIncertain || (f.exceptionEnAttente && !agi && !merci)) return 'aVous';
+  if (f.envoiIncertain || (f.exceptionEnAttente && !agi)) return 'aVous';
   if (f.gesteEnAttente === true && !agi && f.apresCloture !== 'cliente') return 'aConfirmer';
   if (f.apresCloture === 'cliente') return merci ? 'reglees' : 'aVous';
   if (f.apresCloture === 'futurlog') return f.futurlogARepondu === true ? 'aConfirmer' : 'futurlog';
@@ -317,7 +321,7 @@ const groupeSelon = (maintenant: Date, futurlog: boolean): SQL<GroupeDemandes> =
   const apresFuturlog = futurlog ? sql`(case when ${futurlogARepondu} then 'aConfirmer' else 'futurlog' end)` : sql`'reglees'`;
   const agi = sql`(${repondueDansGmailEnBase} or ${repondueAvantLectureEnBase} or ${depuis})`;
   return sql<GroupeDemandes>`(case
-  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${agi} and not ${merciEnDernierEnBase}) then 'aVous'
+  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${agi}) then 'aVous'
   when ${gesteEnAttenteEnBase} and not ${agi} and ${suiteApresClotureEnBase} is distinct from 'cliente' then 'aConfirmer'
   else coalesce((case ${suiteApresClotureEnBase} when 'cliente' then (case when ${merciEnDernierEnBase} then 'reglees' else 'aVous' end) when 'futurlog' then ${apresFuturlog} when 'equipe' then 'attente' end), (case
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'

@@ -479,6 +479,21 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     };
     const lire = async (id: number) => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!.g;
     assert.equal(await lire(await poser('merci', 'remerciement_apres_reponse', 'cliente', h(3.5))), 'attente');
+    // Une question laissée à l'équipe, puis un merci : soldée dans la même conversation (merci après notre réponse), toujours due si le merci est dans une autre.
+    const [p2] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(2), fin: h(2), comptes: {} }).returning();
+    const merciSur = (dossierId: number, filId: string) => db.insert(s.decisions).values({
+      passageId: p2!.id, filId, messageGmail: `mm-${filId}`, versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null,
+      actions: [], motif: 'remerciement_apres_reponse', regle: '§test', urgente: false, dossierId, decideLe: h(2),
+    });
+    const meme = await poser('meme', 'intention_autre_sav', 'cliente', h(3.5));
+    assert.equal(await lire(meme), 'aVous');
+    await merciSur(meme, 'fil-meme');
+    assert.equal(await lire(meme), 'attente', 'le merci solde la question de sa conversation');
+    const autre = await poser('autre-fil', 'intention_autre_sav', 'cliente', h(3.5));
+    await db.insert(s.fils).values({ id: 'fil-autre-merci', etat: 'HUMAIN', dernierAuteur: 'cliente', dernierMessageLe: h(2.5), dernierAuteurReleveLe: MAINTENANT });
+    await db.insert(s.dossiersFils).values({ dossierId: autre, filId: 'fil-autre-merci' });
+    await merciSur(autre, 'fil-autre-merci');
+    assert.equal(await lire(autre), 'aVous', 'un merci ailleurs ne cache pas une question sans réponse');
     const avant = await poser('avant', 'fil_humain', 'service', h(5));
     assert.equal(await lire(avant), 'aVous', 'témoin : le dernier message n\'est pas une réponse connue de l\'équipe');
     await db.insert(s.envoisManuels).values({

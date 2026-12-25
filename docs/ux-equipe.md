@@ -198,9 +198,12 @@ par sujet (`application/lib/vocabulaire-synthese.ts`, `A_DECIDER`) : elle nomme 
 
 **Contenu.**
 - Recherche par nom, e-mail ou n° de commande [existe].
-- Un contrôle segmenté : À vous de répondre, À la cliente de répondre, Traitées par le service, Réglées, et Autres demandes quand cet onglet n'est
+- Un contrôle segmenté : À vous de répondre, À confirmer, À Futurlog de répondre, À la cliente de répondre, Traitées par le service, Réglées, et Autres demandes quand cet onglet n'est
   pas vide (le « reste » ne se cache plus). Chaque demande est dans un seul onglet (`groupeDemande`, `lib/demandes-base.ts`, première règle qui s'applique) :
-  1. À vous de répondre : règle de référence, inchangée (envoi d'issue inconnue, exception du jour sans suite, prise par « Je m'en occupe », réponse prévue sans suite) ;
+  1. À vous de répondre : la cliente attend une réponse (envoi d'issue inconnue, exception du jour sans suite, prise par « Je m'en occupe », réponse prévue sans suite). Depuis `A-CONFIRMER-1225` (2026-12-25), une
+     demande déjà répondue où il reste un geste, un simple merci et une question de Futurlog n'y sont plus ;
+     « À confirmer », juste après : la cliente a sa réponse, il reste un geste de l'équipe (le service a annoncé une suite, `reponse_attente_suite_equipe`), ou Futurlog attend une réponse. Mêmes demandes en tête de la page
+     « À confirmer » (`lib/a-confirmer.ts`), sauf celles qui y ont déjà leur fiche ;
   2. Réglées : close, ou dernière décision marquée « C'est réglé » ;
   3. Traitées par le service : la dernière décision du routeur avait choisi une réponse type ou une réclamation, ou le service a une réponse partie ou prévue
      (`envois`) ou une réclamation Futurlog prévue ou ouverte (`tickets`), ou la ligne d'ombre de la DERNIÈRE décision du routeur de la demande (`routes_ombre`, `decision_id` égal à cette

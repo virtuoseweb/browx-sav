@@ -82,7 +82,7 @@ set -u
 # QUESTION-EN-PLUS-1223, FICHIER-NON-RECU-1223 : jobs/parcours/documents-ia.test.ts 15 -> 17, deux cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2698 + 4 = 2702.
 # SUITES-JAMAIS-DEUX-REPONSES, SUITES-RESERVATION-REELLE : fichier neuf jobs/parcours/suites-envoi.test.ts 8, un cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2702 + 9 = 2711.
 # SYNTHESE-TOURNEE-1224 : fichier neuf application/lib/synthese-base.spec.ts 4 ; MIN_TOTAL 2711 + 4 = 2715.
-MIN_TOTAL=2719
+MIN_TOTAL=2721
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -98,7 +98,7 @@ plancher_de() {
     application/lib/echanges-base.spec.ts) echo 8 ;;
     application/lib/avis-action.spec.ts) echo 6 ;;
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
-    application/lib/demandes-base.spec.ts) echo 16 ;;
+    application/lib/demandes-base.spec.ts) echo 18 ;;
     application/lib/droits-geste.spec.ts) echo 13 ;;
     application/lib/droits-marche-flux.spec.ts) echo 3 ;;
     application/lib/droits-reglages-actions.spec.ts) echo 10 ;;

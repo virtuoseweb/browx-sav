@@ -410,7 +410,8 @@ describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => 
     assert.equal(groupeDemande({ ...rien, futurlogARepondu: true, exceptionEnAttente: true }), 'aVous');
   });
   it('A-CONFIRMER-1225 : un merci n’attend aucune réponse ; il ne cache ni un geste, ni un envoi incertain', () => {
-    assert.equal(groupeDemande({ ...rien, exceptionEnAttente: true, merciEnDernier: true }), 'attente');
+    assert.equal(groupeDemande({ ...rien, exceptionEnAttente: true, merciEnDernier: true }), 'aVous', 'une question d’une autre conversation attend toujours (exceptionEnAttente ignore celles que le merci solde)');
+    assert.equal(groupeDemande({ ...rien, merciEnDernier: true }), 'attente');
     assert.equal(groupeDemande({ ...rien, merciEnDernier: true, serviceARepondu: true }), 'traitees');
     assert.equal(groupeDemande({ ...rien, merciEnDernier: true, close: true, apresCloture: 'cliente' }), 'reglees');
     assert.equal(groupeDemande({ ...rien, merciEnDernier: true, gesteEnAttente: true }), 'aConfirmer');
