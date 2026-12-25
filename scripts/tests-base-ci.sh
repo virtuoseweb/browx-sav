@@ -199,6 +199,7 @@ plancher_de() {
     store/empreintes-reliees-base.test.ts) echo 3 ;;
     store/enquetes.test.ts) echo 14 ;;
     store/journal-jour.test.ts) echo 15 ;;
+    application/lib/synthese-base.spec.ts) echo 3 ;;
     store/valeurs.test.ts) echo 11 ;;
     store/envois-manuels.test.ts) echo 14 ;;
     store/gestes.test.ts) echo 32 ;;

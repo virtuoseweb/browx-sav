@@ -72,6 +72,16 @@ Si vous avez répondu dans Gmail, la ligne porte « Vous avez répondu dans Gmai
 
 Si rien ne vous attend : « Rien ne vous attend. Je vous préviens ici dès qu’une cliente a besoin de vous. »
 
+### La synthèse de la tournée
+
+En haut de la page, la carte « Synthèse de la dernière tournée » donne ses chiffres. « Voir la synthèse » ouvre le détail :
+
+- **À valider** : les remboursements, actions et réclamations qui attendent votre accord en ce moment. Le lien ouvre l’écran où vous validez.
+- **À vous de répondre ou de décider** : pour chaque demande, ce que la cliente veut, ce que le service a répondu ou pourquoi il n’a pas répondu, et ce qu’il vous reste à faire. Les étiquettes « Réclamation » et « Remboursement » signalent une décision à prendre.
+- **Traitées par le service** et **Avancées depuis** : rien à faire.
+
+La page ne fait rien partir. « Tournée précédente » et « Tournée suivante » changent de tournée.
+
 ### Le journal du jour
 
 Sous « Depuis 24 h », le lien « Voir le journal du jour : tout ce que le service a fait » ouvre le journal.

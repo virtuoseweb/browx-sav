@@ -54,6 +54,11 @@ import { LienRemboursements } from './fiche-remboursement.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
 import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
 import { filDejaLu, sujetAffiche, titreDate } from '../lib/demandes.ts';
+import { derniereTournee, lireSynthese, lireValidations } from '../lib/synthese-base.ts';
+import { dateTournee } from '../lib/synthese.ts';
+import { SYNTHESE } from '../lib/vocabulaire-synthese.ts';
+import { ChiffresSynthese } from './synthese-tournee.tsx';
+import './synthese-tournee.css';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
 import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, REMBOURSEMENT, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
 import { raisonExacte, sujetAffine, CLIENTE_A_REECRIT } from '../lib/vocabulaire-categories.ts';
@@ -443,6 +448,31 @@ async function LienRemboursementsAujourdhui() {
   return <LienRemboursements n={n} />;
 }
 
+// --- Synthèse de la dernière tournée (SYNTHESE-TOURNEE-1224) : ses chiffres, ce qui attend un accord, et la page qui détaille demande par demande. Aucune
+// tournée : aucun bloc ; lecture en échec : dite.
+async function BlocSynthese() {
+  const { db } = base();
+  const maintenant = new Date();
+  try {
+    const tournee = await derniereTournee(db);
+    if (tournee === null) return null;
+    const synthese = await lireSynthese(db, tournee.id, maintenant);
+    const validations = await lireValidations(db, maintenant).catch(() => null);
+    return (
+      <section className="sy-bloc" aria-labelledby="titre-synthese" data-bloc="synthese">
+        <h2 id="titre-synthese" className="display-sm">{SYNTHESE.titreAujourdhui}</h2>
+        <p className="secondaire">{SYNTHESE.tournee(dateTournee(tournee.debut))}</p>
+        {tournee.echec && <p className="message-etat etat-attention" role="status">{SYNTHESE.enEchec}</p>}
+        <ChiffresSynthese s={synthese} />
+        {validations === null ? <p>{SYNTHESE.validerIllisible}</p> : validations.length > 0 && <p className="fort" data-synthese="valider">{SYNTHESE.aValider(validations.length)}</p>}
+        <Link href="/synthese" className="bouton bouton-secondaire" data-lien="synthese">{SYNTHESE.voir}</Link>
+      </section>
+    );
+  } catch {
+    return <p className="message-etat etat-attention" role="status" data-bloc="synthese">{SYNTHESE.illisible}</p>;
+  }
+}
+
 // --- Actions à confirmer (H12 b, lot F) : « 2 actions à confirmer » dans « À vous », seulement quand une fiche réelle attend un clic ; lecture en
 // échec : dite (components/fiche-geste.tsx LienGestes).
 async function LienGestesAujourdhui() {
@@ -555,6 +585,9 @@ export function Aujourdhui({ role, prenom, maintenant, recents = false, reglages
       </div>
       <Suspense fallback={<Squelette lignes={2} hauteur={20} libelle="État du service" />}>
         <PhraseDuJour />
+      </Suspense>
+      <Suspense fallback={<Squelette lignes={1} hauteur={150} libelle={SYNTHESE.chargement} />}>
+        <BlocSynthese />
       </Suspense>
 
       <section className="section aj-a-vous" aria-labelledby="titre-a-vous">

@@ -4,7 +4,7 @@
 // indisponible (non configuré, délai, refus) : `null`, l'empreinte courte reste affichée par l'appelant.
 import 'server-only';
 import { desc, inArray } from 'drizzle-orm';
-import { decisions } from '../../store/schema.ts';
+import { decisions, dossiers } from '../../store/schema.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { base } from './base.ts';
 import { lireNomsClients, lireNomsDesFils, lireNomsParIds, nomDeLaClienteDansLeFil } from './lecture-directe.ts';
@@ -13,6 +13,7 @@ import type { NomDeClient } from './lecture-directe.ts';
 import { identitesParEmpreintes } from '../../store/identite.ts';
 import { garderLecture, lireLecturesGardees } from '../../store/lectures-gardees.ts';
 import { FRAICHEUR_LECTURE_MS } from './lecture-gardee.ts';
+import { nomCourt } from './demandes.ts';
 import { cleNomCliente, fusionnerIdentites, nomUtilisable } from './nom-affiche.ts';
 
 export type { NomsClients } from './nom-affiche.ts';
@@ -157,3 +158,12 @@ export const nomsDesClientes = (clientes: Map<number, ClienteDeDecision>): Promi
 
 // Nom affiché d'une cliente (lot U1) : lib/nom-affiche.ts (fonction pure, testée), réexportée ici pour les pages.
 export { nomAffiche } from './nom-affiche.ts';
+
+// Nom court de la cliente de chaque demande (journal du jour, synthèse d'une tournée) : l'empreinte du demandeur et le n° de commande du dossier, une lecture
+// groupée pour la page.
+export async function nomsDesDemandes(ids: number[]): Promise<Map<number, string | null>> {
+  if (ids.length === 0) return new Map();
+  const lignes = await base().db.select({ id: dossiers.id, hache: dossiers.demandeurHache, commande: dossiers.commande }).from(dossiers).where(inArray(dossiers.id, ids));
+  const noms = await nomsDesClientes(new Map(lignes.map((l) => [l.id, { empreinte: l.hache, numeros: l.commande === null ? [] : [l.commande] }])));
+  return new Map(lignes.map((l) => [l.id, l.hache === null || noms === null ? null : nomCourt(noms[l.hache]?.nom)]));
+}
