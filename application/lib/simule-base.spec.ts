@@ -276,7 +276,7 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     await base.sql`delete from simulations`;
     const sans = await compterDemandes(base.db, null, MAINTENANT);
     assert.deepEqual(avec, sans);
-    assert.deepEqual(Object.keys(avec).sort(), ['aVous', 'attente', 'autre', 'futurlog', 'reglees', 'traitees']);
+    assert.deepEqual(Object.keys(avec).sort(), ['aConfirmer', 'aVous', 'attente', 'autre', 'futurlog', 'reglees', 'traitees']);
     // Une demande n'a qu'un groupe : la somme des groupes est le nombre de demandes hors e-mails ignorés (15 demandes, une ignorée), quel que soit l'onglet Simulé.
     const [{ n }] = await base.sql`
       select count(*)::int as n from dossiers dd
