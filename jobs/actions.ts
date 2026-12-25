@@ -311,7 +311,8 @@ export interface OutilsEcriture {
   suivi(commande: string): Promise<SuiviRelu | null>; // suivi Futurlog relu à l'exécution (T10 à T13, T16) ; null : commande absente (suiviDe)
   creerTicket(d: DemandeTicket): Promise<{ ticket: string; logId: number | null }>;
   // Relance d'un ticket ouvert (ReplySupportRequest, décision de Brow.X du 2026-11-30, relancerFuturlog). Absent : aucune relance réelle (comptée).
-  repondreTicket?(ticket: string, message: string): Promise<{ logId: number | null }>;
+  // `pieces` (PIECES-FUTURLOG-1225) : preuves jointes à la réponse.
+  repondreTicket?(ticket: string, message: string, pieces?: PieceTicket[]): Promise<{ logId: number | null }>;
   // F2, F3 : contenu d'une pièce validée, relu dans Gmail juste avant le ticket (attachments.get, GET seul, borné à `max` octets). Absent : la
   // pièce est illisible, aucun ticket.
   lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
@@ -3403,7 +3404,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function traiterTicketsManuels(): Promise<void> {
     if (o.ticketsManuels === undefined) return;
     const repondre = o.outils.repondreTicket;
-    const outils = repondre === undefined ? null : { creerTicket: (d: DemandeTicket) => o.outils.creerTicket(d), repondreTicket: (t: string, m: string) => repondre(t, m) };
+    const outils = repondre === undefined ? null : {
+      creerTicket: (d: DemandeTicket) => o.outils.creerTicket(d), repondreTicket: (t: string, m: string, pieces: PieceTicket[]) => repondre(t, m, pieces),
+      lireFil: (id: string) => o.outils.lireFil(id), ...(o.outils.lirePiece === undefined ? {} : { lirePiece: o.outils.lirePiece }),
+    };
     for (const [k, n] of Object.entries(await envoyerTicketsManuels(o.ticketsManuels, outils, journal))) comptes[k] = (comptes[k] ?? 0) + n;
   }
 
@@ -3952,7 +3956,7 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
       },
       suivi: lecteurSuivi(() => lireExpeditions(a.futurlog, new Date(Date.now() - FENETRE_JOURS * JOUR_MS))),
       creerTicket: (d) => creerTicket(a.futurlog, d),
-      repondreTicket: (ticket, message) => repondreTicket(a.futurlog, ticket, message),
+      repondreTicket: (ticket, message, pieces) => repondreTicket(a.futurlog, ticket, message, pieces),
       lirePiece: (messageId, attachmentId, max) => getAttachment(token, messageId, attachmentId, max),
       horloge: () => new Date(),
       attendre: (ms) => new Promise((r) => setTimeout(r, ms)),

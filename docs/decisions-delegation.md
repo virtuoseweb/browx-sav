@@ -1580,7 +1580,7 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   l'exception `reponse_attente_suite_equipe`, la demande revient dans « À vous de répondre », et l'équipe peut répondre derrière. Les réponses parties avant la mise en production ne sont pas reprises.
 - `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
   partie ou prévue, et ne dit plus « la demande vous attend ».
-- Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
+- Couleurs : ceux de Futurlog en orange ; nos messages à Futurlog en retrait, en vert jusqu'au 2026-12-25, en encre sur carte blanche depuis (`PIECES-FUTURLOG-1225`). Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
 - `LIVRAISON-APRES-REPONSE-1222` (« il se sert pas des informations qu'il obtient lors de ses passages ») : le service avait répondu à une question de suivi, le transporteur livre ensuite : au passage
   qui le voit, la cliente reçoit un court message, « indiqué comme livré », avec le lien de suivi (`store/livraison-annoncee.ts`). Texte fixe sans IA, une fois par réponse suivie, état relu à l'envoi.
   Jamais si l'équipe a répondu ou repris la conversation, si la cliente a réécrit, si sa demande n'est pas une question de suivi, ni pour une livraison vue il y a plus de trois jours.
@@ -1940,3 +1940,17 @@ Trouvé en relisant les demandes laissées à l'équipe par le passage réel du 
   fermée : la remarque, l'avis, la suggestion ou le ressenti est le seul objet de la phrase, nu ou portant sur les prix. Une demande, une adresse, un retour, un « avis de passage », un autre sujet (« sur l'article manquant ») ou un
   verbe d'action, seuls ou à côté de l'avis, restent à l'équipe.
 - `SUFFIXE_REPRISE` passe à `+reprise6` : les demandes éligibles encore sans réponse sont relues une fois après la mise en production.
+
+## Pièces de la cliente jointes aux messages pour Futurlog (893, 2026-12-25)
+
+Simon : « je vois pas la possibilité d'envoyer une pièce jointe à futurlog […] la cliente envoie ses preuves, le service devrait être capable de se servir de ses preuves pour les échanger avec futurlog ».
+
+- **Cause** : l'API les acceptait, notre code non. La documentation de Futurlog, relue ce jour, admet `Attachments` à l'ouverture d'un ticket et dans une réponse (10 fichiers de 10 Mo, 50 Mo en tout) ; le
+  dépôt gardait l'ancienne règle (3 fichiers de 5 Mo, aucune pièce en réponse), et la file des messages de l'équipe n'en transmettait aucune.
+- `PIECES-FUTURLOG-1225` : les deux formulaires Futurlog d'une demande listent les pièces de **toutes** les conversations de la cliente (60 jours), chacune avec « Ouvrir ». Une vidéo, un HEIC ou une pièce de plus de 10 Mo
+  reste listée avec sa raison. Quand le ticket attend notre réponse et que le dernier message de Futurlog demande des preuves (`core/preuves-futurlog.ts`, liste fermée : 25 messages sur 685), elles sont cochées d'office et le
+  texte est prérempli ; rien ne part sans le clic « Envoyer à Futurlog ».
+- **Sûreté** : la page ne poste que des empreintes, retrouvées côté serveur parmi les pièces de cette cliente. La base ne garde que l'endroit où relire la pièce dans Gmail (migration 0106), jamais son nom ni ses octets. Au
+  passage, chaque pièce est relue et vérifiée avant l'appel ; une seule absente, illisible ou refusée arrête le message (« rien n'est parti »), jamais un « ci-joint » incomplet. Issue incertaine : jamais rejouée.
+- Non mesuré en réel : aucun appel avec `Attachments` n'a encore été fait. Le premier envoi de l'équipe sera ce premier appel.
+- Couleur : Brow.X à Futurlog en encre sur carte blanche, l'équipe à la cliente en vert. Le gras des gabarits de Futurlog (`**…**`) ne s'affiche plus en étoiles.

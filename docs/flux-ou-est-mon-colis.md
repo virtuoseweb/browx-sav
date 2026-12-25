@@ -131,9 +131,9 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
 - Les réponses sont toujours en HTTP 200 : le succès se déduit de l'absence de l'objet `Error` (`Message`, `Code`, `Data`).
   Conserver `LogId` pour tout échange avec le support Futurlog.
 - **Création** : `POST /v2/Support/CreateSupportRequest/{merchantCode}`, corps `SupportTicket` :
-  `Subject` (≤ 200 car.), `Message` (≤ 10 000 car.), `Attachments` (≤ 3 fichiers de 5 Mo), `LinkedEntities`
+  `Subject` (≤ 200 car.), `Message` (≤ 10 000 car.), `Attachments` (≤ 10 fichiers de 10 Mo, 50 Mo en tout ; png, jpg, pdf, csv, txt : relu le 2026-12-25), `LinkedEntities`
   (`Reference`, `Type` = `order` …). Retourne le n° du ticket : à stocker.
-- **Relance** : `POST /v2/Support/ReplySupportRequest/{merchantCode}` (`TicketId`, `Message`). Une réponse rouvre un ticket résolu ;
+- **Relance** : `POST /v2/Support/ReplySupportRequest/{merchantCode}` (`TicketId`, `Message`, `Attachments` aux mêmes bornes). Une réponse rouvre un ticket résolu ;
   un ticket clos est refusé.
 - **Pas de lecture de ticket** dans la doc, **pas de webhook** : tout est en interrogation (pull ; lecture par le portail : §6 bis). Conséquences :
   l'état « ticket déjà ouvert » vient uniquement de notre base (source de vérité, à sauvegarder) ;
