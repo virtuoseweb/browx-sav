@@ -63,8 +63,8 @@ describe('relances Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     mailsLus: true, depuis: maintenant, maintenant, piste: 'reelle', reglages: R, passageId: passage, codeModele: 'F8', modeleEmpreinte: 'e', ...o,
   });
 
-  it('réglages : défauts (ouvert, 4 jours, 10), valeur illisible coupe ; candidats : F1 à F3 `cree` avec n° seulement', async () => {
-    assert.deepEqual(await lireReglagesRelance(base.db), R);
+  it('réglages : défauts (ouvert, 5 jours, 10), valeur illisible coupe ; candidats : F1 à F3 `cree` avec n° seulement', async () => {
+    assert.deepEqual(await lireReglagesRelance(base.db), { ...R, delaiJours: 5 });
     await base.sql`insert into parametres (cle, valeur) values ('delai_relance_futurlog_jours', 'quatre')`;
     assert.equal((await lireReglagesRelance(base.db)).active, false);
     const bon = await ticket();
@@ -173,25 +173,25 @@ describe('relances Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       await e.relancerFuturlog!({ mailsLus: true, depuis: maintenant });
       return e.comptes;
     };
-    // Réglages par défaut (envoi_actif absent = coupé) : même un passage en envoi ne fait qu'une simulation.
-    await portail('400001', jourA(4));
-    assert.equal((await passer(jourA(4), 'envoi')).relances_futurlog_simulees, 1);
+    // Délai par défaut : 5 jours, le samedi 5 exclu, donc le lundi 7. Réglages par défaut (envoi_actif absent = coupé) : même un passage en envoi ne fait qu'une simulation.
+    await portail('400001', jourA(7));
+    assert.equal((await passer(jourA(7), 'envoi')).relances_futurlog_simulees, 1);
     assert.equal(appels.length, 0, 'configuration de production : aucun appel');
     assert.deepEqual([...await base.sql`select rang, simulee, statut, code_modele from relances_futurlog`].map((r) => ({ ...r })), [{ rang: 1, simulee: true, statut: 'simulee', code_modele: 'F8' }]);
     await base.sql`insert into parametres (cle, valeur) values ('envoi_actif', 'oui'), ('mode_flux_1', 'envoi')`;
-    await portail('400001', jourA(4, 5));
-    assert.equal((await passer(jourA(4, 5), 'ombre')).relances_futurlog_simulees, undefined, 'passage en ombre : piste simulée déjà faite à ce rang, trop tôt');
+    await portail('400001', jourA(7, 5));
+    assert.equal((await passer(jourA(7, 5), 'ombre')).relances_futurlog_simulees, undefined, 'passage en ombre : piste simulée déjà faite à ce rang, trop tôt');
     assert.equal(appels.length, 0);
-    assert.equal((await passer(jourA(4, 10), 'envoi')).relances_futurlog_source_illisible, 1, 'portail relevé avant ce passage');
-    await portail('400001', jourA(4, 20));
-    assert.equal((await passer(jourA(4, 20), 'envoi')).relances_futurlog_envoyees, 1);
+    assert.equal((await passer(jourA(7, 10), 'envoi')).relances_futurlog_source_illisible, 1, 'portail relevé avant ce passage');
+    await portail('400001', jourA(7, 20));
+    assert.equal((await passer(jourA(7, 20), 'envoi')).relances_futurlog_envoyees, 1);
     assert.equal(appels.length, 1);
     assert.equal(appels[0]!.ticket, '400001');
     assert.match(appels[0]!.message, /^Relance – Réclamation commande #29301 – Ticket 400001\n[\s\S]*n° de suivi : SUIVI2930/);
     const [l] = await base.sql`select statut, log_id, simulee from relances_futurlog where simulee = false`;
     assert.deepEqual([l!.statut, l!.log_id, l!.simulee], ['envoyee', '31', false]);
-    await portail('400001', jourA(4, 50));
-    assert.equal((await passer(jourA(4, 50), 'envoi')).relances_futurlog_trop_tot, 1, 'deux passages dans la même heure : une seule relance');
+    await portail('400001', jourA(7, 50));
+    assert.equal((await passer(jourA(7, 50), 'envoi')).relances_futurlog_trop_tot, 1, 'deux passages dans la même heure : une seule relance');
     assert.equal(appels.length, 1);
     await base.sql`insert into parametres (cle, valeur) values ('interrupteur_arret', 'oui')`;
     await portail('400001', jourA(9));

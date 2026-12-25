@@ -28,7 +28,7 @@ describe('migration 0075 : fichier, journal et schéma', () => {
     assert.deepEqual(liste, [...FAITS_REDACTION_BASE]);
     assert.deepEqual([...FAITS_REDACTION_BASE], Object.keys(FAITS_REDACTION).filter((f) => !['piece_recue', 'commande_connue', 'suivi_joint', 'remboursement_annonce', 'commande_remboursee',
       'retour_en_route', 'retour_arrive', 'retours_partiels', 'casse_a_documenter', 'casse_photo_recue', 'remboursement_choisi', 'remboursement_prevu', 'remboursement_des_envoi', 'attestation_jointe', 'justificatifs_joints',
-      'lien_partage', 'fichier_non_recu', 'commande_colisee', 'ticket_relais', 'ticket_colis', 'capture_relais_recue'].includes(f)));
+      'lien_partage', 'fichier_non_recu', 'commande_colisee', 'ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_propose', 'choix_recu', 'capture_relais_recue'].includes(f)));
     assert.match(ordres[1]!, /cardinality\("simulations"\."faits_redaction"\) <= 7/);
     assert.doesNotMatch(montee(SQL), /\b(DELETE|UPDATE|INSERT|TRUNCATE|DROP)\b/);
     assert.match(lire('./schema-simulations.ts'), /check\('simulations_faits_redaction', sql`\$\{t\.faitsRedaction\} is null or \(cardinality\(\$\{t\.faitsRedaction\}\) <= 7 and \$\{t\.faitsRedaction\} <@ array\[\$\{liste\(FAITS_REDACTION_BASE\)\}\]::text\[\]\)`\)/);

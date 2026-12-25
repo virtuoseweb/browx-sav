@@ -439,7 +439,7 @@ const EXECUTEUR_DECISION = new RegExp(`^(${PREFIXES_EXECUTEUR.join('|')}):`);
 const NUMERO_COMMANDE = /^#[0-9]{4,7}$/;
 
 export async function preparerRenvoiReel(
-  db: Pick<Db, 'transaction'>, d: { dossierId: number; auteur: string; constat: ConstatRenvoi; lignes: readonly LigneRenvoi[] }, maintenant: Date,
+  db: Pick<Db, 'transaction'>, d: { dossierId: number; auteur: string; constat: ConstatRenvoi; lignes: readonly LigneRenvoi[]; commande?: string }, maintenant: Date, // `commande` : écrite dans la demande, quand le dernier message (« le renvoi, merci ») ne la porte pas
 ): Promise<IssuePreparationRenvoi> {
   if (!auteurValide(d.auteur)) return { ok: false, code: 'auteur' };
   return db.transaction(async (tx) => {
@@ -459,13 +459,14 @@ export async function preparerRenvoiReel(
       id: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, demandeurHache: decisions.demandeurHache, numeroRetenu: decisions.numeroRetenu,
     }).from(decisions).where(eq(decisions.dossierId, d.dossierId)).orderBy(desc(decisions.id)).limit(20);
     const decision = lignesDecision.find((l) => !EXECUTEUR_DECISION.test(l.messageGmail));
-    if (decision === undefined || decision.demandeurHache === null || decision.numeroRetenu === null || !NUMERO_COMMANDE.test(decision.numeroRetenu)) {
+    const commande = decision?.numeroRetenu ?? d.commande ?? null;
+    if (decision === undefined || decision.demandeurHache === null || commande === null || !NUMERO_COMMANDE.test(commande) || (d.commande !== undefined && commande !== d.commande)) {
       return { ok: false, code: 'sans_commande' } as const;
     }
     const c = conclureRenvoi({ constat: d.constat, renvoiApresPerte: apresPerte, lignes: d.lignes });
     if ('aucun' in c) return { ok: false, code: c.aucun } as const;
     const g = await creerGeste(tx, {
-      dossierId: d.dossierId, decisionId: decision.id, filId: decision.filId, messageGmail: decision.messageGmail, commande: decision.numeroRetenu,
+      dossierId: d.dossierId, decisionId: decision.id, filId: decision.filId, messageGmail: decision.messageGmail, commande,
       type: 'renvoi', voie: 'ordercreate', position, lignes: c.lignes, prepare: { par: d.auteur, le: maintenant },
     });
     if (g.issue === 'existe') {

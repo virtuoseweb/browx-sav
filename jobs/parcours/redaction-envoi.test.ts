@@ -888,6 +888,110 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.envoyes.length, 1, 'aucun e-mail');
   });
 
+  // --- PREUVES-FUTURLOG-1225 (demandes 826, 893) ---
+  const recue = (etat: number) => (m: Monde, _fil: string, cliente: string): void => {
+    m.permis.add('creerTicket');
+    m.commandes.set('#28746', commande('#28746', cliente));
+    m.expeditions.push(expedition('#28746', etat, { expedieLe: new Date(Date.now() - 4 * 86_400_000) }));
+  };
+  const ERREUR = {
+    textes: ['Bonjour, il manque un article dans ma commande 28746, voici la photo de ce que j\'ai reçu.'], sortie: { intention: 'erreur_preparation' as const, numero: '28746', passages: ['il manque un article dans ma commande 28746'] },
+    reglages: { redaction_envoi: 'envoi', suite_envoi: 'envoi', mode_flux_1: 'envoi', mode_flux_3: 'envoi', envoi_manuel_actif: 'oui', lecture_pieces_active: 'oui' },
+  };
+  const transmet = (r: string) => redige(r.includes('nous transmettons ses éléments à notre logisticien') ? 'Merci pour votre photo. Nous transmettons ces éléments à notre logisticien et attendons sa réponse.' : 'Nous sommes désolés pour cette erreur.', { faits_cites: r.includes('nous transmettons ses éléments à notre logisticien') ? ['ticket_preuve'] : [] });
+
+  it('42. article manquant et photo du produit : le ticket part seul avec la photo, la réponse le dit et ne redemande rien', async () => {
+    const i = await jouer({ ...ERREUR, piece: PHOTO, prefixe: recue(90), redaction: transmet });
+    assert.deepEqual(await tickets(), [{ commande: '#28746', sujet: '28746 - Erreur de préparation', auteur: 'Service automatique', statut: 'envoye', pieces: 1 }], JSON.stringify([i.comptes, i.redactions]));
+    assert.equal(i.m.envoyes.length, 1);
+    assert.match(i.m.envoyes[0]!.texte, /Nous transmettons ces éléments à notre logisticien/);
+    assert.doesNotMatch(i.m.envoyes[0]!.texte, /attestations/);
+  });
+
+  it('43. même demande sans photo, colis encore « en route » chez Futurlog (826) : photos et attestations demandées tout de suite, aucun ticket', async () => {
+    const i = await jouer({ ...ERREUR, textes: ['Bonjour, il manque un article dans ma commande 28746.'], prefixe: recue(40), redaction: transmet });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify([i.comptes, i.redactions]));
+    assert.match(i.m.envoyes[0]!.texte, /les deux attestations sur l’honneur jointes/);
+    assert.equal(i.m.envoyes[0]!.pieces?.length, 2);
+    assert.deepEqual(await tickets(), []);
+  });
+
+  it('44. photos demandées, puis reçues et lues conformes : le ticket part sans fiche de l\'équipe, avec la photo, et la cliente est prévenue', async () => {
+    const i = await jouer({
+      ...ERREUR, textes: ['Bonjour, il manque un article dans ma commande 28746.'], piece: { ...PHOTO, etiquette_lisible: 'oui' }, sansPieceAuDebut: true, prefixe: recue(90), redaction: transmet, passages: 2,
+      entre: async (_h, m, fil, cliente) => {
+        const id = `${fil}m9`;
+        const texte = 'Bonjour, voici les photos demandées.';
+        m.classements.push({ texte, sortie: classement({ intention: 'sans_demande', passages: ['voici les photos demandées'] }) });
+        m.ecrireMessage(fil, message({ id, de: cliente, date: new Date(), texte, objet: 'Re: Question' }));
+        m.joindrePiece(fil, id);
+      },
+    });
+    assert.deepEqual((await tickets()).map((t) => [t.sujet, t.statut, t.pieces]), [['28746 - Erreur de préparation', 'envoye', 1]], JSON.stringify([i.comptes, i.envois, [...await h.sql`select motif, route from decisions order by id`]]));
+    assert.equal(i.m.envoyes.length, 2);
+    assert.match(i.m.envoyes[1]!.texte, /transmis votre dossier à notre prestataire logistique/);
+  });
+
+  // --- CHOIX-CLIENTE-1225 : on propose, elle choisit, une personne confirme ---
+  const DEUX_ARTICLES = [{ titre: 'Patchs Yeux en Silicone', sku: 'BXPATCH', quantite: 1 }, { titre: 'Poudre Rehaussement', sku: 'BXPOWDER', quantite: 1 }];
+  const choisir = (reponse: string) => ({
+    ...ERREUR, piece: PHOTO, passages: 2, reglages: { ...ERREUR.reglages, geste_renvoi: 'confirme' },
+    prefixe: (m: Monde, fil: string, cliente: string): void => {
+      recue(90)(m, fil, cliente);
+      m.commandes.set('#28746', commande('#28746', cliente, { lignes: DEUX_ARTICLES.map((l) => l.titre), titresLignes: DEUX_ARTICLES.map((l) => l.titre), lignesSku: DEUX_ARTICLES } as never));
+      boutiqueGestes(m, '#28746', { totalCentimes: 4390, portCentimes: 590 });
+    },
+    redaction: (r: string) => r.includes('la solution qu\'elle préfère') ? redige('Merci pour votre réponse. Nous prenons bien en compte votre choix, notre équipe le valide.', { faits_cites: ['choix_recu'] }) : transmet(r),
+    entre: async (_h: BaseHarnais, m: Monde, fil: string, cliente: string): Promise<void> => {
+      m.classements.push({ texte: reponse, sortie: classement({ intention: 'sans_demande', passages: [reponse.slice(0, 20)] }) });
+      m.ecrireMessage(fil, message({ id: `${fil}m9`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Question' }));
+    },
+  });
+  const renvois = async () => [...await h.sql`select commande, type, etat, position, lignes, simule from gestes`].map((x) => ({ ...x }));
+
+  it('46. la proposition part avec la réponse ; elle choisit le renvoi : fiche de renvoi à confirmer pour l\'article nommé, rien d\'exécuté', async () => {
+    const i = await jouer(choisir('Je préfère le renvoi des patchs, merci.'));
+    assert.match(i.m.envoyes[0]!.texte, /le renvoi du produit concerné, ou son remboursement\. Que préférez-vous \?/);
+    const r = await renvois();
+    assert.deepEqual(r.map((x) => [x.commande, x.type, x.etat, x.position, x.simule]), [['#28746', 'renvoi', 'a_confirmer', 'confirme', false]], JSON.stringify([i.comptes, i.redactions]));
+    assert.match(JSON.stringify(r[0]!.lignes), /BXPATCH/);
+    assert.doesNotMatch(JSON.stringify(r[0]!.lignes), /BXPOWDER/);
+    assert.match(i.m.envoyes[1]!.texte, /Nous prenons bien en compte votre choix/);
+    assert.equal((await tickets()).length, 1, 'un seul ticket');
+  });
+
+  it('47. elle choisit le remboursement : fiche au prix de l\'article, jamais la commande entière ; article non nommé : aucune fiche, la demande reste à l\'équipe', async () => {
+    const i = await jouer(choisir('Le remboursement des patchs, merci.'));
+    const f = [...await h.sql`select commande, etat, montant_propose_centimes as montant, motif_demande as motif from fiches_remboursement`].map((x) => ({ ...x }));
+    assert.deepEqual(f.map((x) => [x.commande, x.etat]), [['#28746', 'a_valider']], JSON.stringify(i.comptes));
+    assert.equal(Number(f[0]!.montant), 1900, 'la moitié des articles (38 €), port exclu');
+    assert.deepEqual(await renvois(), []);
+    const sans = await jouer(choisir('Le remboursement, merci.'));
+    assert.equal(sans.comptes.choix_cliente_article_non_reconnu, 1, JSON.stringify(sans.comptes));
+    assert.equal((await h.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n, 0);
+    assert.ok(sans.aTraiter >= 1 || (await h.sql`select count(*)::int as n from decisions where motif = 'reponse_attente_suite_equipe'`)[0]!.n >= 1);
+  });
+
+  it('45. Futurlog demande des photos que la cliente a déjà envoyées (893) : transmises une fois dans son ticket, sans e-mail ; rien si une réponse est déjà partie', async () => {
+    const poserTicket = async (hh: BaseHarnais) => {
+      await hh.sql`delete from messages_portail`;
+      await hh.sql`delete from tickets_portail`;
+      await hh.sql`update dossiers set commande = '#28746'`;
+      await hh.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, dernier_message_le, dernier_auteur, dernier_message_empreinte, releve_le, dossier_id, messages) select '113747', 'attente_nous', 'x', '#28746', now(), now(), now(), 'futurlog', repeat('a', 64), now(), min(id), 1 from dossiers`;
+      await hh.sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte, pieces, lu_le) values ('113747', '1', now(), 'futurlog', 'Bonjour, pouvez-vous nous envoyer une photo de chaque produit endommagé ?', 0, now())`;
+      await hh.sql`insert into parametres (cle, valeur) values ('portail_futurlog_liste_le', ${new Date(Date.now() + 8 * 3_600_000).toISOString()}) on conflict (cle) do update set valeur = excluded.valeur`;
+    };
+    const cible = async () => [...await h.sql`select ticket_cible, statut, auteur, (select count(*)::int from tickets_manuels_pieces p where p.ticket_manuel_id = t.id) as pieces from tickets_manuels t where ticket_cible is not null`].map((x) => ({ ...x }));
+    const base = { ...ERREUR, textes: ['Bonjour, proposez-vous des formations ? Voici une photo de mon produit.'], sortie: { intention: 'autre_sav' as const }, piece: PHOTO, passages: 2, prefixe: (m: Monde, fil: string, cliente: string) => { recue(90)(m, fil, cliente); m.permis.add('repondreTicket'); } };
+    const i = await jouer({ ...base, entre: (hh) => poserTicket(hh) });
+    assert.deepEqual(await cible(), [{ ticket_cible: '113747', statut: 'envoye', auteur: 'Service automatique', pieces: 1 }], JSON.stringify(i.comptes));
+    const avant = i.m.envoyes.length;
+    await h.horloge.aller(creneauSuivant(new Date(), 11));
+    await passer(h, i.m);
+    assert.equal((await cible()).length, 1, 'jamais deux fois');
+    assert.equal(i.m.envoyes.length, avant);
+  });
+
   it('40 bis. colis déjà fermé : aucun ticket, l\'IA sait que c\'est trop tard', async () => {
     const i = await jouer({ ...CAPTURE, prefixe: pointChoisi(30, true), redaction: redige('Merci pour votre capture. Le colis de votre commande est déjà préparé : nous ne pouvons plus changer le point relais.', { faits_cites: ['commande_colisee'] }) });
     assert.match(faitsDonnes(i), /déjà préparé et fermé/);

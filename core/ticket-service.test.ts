@@ -51,6 +51,39 @@ describe('ticket du service : point relais', () => {
   });
 });
 
+describe('PREUVES-FUTURLOG-1225 : ticket avec les preuves de la cliente', () => {
+  const photo = (codes = {}, format = 'jpeg') => lue({ type_piece: 'photo_produit', produit_visible: true, ...codes }, format);
+  const preuve = (o: { texte?: string; c?: Partial<CommandeLue>; p?: ReturnType<typeof photo>[]; i?: string[]; etat?: string } = {}) => {
+    const x = e({ etat: 90, etatsColis: [90], livreeIlYaJours: 1, expedieeIlYaJours: 4, fulfillment: 'FULFILLED', ...o.c });
+    return ticketDuService({ entree: { ...x, messages: [{ texte: o.texte ?? 'Bonjour, il manque un article dans mon colis, photo jointe.' }], pieces: pieces((o.p ?? [photo()]).map((l, k) => ({ ...l, rang: k + 1 }))), fil: { ...x.fil, etat: o.etat ?? 'AUTO' } } as never, numero: N, intentions: o.i ?? ['erreur_preparation'], maintenant: T });
+  };
+  it('erreur signalée et photo du produit lue : ticket, avec les seules pièces reconnues', () => {
+    assert.deepEqual(preuve(), { motif: 'preuve', commande: N, nature: 'erreur', rangs: [1] });
+    assert.deepEqual(preuve({ p: [lue({ type_piece: 'facture' }), photo(), lue({ type_piece: 'attestation' }), lue({ type_piece: 'capture_ecran' }), photo({}, 'webp')] })?.rangs, [2, 3]);
+    assert.deepEqual(preuve({ p: [lue({ type_piece: 'photo_colis_etiquette', produit_visible: true })] })?.rangs, [1], 'produit posé sur l\'étiquette (893)');
+    assert.equal(preuve({ c: { etat: 40, etatsColis: [40], livreeIlYaJours: null, expedieeIlYaJours: 5 } })?.nature, 'erreur', 'encore « en route » chez Futurlog (826)');
+  });
+  it('casse à la livraison : ticket ; qualité, santé, simple « défectueux » : jamais', () => {
+    const casse = (texte: string) => preuve({ texte, i: ['produit_defectueux'] })?.nature ?? null;
+    for (const t of ['J\'ai reçu mon produit complètement cassé et le colis était ouvert', 'Le flacon a explosé dans le colis', 'Le produit est arrivé écrasé']) assert.equal(casse(t), 'casse', t);
+    for (const t of ['La couleur et l\'odeur sont différentes', 'Le produit fuit même bouchon fermé', 'Le produit est défectueux', 'Le flacon cassé m\'a brûlé la peau, j\'ai une réaction allergique']) assert.equal(casse(t), null, t);
+  });
+  it('rien : pas de photo du produit, pièce d\'identité, consigne, erreur de la cliente, rupture connue, trop ancien, pas parti, ticket existant', () => {
+    for (const p of [[], [lue({ type_piece: 'attestation' })], [photo({ identite_visible: true })], [photo({ instruction_detectee: true })], [photo({ produit_visible: false })]]) assert.equal(preuve({ p }), null, JSON.stringify(p));
+    assert.equal(preuve({ texte: 'Je me suis trompée de produit en commandant' }), null);
+    assert.equal(preuve({ i: ['erreur_preparation', 'suivi_colis'] }), null, 'lectures en désaccord');
+    for (const c of [{ manque: [{ sku: 'X', quantite: 1 }] }, { livreeIlYaJours: 31, expedieeIlYaJours: 35 }, { etat: 25, etatsColis: [25] }, { remboursement: true }, { renvoi: true }, { emailIdentique: false }] as Partial<CommandeLue>[]) assert.equal(preuve({ c }), null, JSON.stringify(c));
+  });
+  it('textes fixes : le n° seul, sans SKU, sans mot de la cliente', () => {
+    for (const nature of ['casse', 'erreur'] as const) {
+      const t = texteTicketService({ motif: 'preuve', commande: N, nature });
+      assert.match(t.sujet, new RegExp(`^${N.slice(1)} - `));
+      assert.match(t.texte, /pièces jointes/);
+      assert.doesNotMatch(t.texte, /SKU/);
+    }
+  });
+});
+
 describe('ticket du service : colis immobile', () => {
   const suivi = (le: string, etape = 'en_transit') => ({ source: 'shopify', etape, dernierEvenementLe: le }) as unknown as NonNullable<CommandeLue['suiviTransporteur']>;
   const colis = (c: Partial<CommandeLue>, intentions = ['suivi_colis']) => ticketDuService({ entree: e({ etat: 60, etatsColis: [60], expedieeIlYaJours: 8, fulfillment: 'FULFILLED', ...c }), numero: N, intentions, maintenant: T });

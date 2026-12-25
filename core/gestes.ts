@@ -202,7 +202,7 @@ export function conclureGeste(e: EntreeConclusion): Conclusion {
 // confirmée par Futurlog). `perte_confirmee` n'est permis que si le réglage visible `renvoi_apres_perte` vaut `oui` (D8). Lignes : saisies par la
 // personne, au plus RENVOI_LIGNES_MAX, chaque SKU une fois ; relues ensuite contre la commande d'origine par le passage (lignesDuRenvoi).
 export const CONSTATS_RENVOI = ['futurlog_reconnait_erreur', 'perte_confirmee'] as const;
-export type ConstatRenvoi = (typeof CONSTATS_RENVOI)[number];
+export type ConstatRenvoi = (typeof CONSTATS_RENVOI)[number] | 'choix_cliente'; // `choix_cliente` : CHOIX-CLIENTE-1225, posé par le service seul, jamais par un clic
 export const RENVOI_LIGNES_MAX = 5;
 export const RENVOI_QUANTITE_MAX = 20; // borne du connecteur d’écriture Shopify (creerRenvoi)
 export type MotifRenvoiRefuse = 'perte_non_reglee' | 'sans_lignes' | 'lignes_invalides';

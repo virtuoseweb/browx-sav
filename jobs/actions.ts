@@ -108,9 +108,12 @@ import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
+import { RELANCES_PORTAIL_PAR_PASSAGE, relancePortail } from '../core/relance-portail.ts';
+import { demanderRelancePortail, ticketsEnAttente } from '../store/relance-portail.ts';
+import { PROPOSITION_CHOIX } from '../core/choix-cliente.ts';
 import { promessesARelire } from '../store/promesses.ts';
 import { demanderTicketManuel } from '../store/tickets-manuels.ts';
-import { AUTEUR_TICKET_SERVICE, texteTicketService } from '../core/ticket-service.ts';
+import { AUTEUR_TICKET_SERVICE, ETATS_PARTIS, texteTicketService, ticketDuService } from '../core/ticket-service.ts';
 import type { TicketService } from '../core/ticket-service.ts';
 import { AUTEUR_SERVICE, ecrireValidationDuService, nomGenere, validationDuFil, validationIntacteVerrouillee, validerPieces } from '../store/validations.ts';
 import type { LigneValidation, ValidationLue } from '../store/validations.ts';
@@ -1301,6 +1304,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     compter('envoi_planifie_redaction');
   }
 
+  async function ticketDePreuvePour(filId: string): Promise<boolean> {
+    if (o.ticketsManuels === undefined) return false;
+    const l = await o.ticketsManuels.execute(sql`select 1 from tickets_manuels t join dossiers_fils df on df.dossier_id = t.dossier_id where df.fil_id = ${filId} and t.auteur = ${AUTEUR_TICKET_SERVICE}
+      and t.ticket_cible is null and (t.sujet like '%Erreur de préparation' or t.sujet like '%Produit endommagé à la réception') limit 1`);
+    return (l as unknown as unknown[]).length > 0;
+  }
+
+  function preuveDesJustificatifs(c: ContexteDecision): TicketService | null {
+    const e = c.entree;
+    return e == null ? null : ticketDuService({ entree: e, numero: c.sortie.diagnostic.numeroRetenu, intentions: [e.A?.intention, e.B?.intention], maintenant: o.outils.horloge() });
+  }
+
   async function ouvrirTicketService(c: ContexteDecision, t: TicketService): Promise<string> {
     const db = o.ticketsManuels;
     if (db === undefined) return 'absent';
@@ -1309,7 +1324,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Relu juste avant d'écrire : l'équipe a pu ouvrir un ticket pendant le passage.
     const etat = (await ticketsDesCommandes(db, [t.commande], o.outils.horloge()))[t.commande];
     if (etat !== 'aucun' && etat !== 'ancien') return 'deja_ouvert';
-    const pieces = t.motif !== 'relais' ? [] : [...(c.piecesDecrites ?? []), ...(c.piecesEnLigneDecrites ?? [])].filter((p) => p.attachmentId !== null && !p.emailJoint).map((p) => ({ filId: c.filId, messageGmail: p.messageId, partie: p.cle }));
+    const decrites = [...(c.piecesDecrites ?? []), ...(c.piecesEnLigneDecrites ?? [])];
+    // `preuve` : les seules pièces lues et reconnues, par leur rang dans la lecture (core/lecture-pieces.ts trierPieces, même ordre).
+    const choisies = t.motif === 'relais' ? decrites.filter((p) => p.attachmentId !== null && !p.emailJoint) : t.motif === 'preuve' ? (t.rangs ?? []).flatMap((r) => trierPieces(decrites).aLire[r - 1] ?? []) : [];
+    const pieces = choisies.map((p) => ({ filId: c.filId, messageGmail: p.messageId, partie: p.cle }));
+    if (t.motif === 'preuve' && (pieces.length === 0 || pieces.length !== t.rangs?.length)) return 'preuve_absente';
     if (t.motif === 'relais' && pieces.length !== 1) return 'capture_absente'; // le point choisi n'est que dans la capture
     const r = await demanderTicketManuel(db, { dossierId: d.dossierId, auteur: AUTEUR_TICKET_SERVICE, commande: t.commande, ...texteTicketService(t), pieces });
     return r.ok ? 'planifie' : r.code;
@@ -1373,8 +1392,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_annule_fil_repris', demandeurHache: c.demandeurHache });
       return;
     }
-    const ticket = codeTicket === null ? null : await ouvrirTicket(codeTicket, c, flux);
-    if (codeTicket !== null && ticket === null) return;
+    // PREUVES-FUTURLOG-1225 : justificatifs demandés, revenus et lus conformes, sans fiche de l'équipe : le service transmet lui-même les pièces (texte fixe, ni SKU ni
+    // quantité devinés), puis T5 l'annonce. Une fiche validée par l'équipe garde le modèle F2.
+    const preuve = codeTicket === 'F2' && (await o.depot.validation?.(c.filId) ?? null) === null ? preuveDesJustificatifs(c) : null;
+    if (preuve !== null) {
+      const issue = await ouvrirTicketService(c, preuve).catch(() => 'en_echec');
+      compter(`ticket_service_preuve_${issue}`);
+      if (issue !== 'planifie') return void await ticketSansEmail(c, 'ticket_service_impossible');
+    }
+    const ticket = codeTicket === null || preuve !== null ? null : await ouvrirTicket(codeTicket, c, flux);
+    if (codeTicket !== null && preuve === null && ticket === null) return;
     // F3 seul : le ticket est la seule écriture ; T8 attend la décision de Futurlog (store/db.ts requeteTicketsCreesSansEmail ne l'attend plus).
     if (code === null) return void compter('ticket_sans_message');
     let id: number | null;
@@ -1552,7 +1579,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         compter('envoi_document_tickets_non_relus'); // reste planifie
         return null;
       }
-      if (tickets !== 'aucun' || s === null || s.renvoi === true || !suiviPermis('T16', s).ok) return 'document';
+      // RECU-AVANT-LE-RELEVE-1225 : justificatifs d'une erreur (T4) : la cliente a ses produits en main, Futurlog peut encore dire « en route » (826).
+      const enMain = code === 'T4' ? s !== null && s.etats.length > 0 && s.etats.every((x) => ETATS_PARTIS.includes(x)) : suiviPermis('T16', s).ok;
+      if (tickets !== 'aucun' || s === null || s.renvoi === true || !enMain) return 'document';
       if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return 'document';
       const transporteurs = new Set(s.colis.map((x) => x.transporteur ?? null));
       try {
@@ -1565,6 +1594,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (document === null) return 'document';
       compter(`redaction_document_joint_${code}`);
     }
+    if (document === null && (r.faitsCites ?? []).includes('choix_propose')) { document = PROPOSITION_CHOIX; compter('redaction_choix_propose'); } // CHOIX-CLIENTE-1225
     const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document,
       !estAnnonceLivraison(r) && !estComplement(r) && !estSuiteFuturlog(r) && reponseTardive(r, l.commande, o.outils.horloge().getTime() - message.date));
     if (corps === null) return 'rendu';
@@ -1779,6 +1809,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
+      // CHOIX-CLIENTE-1225 : T5 après un ticket ouvert par le service : la même proposition, juste avant la formule de fin.
+      if (code === 'T5' && geste === undefined && await ticketDePreuvePour(l.filId)) {
+        const fin = rendu.corps.search(/\n+Bien cordialement/);
+        if (fin > 0) { rendu = { ...rendu, corps: `${rendu.corps.slice(0, fin)}\n\n${PROPOSITION_CHOIX}${rendu.corps.slice(fin)}` }; compter('t5_choix_propose'); }
+      }
       // Texte actif relu à l'instant : un marqueur « à personnaliser » remis depuis la planification n'est jamais envoyé (rendu:a_personnaliser).
       refuserAPersonnaliser(rendu);
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
@@ -3409,7 +3444,25 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (re.arret) return 'arret';
     return o.passageMode === 'envoi' && reglagesOuverts(re) ? 'reelle' : 'simulee';
   }
+  // RELANCE-PORTAIL-1225 : tous les tickets que Futurlog doit faire avancer, relevés à ce passage. Mêmes réglages que la relance des réclamations du service.
+  async function relancerPortail(depuis: Date): Promise<void> {
+    const db = o.ticketsManuels;
+    if (db === undefined || o.outils.repondreTicket === undefined) return;
+    const manuel = await reglagesEnvoiManuel(db);
+    if (manuel.arret || !manuel.actif || !reglagesOuverts(await o.depot.reglages('flux_1'))) return void compter('relances_portail_coupees');
+    const reglages = await lireReglagesRelance(db);
+    let n = 0;
+    for (const t of await ticketsEnAttente(db, depuis)) {
+      const v = relancePortail(t, reglages, o.outils.horloge());
+      if (!v.relancer) { compter(`relances_portail_${v.motif}`); continue; }
+      if (n >= RELANCES_PORTAIL_PAR_PASSAGE) { compter('relances_portail_reportees'); continue; }
+      if (await demanderRelancePortail(db, t)) { n += 1; compter('relances_portail'); }
+    }
+    if (n > 0) await traiterTicketsManuels();
+  }
+
   async function relancerFuturlog(x: { mailsLus: boolean; depuis: Date }): Promise<void> {
+    await relancerPortail(x.depuis).catch((e: unknown) => { if (arretFuturlog(e)) throw e; compter('relances_portail_en_echec'); });
     const r = o.relances;
     if (r === undefined) return;
     // Relances `prevu` d'un passage mort : `ambigu`, jamais rejouées, exception urgente (l'équipe vérifie dans MyFuturLog).

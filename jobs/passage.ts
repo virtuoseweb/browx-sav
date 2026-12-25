@@ -57,6 +57,8 @@ import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRed
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { deposerComplement } from '../store/complement-document.ts';
 import { complementADemander } from '../core/documents-ia.ts';
+import type { ChoixRecu } from '../core/choix-cliente.ts';
+import { preparerChoix } from '../store/choix-cliente.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
 import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi, ticketsASuivre } from '../store/redaction-envoi.ts';
@@ -120,6 +122,8 @@ import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
 import type { TicketService } from '../core/ticket-service.ts';
 import { ticketServicePermis } from '../store/ticket-service.ts';
+import { transmettrePreuves } from './preuves-futurlog.ts';
+import type { OutilsPreuves } from './preuves-futurlog.ts';
 import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesEquipePourExemples, reponsesTypesActives } from '../store/reponses-pretes.ts';
 import { contenuActif } from '../store/modeles.ts';
 import { CODES_MODELE, estCodeModele, estCodeNouveau, estCodeTicket, estTicketNouveau, fichierDuModele, lireMd } from '../core/modeles.ts';
@@ -129,7 +133,7 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage as clorePassageDuMagasin, compterEchec, derniereDemandeDuFil, deverrouiller, demarrerPassage, noterEtape, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  conversationsReprises, equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
+  conversationsReprises, equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller, reglagesEnvoiManuel,
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
@@ -613,6 +617,7 @@ export interface ParametresPassage {
   // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22) : suite à la cliente après une réponse de Futurlog au ticket de son dossier, sous les mêmes conditions que
   // `redactionEnvoi` (passage réel, `redaction_envoi` = `envoi`) : rédaction (voie C, échanges du fil + réponse du logisticien), contrôle, juge, puis
   // planification de la ligne `REDACTION:<id>` (jobs/actions.ts l'envoie comme toute rédaction). Gardes du fil vérifiées avant par le passage.
+  transmettrePreuves?: (o: OutilsPreuves, maintenant: Date) => Promise<void>; // PREUVES-FUTURLOG-1225 : passage réel, messages à Futurlog ouverts
   suiteFuturlog?: (c: { cible: CibleSuiteFuturlog; messageGmail: string; message: { objet: string; texte: string }; echanges: string; noms: string[]; compter: (cle: string) => void;
     ecritDepuis?: () => Promise<string | null> }) => Promise<void>; // relu juste avant de planifier : l'équipe ou la cliente a pu écrire pendant la rédaction
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
@@ -2088,6 +2093,26 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       compter('suite_portail_en_echec');
     }
   }
+  // PREUVES-FUTURLOG-1225 : Futurlog demande des photos que la cliente a déjà envoyées : lues, puis transmises dans son ticket (jobs/preuves-futurlog.ts).
+  if (rejeu === null && !campagne && cibles === null && p.transmettrePreuves !== undefined) {
+    try {
+      await p.transmettrePreuves({
+        boite: p.boite, compter, lireFil: (id) => sources.lireFil(id),
+        lirePieces: async (pieces) => {
+          if (!lecturePiecesDeps.lireOctets || !lecturePiecesDeps.client) return null;
+          const d = lecturePiecesDeps;
+          const r = await lireEnSerie(() => lirePiecesDuFil(pieces, { intention: 'non_demandee', carrierCode: null, prenom: null }, d.budget, {
+            lireOctets: d.lireOctets!, client: d.client!, compter, ...(d.cache ? { cache: d.cache } : {}), ...(d.plafond === undefined ? {} : { plafondPassage: d.plafond }),
+            ...(d.budgetMs === undefined ? {} : { budgetMs: d.budgetMs }), ecrireAppel: async (a) => (d.ecrireAppel ? d.ecrireAppel(a) : false),
+          }));
+          return r.type === 'reporte' ? null : r.lecture;
+        },
+      }, maintenant);
+    } catch (e) {
+      if (estArret(e)) throw e;
+      compter('preuve_demandee_en_echec');
+    }
+  }
   // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22 : « si entre temps on a eu une réponse Futurlog qui devrait donner suite à une demande client […] on le fait,
   // même si avant un agent humain s'est occupé d'une partie du cas ») : e-mail de Futurlog rattaché à l'équipe (ni accusé, ni constat) d'un ticket dont
   // ce n'est pas le premier e-mail. Le fil de la cliente est relu : même demandeur authentifié, aucun texte masqué ni consigne, et rien d'écrit depuis
@@ -2863,7 +2888,7 @@ async function voieCDuPassage(
 }
 
 export async function redactionEnvoiDuPassage(
-  db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null }, voie?: VoieCDuPassage | undefined,
+  db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null; choix?: (c: ChoixRecu & { filId: string }) => void }, voie?: VoieCDuPassage | undefined,
 ): Promise<ParametresPassage['redactionEnvoi']> {
   const v = voie ?? await voieCDuPassage(db, client, o);
   if (v === undefined) return undefined;
@@ -2885,6 +2910,7 @@ export async function redactionEnvoiDuPassage(
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
       commandeAncree: (n) => { ancre.commande = n; },
+      choix: (x) => o.choix?.({ ...x, filId: c.filId }), // CHOIX-CLIENTE-1225 : fiche préparée après les décisions, même si la réponse est retenue
       ticket: async (t) => {
         const permis = await ticketServicePermis(db, t, new Date()).catch(() => 'en_echec' as const);
         c.compter(`ticket_service_${t.motif}_${permis}`);
@@ -2899,6 +2925,15 @@ export async function redactionEnvoiDuPassage(
     const refus = redactionEnvoyable(l) ?? (attenteRepetee(l, c.echanges) ? 'attente_repetee' : null);
     if (refus !== null) c.compter(`redaction_envoi_refuse_${refus}`);
     return refus === null ? { id: l.id, ...ancre } : null;
+  };
+}
+
+// PREUVES-FUTURLOG-1225 : passage réel seulement ; messages à Futurlog ouverts (réglage relu à l'instant).
+export function preuvesDuPassage(db: Db, o: { mode: ModePassage; rejeu: number | null; campagne: number | null }): ParametresPassage['transmettrePreuves'] {
+  if (o.mode !== 'envoi' || o.rejeu !== null || o.campagne !== null) return undefined;
+  return async (outils, maintenant) => {
+    const r = await reglagesEnvoiManuel(db);
+    if (r.actif && !r.arret) await transmettrePreuves(db, outils, maintenant);
   };
 }
 
@@ -3069,7 +3104,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         const avisLus = await (await import('./avis-fermants.ts')).consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });
         const voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });
         const avisFermants = avisLus === undefined ? {} : { consignes: avisLus };
-        const redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC);
+        const choixRecus: (ChoixRecu & { filId: string })[] = [];
+        const redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible, choix: (c) => choixRecus.push(c) }, voieC);
         // REMBOURSEMENT-PREPARE-1222 : conversations relues où l'équipe a annoncé un remboursement ; la fiche à confirmer se prépare après les décisions.
         const annonces: AnnonceRemboursement[] = [];
         const rediger: typeof redactionEnvoi = redactionEnvoi === undefined ? undefined : (c) => {
@@ -3084,6 +3120,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
           // REDACTION-ENVOI-1220 : voie C du passage réel, seulement sous `redaction_envoi` = `envoi`, hors rejeu et campagne (redactionEnvoiDuPassage).
           redactionEnvoi: rediger,
           complementDocument: voieC === undefined ? undefined : (c) => deposerComplement(base.db, { ...c, passageId }),
+          transmettrePreuves: preuvesDuPassage(base.db, { mode, rejeu, campagne: campagneCible }),
           suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
@@ -3099,6 +3136,14 @@ export async function main(argv: string[], env: Record<string, string | undefine
           for (const a of annonces) {
             const issue = await preparerRemboursementAnnonce(base.db, a, { auteur: config.SAV_MAILBOX, lireMontants }).catch((e: unknown) => { console.error(`remboursement à préparer en échec : ${erreurCourte(e)}`); return 'en_echec'; });
             bilan.comptes[`remboursement_annonce_${issue}`] = (bilan.comptes[`remboursement_annonce_${issue}`] ?? 0) + 1;
+          }
+        }
+        // CHOIX-CLIENTE-1225 : renvoi ou remboursement choisi par la cliente : fiche « à confirmer » (store/choix-cliente.ts).
+        if (lireMontants !== undefined) {
+          for (const c of choixRecus) {
+            const issue = await preparerChoix(base.db, c, { auteur: config.SAV_MAILBOX, maintenant: new Date(), montants: lireMontants, lignes: async (n) => (await sources.commandeParNom(n))?.lignesSku ?? null })
+              .catch((e: unknown) => { console.error(`choix de la cliente à préparer en échec : ${erreurCourte(e)}`); return 'en_echec'; });
+            bilan.comptes[`choix_cliente_${issue}`] = (bilan.comptes[`choix_cliente_${issue}`] ?? 0) + 1;
           }
         }
         // LIVRAISON-APRES-REPONSE-1222 : colis livré après notre réponse, annoncé par les envois dus juste dessous (passage planifié ordinaire seulement).
