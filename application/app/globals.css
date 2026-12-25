@@ -936,6 +936,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .etiquette-perimetre { flex: none; }
 .menu-groupe a[data-perimetre] > span:first-child { flex: 1; min-width: 0; }
 .etiquette-compacte { min-width: 4ch; justify-content: center; }
+/* Étiquettes d'une demande (components/etiquettes.tsx) : tout ce dont la cliente parle. */
+.et-liste { display: inline-flex; flex-wrap: wrap; gap: var(--e-1); vertical-align: middle; }
+.dm-ligne-sujet .et-liste, .dc-sujet .et-liste { display: flex; margin-top: var(--e-1); }
+.aj-sujet .et-liste { margin-left: var(--e-2); }
 .dm-ligne-sujet .etiquette-perimetre, .sv-sujet .etiquette-perimetre, .dc-sujet .etiquette-perimetre { display: flex; width: fit-content; margin-top: var(--e-1); }
 
 /* Champs dynamiques (components/champs-dynamiques.tsx) et choix de produits (components/choix-produits.tsx) : partout où l'on écrit, pas seulement

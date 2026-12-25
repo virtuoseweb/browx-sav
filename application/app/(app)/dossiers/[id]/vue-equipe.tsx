@@ -76,6 +76,7 @@ import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
 import { PREFIXES_EXECUTEUR } from '../../../../../store/tableau.ts';
 import type { EtatMain } from '../../../../../store/reglages.ts';
+import { Etiquettes, libelleOuEtiquette } from '../../../../components/etiquettes.tsx';
 import { sujetAffine, texteParleDe } from '../../../../lib/vocabulaire-categories.ts';
 import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts';
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
@@ -119,6 +120,7 @@ export interface DonneesDemande {
   clienteApresHumain?: boolean; // lot L0 : idem, sur un fil HUMAIN (clienteApresReponseGmailEnBase)
   reponseGmailLe: Date | null; // lot E1 : réponse tapée dans Gmail qui compte pour le groupe (lib/demandes-base.ts, faitsDeLaDemande)
   sujet: string | null; // clé de sujet (lib/demandes.ts)
+  etiquettes?: readonly string[]; // tout ce dont elle parle, sujet compris (lib/etiquettes.ts)
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (IA, route d'ombre ou motif) de la dernière décision du routeur ; absent : le sujet seul
   reglages: { arret: boolean; actif: boolean; illisible: boolean };
   jeton: boolean; // un passage peut être lancé tout de suite
@@ -738,7 +740,9 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   x: DonneesDemande; enqueteEnMots?: EnqueteEquipe | null; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
-  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, attendLEquipe(groupe));
+  const lu = sujetAffine(sujetAffiche(sujet), x.sousCategorie, attendLEquipe(groupe));
+  // « Autre » ou aucun sujet : le titre dit la première étiquette connue (la santé seulement s'il n'y a rien d'autre).
+  const libelleSujet = libelleOuEtiquette(lu, x.etiquettes ?? []);
   const bref = enBref(sujet);
   // HISTORIQUE-FUTURLOG-1222 : une seule lecture des tickets, pour la conversation et pour « Échanges avec Futurlog » ; ne rejette jamais.
   const commandesFuturlog = [...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])];
@@ -783,6 +787,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         <Suspense fallback={<Titre nom={null} sujet={libelleSujet} perimetre={etiquetteSujet(sujet)} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
           <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
+        {(x.etiquettes?.length ?? 0) > 1 && <Etiquettes cles={x.etiquettes!} />}
         <div className="dm-entete-gestes">
           {/* L'état d'abord, puis les gestes ; « Actualiser » (relire Gmail et Shopify) en dernier, c'est le moins utilisé. */}
           <Marqueur famille={familleEtat(groupe, priseParVous)} titre={sensEtat(groupe, priseParVous)}>

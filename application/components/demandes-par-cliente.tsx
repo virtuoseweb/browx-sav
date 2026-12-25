@@ -10,6 +10,8 @@ import { etiquetteSujet } from '../lib/perimetre.ts';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { SourceIndisponible } from '../lib/affichage.tsx';
+import { SujetDeLigne } from './etiquettes.tsx';
+import type { EtiquettesLues } from './etiquettes.tsx';
 import { dateAffichee, ilYa, nomCourt, quand, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import type { Vue } from '../lib/demandes.ts';
 import type { LectureParCliente, LigneDemandeCliente, TraitementLu } from '../lib/demandes-base.ts';
@@ -32,6 +34,7 @@ interface Props {
   tri: Tri;
   total: number; // demandes du segment, en base (compterDemandes)
   hrefParDemande: string;
+  etiquettes?: EtiquettesLues;
   traitements?: ReadonlyMap<number, TraitementLu>; // « Traitées par le service » : ce que le service a fait ou aurait fait
 }
 
@@ -44,12 +47,12 @@ function nomDuGroupe(noms: NomsClients | undefined, g: GroupeCliente<LigneDemand
   return nomAffiche(noms, g.empreintes[0] ?? null, 'equipe');
 }
 
-function Demande({ d, maintenant, traitements }: { d: LigneDemandeCliente; maintenant: Date; traitements?: ReadonlyMap<number, TraitementLu> }) {
+function Demande({ d, maintenant, traitements, etiquettes }: { etiquettes?: EtiquettesLues; d: LigneDemandeCliente; maintenant: Date; traitements?: ReadonlyMap<number, TraitementLu> }) {
   return (
     <li className="dc-demande">
       <Link href={`/dossiers/${d.id}`}>
         <time className="dc-quand" dateTime={(d.repondueLe ?? d.recuLe).toISOString()} title={titreDate(d.recuSource, d.repondueLe ?? null)} data-date-source={d.repondueLe ? 'reponse' : d.recuSource}>{dateAffichee(d.recuLe, d.recuSource, maintenant, d.repondueLe ?? null)}</time>
-        <span className="dc-sujet">{sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(d.sujet)} /></span>
+        <span className="dc-sujet"><SujetDeLigne lues={etiquettes} id={d.id} sujet={d.sujet} libelle={sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)} /><EtiquettePerimetre perimetre={etiquetteSujet(d.sujet)} /></span>
         {d.commande !== null ? <span className="dc-commande code">{d.commande}</span> : <span className="dc-commande caption secondaire">{P.sansCommande}</span>}
         <span className="dc-etat">{d.urgente === true && attendLEquipe(d.groupe) && <MarqueurUrgente />}<MarqueurEtat groupe={d.groupe} prise={d.prise} /></span>
         {traitements !== undefined && <LigneTraitement t={traitements.get(d.id)} maintenant={maintenant} />}
@@ -58,7 +61,7 @@ function Demande({ d, maintenant, traitements }: { d: LigneDemandeCliente; maint
   );
 }
 
-function Carte({ g, nom, maintenant, vue, tri, traitements }: { g: GroupeCliente<LigneDemandeCliente>; nom: string | null; maintenant: Date; vue: Vue; tri: Tri; traitements?: ReadonlyMap<number, TraitementLu> }) {
+function Carte({ g, nom, maintenant, vue, tri, traitements, etiquettes }: { etiquettes?: EtiquettesLues; g: GroupeCliente<LigneDemandeCliente>; nom: string | null; maintenant: Date; vue: Vue; tri: Tri; traitements?: ReadonlyMap<number, TraitementLu> }) {
   const id = `dc-cliente-${g.demandes[0]!.id}`;
   const fiche = ficheDeCle(g.cle);
   const bilan = P.bilan(g.etat);
@@ -77,7 +80,7 @@ function Carte({ g, nom, maintenant, vue, tri, traitements }: { g: GroupeCliente
         {fiche !== null && <Link className="bouton bouton-secondaire dc-fiche" href={fiche}>{P.ficheCliente}</Link>}
       </header>
       <ol className="dc-rail" aria-label={P.sesDemandes}>
-        {g.demandes.map((d) => <Demande key={d.id} d={d} maintenant={maintenant} traitements={traitements} />)}
+        {g.demandes.map((d) => <Demande key={d.id} d={d} maintenant={maintenant} traitements={traitements} etiquettes={etiquettes} />)}
       </ol>
       {g.historique.length > 0 && (
         <details className="dc-historique">
@@ -87,7 +90,7 @@ function Carte({ g, nom, maintenant, vue, tri, traitements }: { g: GroupeCliente
           </summary>
           {g.historiqueTotal > g.historique.length && <p className="caption secondaire dc-historique-borne">{P.historiqueBorne(g.historique.length)}</p>}
           <ol className="dc-rail dc-rail-passe" aria-label={P.historiqueListe}>
-            {g.historique.map((d) => <Demande key={d.id} d={d} maintenant={maintenant} />)}
+            {g.historique.map((d) => <Demande key={d.id} d={d} maintenant={maintenant} etiquettes={etiquettes} />)}
           </ol>
         </details>
       )}
@@ -110,7 +113,7 @@ function Cartes({ p, noms }: { p: Props; noms?: NomsClients }) {
         )
         : <p className="dc-compte">{P.compte(montrees, groupes.length)}</p>}
       <div className="dc-cartes">
-        {groupes.map((g) => <Carte key={g.demandes[0]!.id} g={g} nom={nomDuGroupe(noms, g)} maintenant={p.maintenant} vue={p.vue} tri={p.tri} traitements={p.traitements} />)}
+        {groupes.map((g) => <Carte etiquettes={p.etiquettes} key={g.demandes[0]!.id} g={g} nom={nomDuGroupe(noms, g)} maintenant={p.maintenant} vue={p.vue} tri={p.tri} traitements={p.traitements} />)}
       </div>
     </>
   );

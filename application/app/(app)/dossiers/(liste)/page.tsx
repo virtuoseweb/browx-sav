@@ -10,6 +10,8 @@ import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
 import { AttentesNommees, LignesSuiviNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
+import { etiquettesDesDemandes } from '../../../../lib/etiquettes.ts';
+import { boiteSav } from '../../../../lib/lecture-directe.ts';
 import { clientesDesDossiers, compterDemandes, lireAttentesDuService, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { nomDuLien } from '../../../../lib/journal.ts';
 import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireFuturlog, lireNonReglees, lireTri, lireVerifier, phraseVide, phraseVideSimule, trisDe } from '../../../../lib/demandes-clientes.ts';
@@ -155,6 +157,8 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const pastilleSuivi = compteSuivi ?? suivi?.total ?? null;
   // Lignes listées par le bloc : jamais « Réponse de la cliente », déjà listée dessous (components/attentes-conversation.tsx, cadre `onglet`).
   const idsAttentes = [...new Set((attentes ?? []).filter((x) => x.attenteDe !== 'cliente').map((x) => x.dossierId))];
+  // Tout ce dont chaque cliente parle (ETIQUETTES-1225) : lu une fois pour la page, affiché après les lignes ; au-delà de 150 demandes, le sujet seul.
+  const etiquettes = simule || lues.length === 0 ? undefined : etiquettesDesDemandes(db, lues.slice(0, 150).map((l) => ({ id: l.id, sujet: l.sujet })), boiteSav(process.env));
   const [cites, traitements, libellesAttentes, clientesAttentes, citesAttentes] = await Promise.all([
     numerosCites(db, lues.map((l) => l.id)),
     // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
@@ -385,14 +389,14 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             ? <EtatVide variante="ligne">{vide}</EtatVide>
             : (
               <DemandesParCliente lecture={parCliente} cites={cites} maintenant={maintenant} vue={vue} tri={tri} total={comptes[groupe]}
-                hrefParDemande={hrefDemandes({ ...etat, affichage: 'demandes' })} traitements={traitements} />
+                hrefParDemande={hrefDemandes({ ...etat, affichage: 'demandes' })} traitements={traitements} etiquettes={etiquettes} />
             )}
         </section>
       ) : (
         <section className="section" aria-label={libelleVue(vue)}>
           {lues.length === 0
             ? <EtatVide variante="ligne">{vide}</EtatVide>
-            : <ListeDemandesNommees lignes={liste!.lignes} cites={cites} maintenant={maintenant} legende={tri === 'recentes' ? DEMANDES.legende : DEMANDES.legendeTri(ordre)} traitements={traitements} />}
+            : <ListeDemandesNommees lignes={liste!.lignes} cites={cites} maintenant={maintenant} legende={tri === 'recentes' ? DEMANDES.legende : DEMANDES.legendeTri(ordre)} traitements={traitements} etiquettes={etiquettes} />}
           {(page > 1 || liste?.suivante) && (
             <nav className="pagination" aria-label={DEMANDES.pagination}>
               {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}
