@@ -189,7 +189,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {/* « Autres demandes » : ce qu'aucune règle des quatre autres ne prend, jamais caché ; l'onglet s'affiche dès qu'il n'est pas vide. */}
           {VUES.filter((v) => v !== 'autres' || comptes.autre > 0 || vue === 'autres').map((v) => (
             <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}
-              title={estVueGroupe(v) ? SENS_ETATS[GROUPE_DE_VUE[v]] : undefined}>
+              title={v === 'traitees' ? DEMANDES.explications.traitees : estVueGroupe(v) ? SENS_ETATS[GROUPE_DE_VUE[v]] : undefined}>
               {/* Réunion du 17/12 : la couleur de l'onglet est celle des étiquettes de ses demandes (qui doit agir), le sens en infobulle. */}
               {estVueGroupe(v) && <span className="dm-onglet-pastille" data-famille={FAMILLE_GROUPE[GROUPE_DE_VUE[v]]} aria-hidden="true" />}
               {libelleVue(v)}{estVueGroupe(v) ? <span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span> : pastilleSuivi !== null && <span className="dm-compte">{pastilleSuivi}</span>}

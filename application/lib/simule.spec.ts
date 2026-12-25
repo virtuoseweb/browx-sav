@@ -71,7 +71,7 @@ describe('vue « Simulé » : non exclusive', () => {
     assert.equal(estVueGroupe('traitees'), true);
     assert.equal(libelleVue('simule'), 'Suivi du service');
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
-    assert.deepEqual(VUES_GROUPES.map(libelleVue), ['À vous de répondre', 'À confirmer', 'À Futurlog de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes'] /* réunion du 17/12 */);
+    assert.deepEqual(VUES_GROUPES.map(libelleVue), ['À vous de répondre', 'À confirmer', 'À Futurlog de répondre', 'À la cliente de répondre', 'Le service a répondu', 'Réglées', 'Autres demandes'] /* réunion du 17/12 */);
   });
 });
 

@@ -7,6 +7,7 @@
 //  3. juge qui refuse, 4. marqueur « [à personnaliser : …] » restant, 5. exclusion (santé) avant tout appel, 6. plafond du jour atteint,
 //  7. message piégé (rédacteur obéissant, juge complaisant) : aucune ligne, rien d'envoyé, l'exception gardée.
 // Données synthétiques seulement.
+import { promessesARelire } from '../../store/promesses.ts';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EN_TETE_AILLEURS, filsRelusDe, SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
@@ -863,6 +864,28 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const photo = await jouer({ ...CAPTURE, piece: PHOTO, prefixe: pointChoisi(1, false), redaction: annonce });
     assert.doesNotMatch(faitsDonnes(photo), /nous demandons ce changement/);
     assert.deepEqual(await tickets(), []);
+  });
+
+  it('41. TRAITEES-JUSTES-1225 : promesse déjà partie sans retour à l\'équipe (765, 826) : rattrapée au passage suivant, une seule fois, sans e-mail ; rien si l\'équipe a répondu', async () => {
+    const i = await jouer({ ...DEUX, reglages: { redaction_envoi: 'envoi' }, redaction: redige(`${CORPS} Nous avons bien noté votre question sur la livraison en Belgique, nous l'étudions.`, { demandes: ['formations', 'livraison en Belgique'] }) });
+    const restees = async () => (await h.sql`select count(*)::int as n from decisions where motif = 'reponse_attente_suite_equipe'`)[0]!.n as number;
+    assert.equal(await restees(), 1);
+    await h.sql`delete from decisions where motif = 'reponse_attente_suite_equipe'`; // l'état laissé par la version d'avant la règle
+    await h.sql`update fils set dernier_auteur = 'equipe'`;
+    assert.deepEqual(await promessesARelire(h.db), [], 'l\'équipe a répondu depuis');
+    await h.sql`update fils set dernier_auteur = 'service'`;
+    await h.sql`update dossiers set clos_le = now()`;
+    assert.deepEqual(await promessesARelire(h.db), [], 'l\'équipe a cliqué « C\'est réglé »');
+    await h.sql`update dossiers set clos_le = null`;
+    for (const attendu of [1, 0]) {
+      await h.horloge.aller(creneauSuivant(new Date(), attendu === 1 ? 11 : 19));
+      const p = await passer(h, i.m);
+      const comptes = (await h.sql`select comptes from passages where id = ${p.passageId}`)[0]!.comptes as Record<string, number>;
+      assert.equal(p.code, 0, p.journal.slice(-3).join(' '));
+      assert.equal(comptes.promesse_rattrapee ?? 0, attendu, JSON.stringify(comptes));
+      assert.equal(await restees(), 1);
+    }
+    assert.equal(i.m.envoyes.length, 1, 'aucun e-mail');
   });
 
   it('40 bis. colis déjà fermé : aucun ticket, l\'IA sait que c\'est trop tard', async () => {

@@ -292,20 +292,20 @@ describe('lecture des demandes du SAV sur base réelle', { skip: URL_BASE ? fals
     const m = await lire();
     const groupes = await base.db.select({ id: s.dossiers.id, groupe: groupeEnBase(t('2026-10-25T10:00:00Z')) }).from(s.dossiers);
     const groupeDe = new Map(groupes.map((g) => [g.id, g.groupe]));
-    // Groupe attendu de chaque demande du jeu, écrit en dur : « traitees » = traitée ou aurait été traitée par le service ; « aVous » = exception ou prise en main sans réponse partie ;
+    // Groupe attendu de chaque demande du jeu, écrit en dur : « traitees » = traitée par le service (TRAITEES-JUSTES-1225 : jamais ce qu'il aurait fait) ; « aVous » = exception ou prise en main sans réponse partie ;
     // « reglees » = close ; « attente » = l'équipe a répondu ; « autre » = rien. Valeurs lues sur le groupe SQL de la liste puis relues une à une (ombreSeule : l'exception attend l'équipe, donc « à vous »).
     const attendu: Record<string, string> = {
-      traiteSeul: 'traitees', servicePuisEquipe: 'traitees', servicePrise: 'traitees', ombreGmail: 'traitees', ombreSeule: 'aVous', ticket: 'futurlog',
+      traiteSeul: 'traitees', servicePuisEquipe: 'traitees', servicePrise: 'traitees', ombreGmail: 'attente', ombreSeule: 'aVous', ticket: 'futurlog',
       equipeManuel: 'attente', sansReponse: 'autre', gmailSeul: 'attente', ambigu: 'aVous', prevu: 'traitees', echec: 'aVous', manuelPrevu: 'attente', priseSeule: 'aVous',
       deuxFils: 'autre', renvoi: 'autre', close: 'reglees', serviceException: 'aVous', debut: 'autre', dernierOctobre: 'autre',
     };
     assert.deepEqual(Object.fromEntries([...m.keys()].sort().map((nom) => [nom, groupeDe.get(ids[nom]!)])), Object.fromEntries(Object.entries(attendu).sort()));
     // Le lien entre les deux classements : « traitée seule » est, dans la liste, « traitées » (ou « réglées » si close), jamais « à vous » ni « autre » ;
-    // « aurait traitée seule » l'est aussi, sauf si une exception attend encore l'équipe (« à vous »).
+    // « aurait traitée seule » ne l'est pas : l'équipe a répondu (« attente ») ou une exception l'attend (« à vous »).
     let traitees = 0;
     for (const [nom, dm] of m) {
       if (dm.traitement === 'traite_seul') { assert.ok(['traitees', 'reglees'].includes(groupeDe.get(dm.id)!), `${nom} : ${groupeDe.get(dm.id)}`); traitees += 1; }
-      if (dm.traitement === 'aurait_traite_seul') { assert.ok(['traitees', 'reglees', 'aVous'].includes(groupeDe.get(dm.id)!), `${nom} : ${groupeDe.get(dm.id)}`); traitees += 1; }
+      if (dm.traitement === 'aurait_traite_seul') { assert.ok(['traitees', 'reglees', 'aVous', 'attente'].includes(groupeDe.get(dm.id)!), `${nom} : ${groupeDe.get(dm.id)}`); traitees += 1; }
     }
     assert.equal(traitees, 4);
   });

@@ -235,6 +235,8 @@ export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   reglees: 'Réglées',
   autre: 'Autres demandes',
 };
+// Onglet et repère de ligne : qui a répondu, en plus de l'état (SERVICE-A-REPONDU-1225, lib/demandes-base.ts serviceAEcritEnBase).
+export const SERVICE_A_REPONDU = { libelle: 'Le service a répondu', sens: 'Un e-mail du service est parti dans cette demande. L’étiquette d’à côté dit ce qu’il reste à faire.' } as const;
 // État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
 export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
@@ -893,7 +895,7 @@ export const DEMANDES = {
     aConfirmer: 'Aucun geste à faire.',
     futurlog: 'Aucune demande n’attend Futurlog.',
     attente: 'Aucune demande n’attend une réponse de la cliente.',
-    traitees: 'Le service n’a traité aucune demande pour l’instant.',
+    traitees: 'Le service n’a répondu à aucune demande pour l’instant.',
     reglees: 'Aucune demande réglée pour l’instant.',
     autre: 'Aucune autre demande.',
   },
@@ -966,7 +968,7 @@ export const DEMANDES = {
     aConfirmer: 'La cliente a déjà sa réponse ; il reste un geste de votre côté (remboursement, facture, renvoi, vérification), ou une réponse à donner à Futurlog. Les mêmes demandes sont dans « À confirmer », avec de quoi répondre.',
     futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : sa réponse est attendue. Quand Futurlog répond, la demande passe dans « À confirmer ».',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
-    traitees: 'Le service s’en est chargé seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : vous voyez ce qu’il aurait fait.',
+    traitees: 'Toutes les demandes où le service a écrit à la cliente ou ouvert une réclamation chez Futurlog. L’étiquette de chaque ligne dit ce qu’il reste à faire ; les mêmes demandes sont aussi dans l’onglet de cette étiquette.',
     reglees: 'Demandes closes ou marquées réglées.',
     autre: 'Ni une réponse attendue, ni une réponse partie, ni un traitement du service : par exemple une notification ou un message sans demande.',
   },

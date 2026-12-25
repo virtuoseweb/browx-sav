@@ -329,7 +329,14 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     for (const g of ['aVous', 'aConfirmer', 'futurlog', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
     assert.ok(!toutes.includes(ids.spam!));
     const comptes = await compterDemandes(base.db, null, MAINTENANT);
-    assert.equal(comptes.aVous + comptes.aConfirmer + comptes.futurlog + comptes.attente + comptes.traitees + comptes.reglees + comptes.autre, Object.keys(ids).length - 1, 'chaque demande dans un seul onglet');
+    // SERVICE-A-REPONDU-1225 : un seul groupe par demande ; l'onglet du service s'ajoute aux autres, son compte est celui de sa liste, et toute demande où un e-mail est parti y est.
+    const unSeul = await base.db.select({ id: s.dossiers.id, g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
+    const { traitees, ...autres } = comptes;
+    assert.equal(Object.values(autres).reduce((a, n) => a + n, 0) + unSeul.filter((l) => l.g === 'traitees').length, unSeul.length, 'chaque demande dans un seul groupe');
+    const ecrites = (await base.db.selectDistinct({ id: s.envois.dossierId }).from(s.envois).where(sql`${s.envois.statut} = 'envoye'`)).map((l) => l.id!);
+    const listees = (await lireDemandes(base.db, 'traitees', null, MAINTENANT, 1)).lignes.map((l) => l.id);
+    assert.equal(traitees, listees.length);
+    for (const id of ecrites) assert.ok(listees.includes(id), `demande ${id} : le service y a écrit`);
     assert.deepEqual(await faitsDeLaDemande(base.db, ids.spam!, MAINTENANT).then((f) => f?.exclue), true);
   });
 
@@ -357,9 +364,9 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       reponseGmail: 'attente', reponseGmailAvant: 'attente', dernierService: 'aVous', incertainPuisGmail: 'aVous', priseGmail: 'attente',
       autreFilClienteApres: 'aVous', autreFilClienteAvant: 'attente', autreFilServiceApres: 'attente', reponseAutreFil: 'attente', reponseAutreFilAvant: 'aVous', reponseAutreFilAttente: 'aVous', repriseDejaRepondue: 'attente', repriseNouveauMessage: 'aVous',
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
-      r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'traitees', r1Gmail: 'traitees',
+      r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'attente', r1Gmail: 'attente',
       r1Close: 'reglees', r1Redecide: 'autre', autreCourt: 'aVous', autreDemarchage: 'aVous',
-      ombreModele: 'traitees', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'futurlog' /* réunion du 21/12 : la réclamation attend Futurlog */, serviceAnnule: 'attente', notification: 'autre',
+      ombreModele: 'attente', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'futurlog' /* réunion du 21/12 : la réclamation attend Futurlog */, serviceAnnule: 'attente', notification: 'autre',
       dateGmail: 'autre', datePerimee: 'autre', dateEquipe: 'attente', ombreAncienne: 'attente', deuxFils: 'autre',
       humainCliente: 'aVous', humainClienteReglee: 'reglees', humainEquipe: 'attente', lecturePanne: 'aVous', lecturePanneSeule: 'aVous', lectureDivergente: 'aVous',
     };
@@ -599,6 +606,12 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const avec = await demande('ia-attente', true);
     assert.equal(await groupe(await demande('ia-reponse', false)), 'traitees', 'témoin : une vraie réponse sort de la liste');
     assert.equal(await groupe(avec), 'aConfirmer');
+    // SERVICE-A-REPONDU-1225 : il reste un geste, et le service a répondu : la demande est dans les deux onglets, avec son étiquette, à la liste comme au compte.
+    for (const g of ['aConfirmer', 'traitees'] as const) assert.equal((await lireDemandes(db, g, null, MAINTENANT, 1)).lignes.find((l) => l.id === avec)?.groupe, 'aConfirmer', g);
+    assert.equal((await lireDemandes(db, 'aConfirmer', null, MAINTENANT, 1)).lignes.find((l) => l.id === avec)?.serviceAEcrit, true);
+    for (const filtres of [{}, { nonReglees: 2 as const }]) {
+      assert.equal((await compterDemandes(db, null, MAINTENANT, filtres)).traitees, (await lireDemandes(db, 'traitees', null, MAINTENANT, 1, 'recentes', filtres)).lignes.length);
+    }
     await db.insert(s.envoisManuels).values({
       filId: 'fil-ia-attente', dossierId: avec, auteur: 'equipe@example.test', messageGmail: 'm-ia-attente', demandeurHache: 'h', empreinte: 'e', messageId: '<ia-attente-eq@example.test>', statut: 'envoye', creeLe: h(1), envoyeLe: h(1),
     });
