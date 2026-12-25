@@ -1998,3 +1998,14 @@ Simon : « #890 pose l'étiquette suivi d'un retour ok mais c'est aussi rembours
   étiquetées. #890 : suivi d'un retour, santé, produit défectueux, remboursement.
 - **Où** : liste, vue par cliente, page de la demande, « À confirmer », Aujourd'hui. « Santé » est en orange.
 - **Inchangé** : le filtre par sujet, les chiffres et le routage lisent le sujet principal ; aucune garde ne lit ces étiquettes (`application/lib/etiquettes.ts`).
+
+## Messages sortis du spam et suites (`SPAM-REPOND-1225`, 2026-12-25)
+
+Simon : « ouvre now […] les messages sortis du spam après trois jours et les réponses des clientes à nos réponses ».
+
+- **Spam** : un message que le spam rend (14 derniers jours) suit la chaîne ordinaire, avec toutes ses gardes (santé, identité, pièces, juge, jamais deux réponses). Remplace « après trois jours, à l'équipe ». `spam_ancien` ne
+  reste que pour un message plus vieux que ces 14 jours (passage interrompu). Les cinq demandes laissées par l'ancienne règle sont reprises ; `REPRISE_MAX` passe de 10 à 25, sinon elles attendaient le troisième passage.
+- **Réponse tardive** : quand son message a plus de trois jours, le code ajoute une phrase d'excuse sous la salutation (`EXCUSE_RETARD`), sauf si le texte s'excuse déjà. Quand l'état du colis est ajouté sous le texte, « nous
+  vérifions l'avancement de votre commande » est retiré. Sans commande connue, l'IA demande le numéro avec le reste.
+- **Suites** : `suite_envoi = envoi`, posé le 2026-12-25 à 5 h 55 sur l'ordre de Simon (journalisé). Une cliente qui répond à une réponse du service reçoit la suite sans attendre l'équipe ; le réglage ouvre aussi la réponse
+  unique à deux demandes d'un même message et la reprise après une demande de précision.

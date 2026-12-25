@@ -73,13 +73,13 @@ export async function filsARelire(db: Pick<Db, 'selectDistinct'>, candidats: rea
 // depuis au plus REPRISE_JOURS jours, rattachés à une demande ouverte, et que la reprise n'a pas encore vus sur ce dernier message (aucune décision de
 // version `…+reprise` sur lui). Les plus récents d'abord, au plus `limite`. Lecture seule.
 export const REPRISE_JOURS = 14;
-export const REPRISE_MAX = 10;
+export const REPRISE_MAX = 25; // 10 jusqu'au 2026-12-25 : la file (21 demandes) laissait les plus anciennes, sorties du spam, au troisième passage
 // MOINS-A-L-EQUIPE-1222 : le suffixe porte la version de la reprise. Changer la rédaction (consignes, contrôles, faits) et ce chiffre rejoue UNE fois chaque
 // demande encore sans réponse ; sans lui, un refus d'avant la correction restait définitif.
 export const SUFFIXE_REPRISE = '+reprise6';
 // Demandes laissées à l'équipe à la première lecture (fil NOUVEAU, dernière décision sur ce message : exception), jamais rejouées jusqu'ici. Fermées : la
 // réponse suspendue par un disjoncteur (elle attend Simon, l'IA ne le contourne pas) et un rebond de notre envoi.
-export const MOTIFS_SANS_REPRISE = ['envoi_annule_reports_disjoncteur', 'rebond_apres_envoi', 'spam_ancien'] as const;
+export const MOTIFS_SANS_REPRISE = ['envoi_annule_reports_disjoncteur', 'rebond_apres_envoi'] as const;
 // ACTUALISER-TRAITE-1223 : `demande` = une personne a cliqué « Actualiser » sur ces conversations : une demande déjà rejouée, ou arrêtée par un disjoncteur
 // rouvert depuis, se rejoue (les données ont pu changer) ; toutes les autres gardes (déjà répondu, traitée, close, plus récente ailleurs) tiennent.
 export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite: number, maintenant: Date, demande?: readonly string[]): Promise<string[]> {
@@ -97,8 +97,6 @@ export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite
         sql`not exists (select 1 from "envois" "xe" where "xe"."fil_id" = ${fils.id} and "xe"."message_gmail" = ${fils.dernierMessage} and ("xe"."statut" <> 'annule' or "xe"."detail" is null or "xe"."detail" not in ${demande === undefined ? ['redaction_suivi'] : ['redaction_suivi', 'reports_disjoncteur']}))`,
       )), eq(fils.dernierAuteur, 'cliente'), isNotNull(fils.dernierMessage), sql`${fils.dernierMessageLe} >= ${depuis.toISOString()}::timestamptz`,
       sql`not ${closEnSql(maintenant)}`,
-      // SPAM-REMONTE-1223 : un message sorti du Spam après trois jours revient à une personne, même si le fil est repris par l'équipe ou « Actualisé ».
-      sql`not exists (select 1 from "decisions" "xs" where "xs"."fil_id" = ${fils.id} and "xs"."message_gmail" = ${fils.dernierMessage} and "xs"."motif" = 'spam_ancien')`,
       // Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière : jamais deux ou trois e-mails d'un coup.
       sql`not exists (select 1 from "dossiers_fils" "xa" join "fils" "xf" on "xf"."id" = "xa"."fil_id" where "xa"."dossier_id" = ${dossiers.id} and "xf"."id" <> ${fils.id} and "xf"."dernier_message_le" > ${fils.dernierMessageLe})`,
       // TRAITEE-PAR-L-EQUIPE-1223 : une personne a marqué la demande « Traité » après ce message, sans écrire : sa décision tient, aucune réponse seule (rouvrir la rend).

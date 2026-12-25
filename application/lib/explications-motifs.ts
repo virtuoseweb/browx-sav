@@ -48,9 +48,9 @@ const ECRITES: Record<string, Explication> = {
     VOULU,
   ),
   spam_ancien: e(
-    'Ce message d’une cliente était dans les spams depuis plusieurs jours. Le service l’en a sorti, mais n’y répond pas seul avec un tel retard : elle a pu vous réécrire ailleurs depuis.',
+    'Ce message d’une cliente était dans les spams depuis plus de deux semaines. Le service l’en a sorti, mais n’y répond pas seul avec un tel retard : elle a pu vous réécrire ailleurs depuis.',
     'Savoir si sa demande est encore en attente.',
-    'Relire la réponse préparée, puis l’envoyer si la demande attend toujours. Les messages de moins de trois jours sont traités seuls.',
+    'Relire la réponse préparée, puis l’envoyer si la demande attend toujours. Les messages plus récents sont traités seuls, avec une phrase d’excuse.',
   ),
   fil_clos_rouvert: e(
     'Ce fil était clos et la cliente vient d’y réécrire.',

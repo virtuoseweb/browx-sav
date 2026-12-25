@@ -1019,7 +1019,7 @@ Une pièce jointe, un signal de R8 et toute garde du §4 point 4 restent bloquan
 | `veto_sante`, `signal_sante` | b | Liste : réaction à un produit. Contrôlée en tête des gardes de T9, toujours urgente (R9). |
 | `fil_humain`, `adresse_brow_x_reprise_humaine`, `envoi_a_faire_a_la_main` | b | Liste : conversation déjà reprise par l'équipe (R11 a, b, c). |
 | `relance_dossier_suivi` | b | Relance d'un dossier que l'équipe suit dans un autre fil (R11 a, `RELANCE-NOUVEAU-FIL-1219`) : fil neuf qui cite un message de la boutique, équipe dernière autrice d'un autre fil du même demandeur sous 30 jours. Jamais en rejeu. |
-| `spam_ancien` | b | Message d'une cliente sorti du Spam plus de trois jours après son arrivée (`SPAM-REMONTE-1223`) : à l'équipe, réponse préparée, rien ne part seul, ni à la reprise suivante ni par « Actualiser ». Jamais en rejeu. |
+| `spam_ancien` | b | Message d'une cliente sorti du Spam et plus vieux que les 14 jours que le passage y lit (passage interrompu, `SPAM-REPOND-1225`) : à l'équipe, réponse préparée. Plus récent, il suit la chaîne ordinaire. Jamais en rejeu. |
 | `remerciement_apres_reponse` | a | Message qui ne demande rien dans une conversation où l'équipe a répondu (R11 a, R2.3, `MERCI-APRES-REPONSE-1223`) : aucune réponse ; route du jour `aucune_action` sous `cloture_sur_remerciement = auto`, sinon l'équipe. |
 | `commande_deja_traitee` | b | Liste : commande traitée à la main (R11 f), remboursée ou avec un retour existant. |
 | `adresse_client_invalide` | b | Liste : adresse e-mail du client qui ne fonctionne plus (R15 a). |

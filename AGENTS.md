@@ -156,6 +156,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-12-25 (Simon : « valider la demande de remboursement comme sur Shopify, et le faire devrait entraîner un e-mail automatique », `REMBOURSER-ET-PREVENIR-1225` ; remplace « Aucun texte à la cliente » de
   `REMBOURSEMENT-EQUIPE-1219`) : au clic d'une personne, le service rembourse la somme saisie puis envoie l'e-mail qu'elle a vu, une fois le remboursement relu au même montant, jamais avant ; « À vous de répondre » = la
   cliente attend, un geste restant est dans « À confirmer » avec sa réponse type (`A-CONFIRMER-1225`, `REPONSES-GESTES-1225`, `docs/decisions-delegation.md`).
+  Amendé le 2026-12-25 (Simon : « ouvre now », `SPAM-REPOND-1225`) : un message sorti du spam suit la chaîne ordinaire (remplace « après trois jours, à l'équipe »), avec une excuse du code au-delà de trois jours ;
+  `suite_envoi = envoi` (`docs/decisions-delegation.md`).
 
 ## Secrets
 
