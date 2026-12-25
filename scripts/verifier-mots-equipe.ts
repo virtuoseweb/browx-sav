@@ -48,6 +48,7 @@ export const ROUTES: readonly RouteEquipe[] = [
   { nom: '/modeles/[code]', lien: /^\/modeles\/[^/?#]+$/ },
   { nom: '/reglages' },
   { nom: '/journal' },
+  { nom: '/synthese' },
   { nom: '/remboursements' },
   { nom: '/connaissance' },
   { nom: '/connaissance/nouvelle' },

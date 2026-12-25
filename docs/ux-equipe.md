@@ -130,6 +130,7 @@ selon le §4.
 **Contenu, dans l'ordre.**
 1. Salutation et date. Le prénom vient de la session Google (`session.user.name`, à vérifier), sinon « Bonjour ».
 2. Phrase longue d'état (§2).
+   Puis la carte **Synthèse de la dernière tournée** : ses chiffres, les validations en attente, « Voir la synthèse » (§3.1 ter). Absente sans tournée.
 3. **À vous de répondre** : demandes en exception non réglées, les plus anciennes d'abord. Chaque ligne : nom, sujet en mots simples,
    extrait de deux lignes du dernier message, ancienneté (la même date que la liste ; « lue il y a … » quand Gmail ne la donne pas), bouton « Lire et répondre ». Au plus cinq, puis « Voir les 12 ».
 4. **Depuis 24 h** : une phrase rédigée selon le mode. En observation : « J'ai lu 14 e-mails : 3 attendent votre réponse, 2 publicités
@@ -180,6 +181,16 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
 
 **Mots.** `JOURNAL` de `application/lib/vocabulaire-equipe.ts` ; les lignes viennent de `composerJournal`, contrôlées par la garde des mots
 (`scripts/verifier-mots-equipe.ts`). L'intro dit que le rapport du soir couvre de 20 h 15 à 20 h 15, la page de minuit à minuit.
+
+### 3.1 ter Synthèse d'une tournée (`/synthese`, SYNTHESE-TOURNEE-1224)
+
+**Entrée.** « Voir la synthèse » dans la carte d'Aujourd'hui ; aucune entrée de menu. La dernière tournée par défaut, `?tournee=<n>` pour une autre ;
+« Tournée précédente », « Tournée suivante ». Une tournée est un passage terminé qui a traité au moins une demande.
+
+**Contenu.** Les chiffres, puis **À valider** (état du moment, toutes tournées : remboursements, actions préparées, réclamations Futurlog, avec le lien où
+l'on valide), **À vous de répondre ou de décider** (urgentes, réclamations, remboursements d'abord), **Traitées par le service**, **Avancées depuis**. Chaque
+demande dit ce que la cliente veut, ce que le service a répondu (ou pourquoi non) et ce qu'il reste à faire. La décision vient d'une liste fermée
+par sujet (`application/lib/vocabulaire-synthese.ts`, `A_DECIDER`) : elle nomme le choix, n'affirme jamais qu'un remboursement est dû. Lecture seule.
 
 ### 3.2 Demandes (`/dossiers`)
 

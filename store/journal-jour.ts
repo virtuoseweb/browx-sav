@@ -153,7 +153,7 @@ async function lireObservation(db: Lecture): Promise<{ observation: EtatObservat
 
 // Fiches de validation F2 et F3 ouvertes (store/validations.ts, ficheDeDecision sur la dernière décision du routeur du fil), dossier ouvert, sans validation
 // au statut validee pour ce code. Candidats : décisions dont le motif peut ouvrir une fiche ; la dernière décision du fil tranche.
-async function lireFiches(db: Lecture): Promise<JournalLu['fiches']> {
+export async function lireFiches(db: Lecture): Promise<JournalLu['fiches']> {
   const candidats = await db.select({ dossierId: decisions.dossierId, filId: decisions.filId, messageGmail: decisions.messageGmail, le: decisions.decideLe })
     .from(decisions).innerJoin(dossiers, eq(dossiers.id, decisions.dossierId))
     .where(and(inArray(decisions.motif, ['pieces_rattachees', 'dossier_valide_f2_t5', 'dossier_valide_f3_t8']), isNull(dossiers.closLe),
