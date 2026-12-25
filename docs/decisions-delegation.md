@@ -2039,6 +2039,7 @@ Défaut vu au contrôle du passage de 11 h 05 (dossier 868) : la cliente écrit 
 - **Réponse tardive sans commande retrouvée** (852, 865) sur une question de livraison : « Si vous avez reçu votre commande depuis, ne tenez pas compte de ce message. » (`RECUE_DEPUIS`).
 - Règle fermante : elle retire un envoi, n'en ajoute aucun.
 
+
 ## Le service agit au lieu d'annoncer (`TICKET-SERVICE-1225`, 2026-12-25)
 
 Simon : « le système doit lui-même aussi faire les tickets futurlog […] tous les autres messages qui sonnent creux […] il a accès à l'api shopify et futurlog pourtant il agit pas » ; « il faut que tu fasses les tickets sans avoir
