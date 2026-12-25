@@ -225,6 +225,19 @@ describe('gestes sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
       await reelle!.sql`truncate fiches_remboursement restart identity cascade`;
     }
   });
+  it('REMBOURSER-ET-PREVENIR-1225 : la fiche sans montant est reprise, jamais une seconde ; une page restée ouverte après un remboursement ne peut pas en lancer un autre', async () => {
+    courante = MYRIAM;
+    const { id } = await creerFiche(reelle!.db, { dossierId, commande: '#15432', regle: 'sans_regle' as never, simulee: false, montants: { totalPaye: 5000, dejaRembourse: 0 } });
+    const champs = { dossier: String(dossierId), commande: '#15432', motif: 'Demande de la cliente', retour: '/remboursements', montant: '12,50', confirme: '1250', restant: '5000' };
+    assert.equal(await issue(actions.rembourserEtPrevenir(formulaire(champs))), 'redirection /remboursements?remboursement=validee');
+    const fiches = async () => (await reelle!.sql`select id, regle, etat, montant_propose_centimes as m from fiches_remboursement order by id`).map((f) => ({ ...f }));
+    assert.deepEqual(await fiches(), [{ id, regle: 'demande_equipe', etat: 'a_faire_shopify', m: 1250 }], 'la même fiche, une seule');
+    assert.equal(await issue(actions.rembourserEtPrevenir(formulaire(champs))), 'redirection /remboursements?rembourser=fiche_ouverte', 'second clic');
+    shopify.rembourse = '12.50';
+    assert.equal(await issue(actions.remboursementFait(formulaire({ id: String(id) }))), 'redirection /remboursements?remboursement=faite');
+    assert.equal(await issue(actions.rembourserEtPrevenir(formulaire(champs))), 'redirection /remboursements?rembourser=restant_change', 'page ouverte avant le remboursement');
+    assert.equal((await fiches()).length, 1);
+  });
   it('lot D, Shopify indisponible (HTTP 500) ou non configuré : le geste passe, et le retour dit « non relu »', async () => {
     const id = await fiche();
     courante = MYRIAM;

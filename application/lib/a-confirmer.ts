@@ -13,6 +13,8 @@ import { avisDeLaPiece } from './avis-pieces.ts';
 import type { AvisAffiche } from './avis-pieces.ts';
 import { conversationsDesDemandes } from './conversations-demandes.ts';
 import type { ConversationDemande } from './conversations-demandes.ts';
+import { ETATS_TENANT_LA_COMMANDE } from '../../core/remboursement.ts';
+import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { redactions } from '../../store/schema-redaction.ts';
 import { conditionSegment, dateDemandeEnBase, futurlogARepondu, gesteEnAttenteEnBase, sujetEnBase } from './demandes-base.ts';
 import { texteDuGabarit } from './synthese.ts';
@@ -20,7 +22,7 @@ import { MODELE_EQUIPE } from './vocabulaire-equipe.ts';
 import { A_DECIDER } from './vocabulaire-synthese.ts';
 
 const sansFiche: SQL = sql`not exists (select 1 from "gestes" "gx" where "gx"."dossier_id" = "dossiers"."id" and not "gx"."simule" and "gx"."etat" in ('a_confirmer', 'confirme', 'attente_futurlog', 'ambigu'))
-  and not exists (select 1 from "fiches_remboursement" "rx" where "rx"."dossier_id" = "dossiers"."id" and not "rx"."simulee" and "rx"."etat" in ('a_valider', 'a_faire_shopify'))`;
+  and not exists (select 1 from "fiches_remboursement" "rx" where "rx"."dossier_id" = "dossiers"."id" and not "rx"."simulee" and "rx"."etat" in (${sql.raw(ETATS_TENANT_LA_COMMANDE.map((e) => `'${e}'`).join(', '))}))`;
 const condition = (maintenant: Date): SQL | undefined => and(conditionSegment('aConfirmer', null, maintenant), sansFiche);
 
 export async function nombreDemandesAConfirmer(db: Pick<Db, 'select'>, maintenant: Date): Promise<number> {
@@ -39,6 +41,7 @@ export interface DemandeAConfirmer {
   id: number; client: string | null; commande: string | null; sujet: string | null; recuLe: Date;
   quoi: 'geste' | 'futurlog'; // `geste` : le service a annoncé une suite ; `futurlog` : Futurlog attend une réponse, la cliente n'attend rien
   preuve: PreuveDemandee | null; ticket: string | null; // Futurlog demande des preuves dans ce ticket
+  rembourse: { le: Date; centimes: number | null } | null; // remboursement fait depuis son message : plus jamais proposé, il reste à le lui dire
   gestes: string[]; // gestes conseillés gardés par le passage (codes, reponses_pretes)
   question: string | null; // début de son dernier message, sans la citation (conversation gardée) ; montré à l'équipe, jamais écrit ailleurs
   reponse: { texte: string | null; type: string | null; le: Date } | null; // ce que le service a répondu
@@ -64,7 +67,9 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
   }).from(dossiers).where(condition(maintenant)).orderBy(asc(dateDemandeEnBase), asc(dossiers.id)).limit(LIMITE_A_CONFIRMER);
   const ids = lignes.map((l) => l.id);
   if (ids.length === 0) return [];
-  const [partis, conversations, conseils, tickets] = await Promise.all([
+  const [faites, partis, conversations, conseils, tickets] = await Promise.all([
+    db.select({ dossier: fichesRemboursement.dossierId, le: fichesRemboursement.faiteLe, centimes: fichesRemboursement.differenceRelueCentimes }).from(fichesRemboursement)
+      .where(and(inArray(fichesRemboursement.dossierId, ids), eq(fichesRemboursement.simulee, false), eq(fichesRemboursement.etat, 'faite'))).orderBy(asc(fichesRemboursement.id)),
     db.select({ dossier: envois.dossierId, code: envois.codeMessage, le: envois.envoyeLe, gabarit: redactions.gabarit }).from(envois).leftJoin(redactions, eq(redactions.id, envois.redactionId))
       .where(and(inArray(envois.dossierId, ids), eq(envois.statut, 'envoye'))).orderBy(asc(envois.id)),
     conversationsDesDemandes(db, ids, boite).catch(() => new Map<number, ConversationDemande>()),
@@ -81,9 +86,10 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
     const c = conversations.get(l.id);
     const r = reponse.get(l.id);
     const t = l.futurlog ? ticket.get(l.id) : undefined;
+    const fait = faites.filter((x) => x.dossier === l.id && x.le !== null && x.le.getTime() > l.recuLe.getTime()).at(-1);
     return {
       id: l.id, client: l.client, commande: l.commande, sujet: l.sujet, recuLe: l.recuLe, quoi: l.geste ? 'geste' : 'futurlog', preuve: t?.texte == null ? null : preuveDemandee(t.texte), ticket: t?.ticket ?? null,
-      gestes: conseil.get(l.id) ?? [], question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
+      rembourse: fait === undefined ? null : { le: fait.le!, centimes: fait.centimes }, gestes: (conseil.get(l.id) ?? []).filter((g) => fait === undefined || g !== 'remboursement'), question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
       reponse: r === undefined || r.le === null ? null : { texte: majuscule(texteDuGabarit(l.commande === null ? r.gabarit : r.gabarit?.replace(/\{commande\}/g, l.commande) ?? null)), type: MODELE_EQUIPE[r.code] ?? null, le: r.le },
       pieces: (c?.pieces ?? []).flatMap((p) => avisDeLaPiece(p.messageId, p, avis) ?? []),
       filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null,
