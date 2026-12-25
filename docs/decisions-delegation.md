@@ -2009,3 +2009,21 @@ Simon : « ouvre now […] les messages sortis du spam après trois jours et les
   vérifions l'avancement de votre commande » est retiré. Sans commande connue, l'IA demande le numéro avec le reste.
 - **Suites** : `suite_envoi = envoi`, posé le 2026-12-25 à 5 h 55 sur l'ordre de Simon (journalisé). Une cliente qui répond à une réponse du service reçoit la suite sans attendre l'équipe ; le réglage ouvre aussi la réponse
   unique à deux demandes d'un même message et la reprise après une demande de précision.
+
+## Clôture au jugé (`CLOTURE-SATISFAITE-1225`, 2026-12-25)
+
+Simon : « il doit s'arrêter si la demande est satisfaite […] on a reçu un merci ou pas de réponse et on a fait tout ce qu'on avait à faire » ; « un remerciement ne signifie pas que le dossier est clos, c'est à juger et à nuancer
+en fonction du contexte, le fil ».
+
+- **Règle** (`core/cloture-satisfaite.ts`, `jobs/cloture-satisfaite.ts`) : à la fin d'un passage réel, les demandes où nous avons répondu en dernier depuis sept jours, ou dont le dernier message est un merci, sont relues en
+  entier par l'IA. Elle dit, dans une fiche fermée, s'il reste une question, un engagement non tenu ou une attente. Seule une fiche sans aucune réserve et de confiance haute ferme la demande (« Réglées », signée `service`).
+- **Jamais relue** : une demande « À vous » ou « À confirmer », une réclamation, un remboursement, un geste ou un envoi en cours. 40 au plus par passage ; un même état n'est jugé qu'une fois.
+- Aucun e-mail ne part ; si la cliente récrit, la demande revient ; « Rouvrir » défait la clôture. `cloture_sur_remerciement` ne change pas.
+- **Mesure** : `eval/cloture-satisfaite-run.ts`, 18 conversations inventées, trois tours : 54 justes, aucune clôture à tort. Passage répété sur une copie : 40 demandes relues, 4 closes, conversations relues et justes ; 14 attendent
+  la cliente, 14 ont encore un engagement à tenir, 8 restent ouvertes par prudence.
+
+### Relecture indépendante de `REMBOURSER-ET-PREVENIR-1225`
+
+Aucun double remboursement ni e-mail avant l'argent. Corrigés : l'e-mail automatique « commande remboursée » se tait aussi quand la fiche n'est pas encore relue, et ne se tait plus pour un remboursement plus récent de la même
+somme ; si la cliente écrit pendant l'attente, la réponse est annulée tout de suite et l'équipe le voit ; un e-mail qui cite une autre somme que le remboursement arrête tout avant l'argent ; une fiche née d'une autre demande de la
+même commande suit la demande d'où l'on rembourse.

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  CONFIRMATION_DE_REGLE, ficheDansLePerimetre, montantDemandeEquipe, montantSaisi, motifDemande, REGLE_EQUIPE, REGLES_DU_SERVICE, REGLES_EXECUTABLES,
+  CONFIRMATION_DE_REGLE, ficheDansLePerimetre, montantDemandeEquipe, montantSaisi, motifDemande, sommeContredite, REGLE_EQUIPE, REGLES_DU_SERVICE, REGLES_EXECUTABLES,
   remboursementPermis, restantDemandeEquipe,
 } from './remboursement.ts';
 import type { EntreeRemboursement } from './remboursement.ts';
@@ -100,4 +100,10 @@ describe('demande de l\'équipe : montant saisi, reste, motif', () => {
     assert.equal(motifDemande(' a '), null);
     assert.equal(motifDemande('x'.repeat(201)), null);
   });
+});
+
+it('REMBOURSER-ET-PREVENIR-1225 : l\'e-mail qui cite une autre somme que le remboursement est contredit ; sans somme, ou avec la bonne parmi d\'autres, non', () => {
+  assert.deepEqual(['remboursement de 20,00 €.', 'remboursement de 15 €', 'nous remboursons 15,00\u00a0€ sur les 40 euros payés', 'remboursement effectué', 'commande 15432, 1\u202f500,00 €'].map((t) => sommeContredite(t, 1500)),
+    [true, false, false, false, true]);
+  assert.equal(sommeContredite('1\u202f500,00 €', 150_000), false);
 });

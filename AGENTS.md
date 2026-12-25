@@ -158,6 +158,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   cliente attend, un geste restant est dans « À confirmer » avec sa réponse type (`A-CONFIRMER-1225`, `REPONSES-GESTES-1225`, `docs/decisions-delegation.md`).
   Amendé le 2026-12-25 (Simon : « ouvre now », `SPAM-REPOND-1225`) : un message sorti du spam suit la chaîne ordinaire (remplace « après trois jours, à l'équipe »), avec une excuse du code au-delà de trois jours ;
   `suite_envoi = envoi` (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-25 (Simon : « il doit s'arrêter si la demande est satisfaite » ; « un remerciement ne signifie pas que le dossier est clos, c'est à juger et à nuancer », `CLOTURE-SATISFAITE-1225`) : une demande finie
+  se ferme seule après relecture de tout le fil par l'IA, jamais sur un merci ou un silence seuls, jamais avec un engagement ou un geste en cours (`docs/decisions-delegation.md`).
 
 ## Secrets
 

@@ -2301,7 +2301,7 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('), source.indexOf('if (import.meta.main)'));
     // REPONSE-PRETE-1216 : puis les réponses prêtes, pour un passage ordinaire seulement (ni rejeu, ni fil, ni campagne).
-    assert.match(main, /apresVerrou = async \(\) => \{\n\s+await proposerApresVerrou\(base\.db, passageId, suite\);\n\s+if \(reponsesPretes\) await reponsesPretesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+\};/);
+    assert.match(main, /apresVerrou = async \(\) => \{\n\s+await proposerApresVerrou\(base\.db, passageId, suite\);\n\s+if \(reponsesPretes\) await reponsesPretesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+if \(reponsesPretes && mode === 'envoi'\) await cloreSatisfaitesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+\};/);
     assert.match(main, /const reponsesPretes = rejeu === null && filCible === null && campagneCible === null;/);
     assert.equal(main.match(/reponsesPretesApresVerrou\(/g)?.length, 1);
     const ordre = ['await enqueterApresEnvois(bilan);', 'clorePassage(base.db, passageId, cloture)', 'await deverrouiller(base.sql)', 'if (apresVerrou !== null) await apresVerrou();', 'await base.fermer();']

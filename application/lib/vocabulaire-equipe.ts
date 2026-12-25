@@ -2215,6 +2215,7 @@ export const REMBOURSEMENT = {
     // Lot D : relecture de ce qui est déjà remboursé dans Shopify, juste avant le geste.
     validee_service: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent : ne le faites pas vous-même.', erreur: false },
     validee_service_reponse: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent, puis l’e-mail part à la cliente. Vous n’avez rien d’autre à faire.', erreur: false },
+    somme_contredite: { texte: 'Rien n’a été remboursé : l’e-mail annonce une autre somme que le remboursement. Corrigez la somme dans l’e-mail sur la fiche, puis cliquez « Je valide ».', erreur: true },
     validee_service_sans_reponse: { texte: 'Remboursement validé : le service le fait dans Shopify dans les minutes qui suivent. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
     validee_reponse: { texte: 'Remboursement validé. Faites-le maintenant dans Shopify, puis cliquez « Je l’ai fait dans Shopify » : l’e-mail partira à la cliente.', erreur: false },
     validee_sans_reponse: { texte: 'Remboursement validé : faites-le maintenant dans Shopify. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
