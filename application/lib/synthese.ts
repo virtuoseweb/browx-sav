@@ -3,7 +3,7 @@
 // L'état de chaque demande est celui de maintenant (le groupe de la liste des demandes) : une demande réglée depuis ne réclame plus rien.
 import { enBref, sujetAffiche } from './demandes.ts';
 import { minusculeInitiale } from './libelles.ts';
-import { MODELE_EQUIPE } from './vocabulaire-equipe.ts';
+import { MODELE_EQUIPE, RECLAMATION_EQUIPE } from './vocabulaire-equipe.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 import { A_DECIDER, SYNTHESE } from './vocabulaire-synthese.ts';
 import type { Nature } from './vocabulaire-synthese.ts';
@@ -17,6 +17,8 @@ export interface DemandeLue {
   urgente: boolean;
   raison: string | null; // pourquoi le service l'a laissée, en mots
   reponse: { code: string; gabarit: string | null } | null; // partie pendant cette tournée
+  envoi: 'prevue' | 'incertaine' | null; // réponse pas encore partie, ou sans confirmation (seulement si aucune n'est partie)
+  ticket: { code: string; incertain: boolean } | null; // réclamation Futurlog ouverte par le service pendant cette tournée
   suiteAnnoncee: boolean; // la réponse partie annonce une suite que l'équipe doit donner
   futurlogARepondu: boolean;
   fiche: boolean; // remboursement à valider
@@ -24,10 +26,10 @@ export interface DemandeLue {
 }
 export interface LigneSynthese {
   dossier: number; sujet: string; urgente: boolean; nature: Nature | null; demande: string | null;
-  reponse: { texte: string | null; type: string | null } | null; raison: string | null; action: string | null; groupe: GroupeDemandes;
+  reponse: { texte: string | null; type: string | null } | null; envoi: DemandeLue['envoi']; ticket: { nom: string | null; incertain: boolean } | null; raison: string | null; action: string | null; groupe: GroupeDemandes;
 }
 export interface SyntheseComposee {
-  demandes: number; reponses: number; sansSuite: number; reclamations: number;
+  demandes: number; reponses: number; ouvertes: number; sansSuite: number; reclamations: number;
   aVous: LigneSynthese[]; traitees: LigneSynthese[]; suivies: LigneSynthese[];
 }
 
@@ -39,9 +41,14 @@ export function texteDuGabarit(gabarit: string | null): string | null {
 }
 
 function actionDe(d: DemandeLue): string {
+  // D'abord ce qui évite un doublon : une réponse ou une réclamation dont on ignore si elle est partie.
+  if (d.envoi === 'incertaine') return SYNTHESE.verifierDepart;
+  if (d.ticket?.incertain === true) return SYNTHESE.verifierReclamation;
   if (d.fiche) return SYNTHESE.validerFiche;
   if (d.geste) return SYNTHESE.confirmerAction;
   if (d.futurlogARepondu) return SYNTHESE.lireFuturlog;
+  if (d.envoi === 'prevue') return SYNTHESE.attendreDepart;
+  if (d.ticket !== null) return SYNTHESE.reclamationOuverte;
   const decision = d.cle !== null && Object.hasOwn(A_DECIDER, d.cle) ? A_DECIDER[d.cle]!.action : null;
   if (decision !== null) return decision;
   if (d.suiteAnnoncee) return SYNTHESE.donnerSuite;
@@ -70,18 +77,21 @@ export function composerSynthese(lues: readonly DemandeLue[]): SyntheseComposee 
     demande: d.sujet === sujetAffiche(d.cle) ? enBref(d.cle) : null,
     nature: d.fiche ? 'remboursement' : d.cle !== null && Object.hasOwn(A_DECIDER, d.cle) ? A_DECIDER[d.cle]!.nature : null,
     reponse: d.reponse === null ? null : { texte: texteDuGabarit(d.reponse.gabarit), type: MODELE_EQUIPE[d.reponse.code] ?? null },
+    envoi: d.envoi, ticket: d.ticket === null ? null : { nom: RECLAMATION_EQUIPE[d.ticket.code] ?? null, incertain: d.ticket.incertain },
     action: d.groupe === 'aVous' ? actionDe(d) : null,
   });
   const aVous = lues.filter((d) => d.groupe === 'aVous').map(ligne).sort((a, b) => rang(a) - rang(b) || a.dossier - b.dossier);
   const autres = lues.filter((d) => d.groupe !== 'aVous');
-  const sansSuite = autres.filter((d) => d.ignoree && d.reponse === null);
+  const agi = (d: DemandeLue): boolean => d.reponse !== null || d.envoi !== null || d.ticket !== null;
+  const sansSuite = autres.filter((d) => d.ignoree && !agi(d));
   return {
     demandes: lues.length - sansSuite.length, sansSuite: sansSuite.length,
     reponses: lues.filter((d) => d.reponse !== null).length,
+    ouvertes: lues.filter((d) => d.ticket !== null && !d.ticket.incertain).length,
     reclamations: aVous.filter((l) => l.nature === 'reclamation').length,
     aVous,
-    traitees: autres.filter((d) => d.reponse !== null).map(ligne),
-    suivies: autres.filter((d) => d.reponse === null && !d.ignoree).map(ligne),
+    traitees: autres.filter(agi).map(ligne),
+    suivies: autres.filter((d) => !agi(d) && !d.ignoree).map(ligne),
   };
 }
 

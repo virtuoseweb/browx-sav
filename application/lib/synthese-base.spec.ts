@@ -67,6 +67,25 @@ describe('synthèse d’une tournée : lectures sur Postgres', { skip: URL_BASE 
     assert.notEqual(l2.reponse, null);
   });
 
+  it('réclamation ouverte et départ incertain lus dans cette tournée ; un passage sur une seule demande n’est pas une tournée', async () => {
+    const p = await passage();
+    const d1 = await demande(p, { a: 'erreur_preparation' });
+    const d2 = await demande(p);
+    const dec = await base.db.select({ id: s.decisions.id, d: s.decisions.dossierId, fil: s.decisions.filId }).from(s.decisions).where(eq(s.decisions.passageId, p));
+    const de = (d: number) => dec.find((x) => x.d === d)!;
+    await base.db.insert(s.tickets).values({ passageId: p, decisionId: de(d1).id, dossierId: d1, commande: '#15402', codeAction: 'F2', statut: 'cree' });
+    await base.db.insert(s.envois).values({ passageId: p, decisionId: de(d2).id, dossierId: d2, filId: de(d2).fil, messageGmail: 'sy-m-x', codeMessage: 'T1', modele: 'suivi', messageId: 'sy-envoi-2', statut: 'ambigu' });
+    const r = await lireSynthese(base.db, p, MAINTENANT);
+    const l = [...r.aVous, ...r.traitees, ...r.suivies];
+    assert.deepEqual([r.reponses, r.ouvertes], [0, 1]);
+    assert.deepEqual(l.find((x) => x.dossier === d1)!.ticket, { nom: 'erreur de préparation', incertain: false });
+    assert.equal(l.find((x) => x.dossier === d2)!.envoi, 'incertaine');
+    const seul = await passage();
+    await demande(seul);
+    await base.db.update(s.passages).set({ comptes: { fil_seulement: 1 } }).where(eq(s.passages.id, seul));
+    assert.equal((await derniereTournee(base.db))!.id, p);
+  });
+
   it('à valider : rien sans fiche, puis le remboursement préparé avec son montant ; une fiche simulée n’y est jamais', async () => {
     assert.deepEqual(await lireValidations(base.db, MAINTENANT), []);
     const d = await demande(await passage(), { a: 'suivi_retour' });

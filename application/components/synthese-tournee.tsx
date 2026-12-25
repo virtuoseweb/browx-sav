@@ -31,6 +31,7 @@ export function ChiffresSynthese({ s }: { s: SyntheseComposee }) {
     <ul className="sy-chiffres" data-synthese="chiffres">
       <li>{SYNTHESE.demandes(s.demandes)}</li>
       <li>{SYNTHESE.reponses(s.reponses)}</li>
+      {s.ouvertes > 0 && <li>{SYNTHESE.ouvertes(s.ouvertes)}</li>}
       <li className="fort">{SYNTHESE.aVous(s.aVous.length)}{s.reclamations > 0 && `, ${SYNTHESE.reclamations(s.reclamations)}`}</li>
     </ul>
   );
@@ -62,8 +63,16 @@ function AValider({ validations, sujets, noms, maintenant }: Pick<ProprietesSynt
   );
 }
 
+// Ce que le service a écrit, ou pourquoi rien n'est parti ; null quand il a seulement ouvert une réclamation (dite à part).
+function ecrit(l: LigneSynthese): string | null {
+  if (l.reponse !== null) return l.reponse.texte !== null ? SYNTHESE.aRepondu : l.reponse.type !== null ? SYNTHESE.aReponduType(l.reponse.type) : SYNTHESE.aReponduSansTexte;
+  if (l.envoi !== null) return l.envoi === 'prevue' ? SYNTHESE.reponsePrevue : SYNTHESE.reponseIncertaine;
+  return l.ticket !== null ? null : SYNTHESE.pasRepondu(l.raison);
+}
+
 function Demande({ l, noms }: { l: LigneSynthese; noms: Noms | undefined }) {
   const nom = noms?.get(l.dossier) ?? null;
+  const phrase = ecrit(l);
   return (
     <li className="sy-demande" data-demande={l.dossier}>
       <div className="sy-tete">
@@ -72,10 +81,8 @@ function Demande({ l, noms }: { l: LigneSynthese; noms: Noms | undefined }) {
         {l.nature !== null && l.action !== null && <Marqueur famille="etat-attention">{SYNTHESE.nature[l.nature]}</Marqueur>}
       </div>
       {l.demande !== null && <p>{l.demande}</p>}
-      <p>
-        <span className="fort">{SYNTHESE.leService}</span>{' '}
-        {l.reponse === null ? SYNTHESE.pasRepondu(l.raison) : l.reponse.texte !== null ? SYNTHESE.aRepondu : l.reponse.type !== null ? SYNTHESE.aReponduType(l.reponse.type) : SYNTHESE.aReponduSansTexte}
-      </p>
+      {l.ticket !== null && <p><span className="fort">{SYNTHESE.leService}</span> {l.ticket.incertain ? SYNTHESE.ouvertureIncertaine(l.ticket.nom) : SYNTHESE.aOuvert(l.ticket.nom)}</p>}
+      {phrase !== null && <p><span className="fort">{SYNTHESE.leService}</span> {phrase}</p>}
       {l.reponse !== null && l.reponse.texte !== null && <blockquote className="sy-reponse">{l.reponse.texte}</blockquote>}
       {l.action !== null
         ? <p className="sy-action"><span className="fort">{SYNTHESE.aFaire} :</span> {l.action}</p>

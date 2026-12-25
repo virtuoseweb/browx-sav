@@ -37,7 +37,7 @@ const rendre = (p: Partial<Props>): string => renderToStaticMarkup(createElement
 }));
 const visible = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#x27;|&amp;|&quot;/g, ' ').replace(/\s+/g, ' ');
 const lue = (o: Partial<DemandeLue> = {}): DemandeLue => ({
-  dossier: 1, cle: 'suivi_colis', sujet: 'Suivi de colis', groupe: 'aVous', ignoree: false, urgente: false, raison: null, reponse: null, suiteAnnoncee: false,
+  dossier: 1, cle: 'suivi_colis', sujet: 'Suivi de colis', groupe: 'aVous', ignoree: false, urgente: false, raison: null, reponse: null, envoi: null, ticket: null, suiteAnnoncee: false,
   futurlogARepondu: false, fiche: false, geste: false, ...o,
 });
 
@@ -62,6 +62,20 @@ describe('synthèse : composition', () => {
     assert.equal(action({ futurlogARepondu: true }), SYNTHESE.lireFuturlog);
     assert.equal(action({ cle: 'autre_sav', suiteAnnoncee: true }), SYNTHESE.donnerSuite);
     assert.equal(action({ cle: 'autre_sav' }), SYNTHESE.lireEtRepondre);
+  });
+  it('une réclamation ouverte par le service se voit, et n’est jamais redemandée à l’équipe', () => {
+    const o = { cle: 'erreur_preparation', ticket: { code: 'F2', incertain: false } };
+    const s = composerSynthese([lue({ dossier: 1, ...o }), lue({ dossier: 2, ...o, groupe: 'futurlog' })]);
+    assert.equal(s.ouvertes, 2);
+    assert.equal(s.aVous[0]!.action, SYNTHESE.reclamationOuverte);
+    assert.deepEqual(s.traitees.map((l) => [l.dossier, l.ticket?.nom]), [[2, 'erreur de préparation']]);
+    assert.ok(!visible(rendre({ synthese: s })).includes('n’a pas répondu'));
+  });
+  it('un départ incertain ou à venir n’est jamais « pas répondu » : vérifier avant d’écrire', () => {
+    const s = composerSynthese([lue({ dossier: 1, envoi: 'incertaine', fiche: true }), lue({ dossier: 2, envoi: 'prevue' }), lue({ dossier: 3, ticket: { code: 'F1', incertain: true } })]);
+    assert.deepEqual(s.aVous.map((l) => l.action), [SYNTHESE.verifierDepart, SYNTHESE.attendreDepart, SYNTHESE.verifierReclamation]);
+    assert.deepEqual([s.reponses, s.ouvertes], [0, 0]);
+    assert.ok(!visible(rendre({ synthese: s })).includes('n’a pas répondu'));
   });
   it('une demande qui n’attend plus l’équipe ne réclame rien', () => {
     assert.equal(composerSynthese([lue({ groupe: 'reglees', cle: 'produit_defectueux' })]).suivies[0]!.action, null);
