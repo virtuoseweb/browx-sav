@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  ECHANGES_FUTURLOG_MAX, ETATS_COMMANDE, GESTES_CONSEILLES, REGLES_A_VERIFIER, VERSION_REPONSE_PRETE, blocPratique, blocReponsesTypes, contenuReponsePrete, empreinteReponsePrete,
+  ECHANGES_FUTURLOG_MAX, ETATS_COMMANDE, FAIT_NUMERO_ECRIT, FAIT_PROMIS_EXPEDITION, GESTES_CONSEILLES, REGLES_A_VERIFIER, VERSION_REPONSE_PRETE, blocPratique, blocReponsesTypes, contenuReponsePrete, empreinteReponsePrete,
   etatCommandeDesFaits, etatCommandeDuContexte,
-  executerReponsesPretes, filtrerBrouillonRelu, motsPermis, phrases, preparerReponse, sansFormuleFinale, systemeAvecBase, systemeReponsePrete,
+  executerReponsesPretes, filtrerBrouillonRelu, motsPermis, numeroDejaEcrit, phrases, redemandeLeNumero, preparerReponse, sansFormuleFinale, systemeAvecBase, systemeReponsePrete,
 } from './reponse-prete.ts';
 import type { DemandeAPreparer, DepotReponsesPretes, EchangeFuturlog, MessageConversation, PratiqueEquipe } from './reponse-prete.ts';
 import { ACTIONS_MESUREES } from './comparateur-etape.ts';
@@ -167,6 +167,61 @@ describe('orchestration du passage', () => {
     const m = await executerReponsesPretes(depot([D(1)]).d, { client: h.client as never, plafond: 1 });
     assert.deepEqual([h.appels(), m.reponse_prete_second_essai, m.reponse_prete_refusee], [1, undefined, 1]);
   });
+  it('NUMERO-ECRIT-CONVERSATION-1224 (853) : le n° donné plus haut dans la conversation est dit à l\'IA ; un brouillon qui le redemande est refait, puis laissé', async () => {
+    const fil = (premier: string): MessageConversation[] => [
+      { auteur: 'cliente', date: 1, objet: 'Frais', texte: premier }, { auteur: 'equipe', date: 2, objet: 'Re: Frais', texte: 'Bonjour, nous vérifions.' },
+      { auteur: 'cliente', date: 3, objet: 'Re: Frais', texte: 'Je viens de la recevoir, il manque un article.' },
+    ];
+    const DEMANDE = 'Bonjour {prenom},\n\nPourriez-vous nous transmettre votre numéro de commande ?', JUSTE = 'Bonjour {prenom},\n\nNous vérifions le contenu de votre commande.';
+    const suite = (...textes: string[]) => {
+      const appels: any[] = [];
+      return { appels, client: { messages: { create: async (p: any) => { appels.push(p); return fauxClaude({ gabarit: textes[Math.min(appels.length, textes.length) - 1], gestes: [] }).client.messages.create(p); } } } };
+    };
+    const ECRIT = fil('Bonjour, ma commande n° 29762 a eu des frais.');
+    const f = suite(DEMANDE, JUSTE), un = depot([D(1)], { conversation: ECRIT });
+    const c = await executerReponsesPretes(un.d, { client: f.client as never });
+    assert.deepEqual([f.appels.length, c.reponse_prete_second_essai, un.ecrits[0]?.gabarit], [2, 1, JUSTE]);
+    assert.ok(f.appels[0].messages[0].content.includes(FAIT_NUMERO_ECRIT));
+    const g = suite(DEMANDE), deux = depot([D(1)], { conversation: ECRIT });
+    const e = await executerReponsesPretes(deux.d, { client: g.client as never });
+    assert.deepEqual([g.appels.length, e.reponse_prete_filtre_numero_deja_ecrit, deux.ecrits.length], [2, 1, 0]);
+    const h = suite(DEMANDE), trois = depot([D(1)], { conversation: fil('Bonjour, ma commande a eu des frais.') });
+    await executerReponsesPretes(trois.d, { client: h.client as never });
+    assert.deepEqual([h.appels.length, trois.ecrits[0]?.gabarit], [1, DEMANDE], 'aucun n° écrit : la question reste permise');
+  });
+  it('numeroDejaEcrit : n° ancré, dans l\'objet, ou message réduit à un n° ; ni code postal, ni bouche-trou', () => {
+    const m = (texte: string, objet = 'Bonjour'): MessageConversation[] => [{ auteur: 'cliente', date: 1, objet, texte }];
+    for (const c of [m('Ma commande n° 29762 est incomplète.'), m('Bonjour, #29762 merci'), m('29762'), m('Il manque un article', 'Re: Commande #29762')]) assert.equal(numeroDejaEcrit(c), true, JSON.stringify(c));
+    for (const c of [m('Livrez-moi au 12 rue des Lilas, 69100 Villeurbanne.'), m('Numéro de commande : #00000'), m('Où est ma commande ?'), []]) assert.equal(numeroDejaEcrit(c), false, JSON.stringify(c));
+  });
+  it('PROMESSE-EQUIPE-1224 (890) : un remboursement promis dès l\'expédition n\'est pas soumis à la réception', async () => {
+    const fil = (promesse: string): MessageConversation[] => [
+      { auteur: 'equipe', date: 1, objet: 'Retour', texte: promesse }, { auteur: 'cliente', date: 2, objet: 'Re: Retour', texte: 'J\'ai tout déposé hier.' }];
+    const DEPART = 'Dès que les articles auront été expédiés de votre côté, nous procéderons au remboursement total de votre commande.';
+    const CONDITION = 'Bonjour {prenom},\n\nNous vérifions la réception de votre retour. Dès que nous l\'aurons confirmée, nous procéderons au remboursement total de votre commande.';
+    const JUSTE = 'Bonjour {prenom},\n\nNous vérifions votre envoi pour donner suite au remboursement prévu.';
+    const jouer = async (promesse: string, ...textes: string[]) => {
+      const appels: any[] = [], x = depot([D(1)], { conversation: fil(promesse) });
+      const client = { messages: { create: async (p: any) => { appels.push(p); return fauxClaude({ gabarit: textes[Math.min(appels.length, textes.length) - 1], gestes: [] }).client.messages.create(p); } } };
+      const c = await executerReponsesPretes(x.d, { client: client as never });
+      return { appels, c, gabarit: x.ecrits[0]?.gabarit };
+    };
+    const un = await jouer(DEPART, CONDITION, JUSTE);
+    assert.deepEqual([un.appels.length, un.gabarit], [2, JUSTE]);
+    assert.ok(un.appels[0].messages[0].content.includes(FAIT_PROMIS_EXPEDITION));
+    const deux = await jouer(DEPART, CONDITION);
+    assert.deepEqual([deux.appels.length, deux.c.reponse_prete_filtre_promesse_conditionnee, deux.gabarit], [2, 1, undefined]);
+    const trois = await jouer('Dès réception de votre retour, nous procéderons au remboursement de votre commande.', CONDITION);
+    assert.deepEqual([trois.appels.length, trois.gabarit], [1, CONDITION], 'promis après réception : la condition est celle de l\'équipe');
+  });
+  it('redemandeLeNumero : la variable du n° ne demande rien', () => {
+    assert.equal(redemandeLeNumero('Pourriez-vous nous indiquer son numéro de commande ?'), true);
+    assert.equal(redemandeLeNumero('Votre commande n° {numero_commande} est en préparation.'), false);
+    assert.equal(redemandeLeNumero('Pourriez-vous nous indiquer les numéros de lot des produits ?'), false);
+  });
+  it('PROMESSE-EQUIPE-1224 : la consigne interdit de revenir sur ce que l\'équipe a promis', () => {
+    assert.match(systemeReponsePrete(), /ce que l'équipe a déjà promis ou décidé dans la conversation[^]*fait foi/);
+  });
   it('COPILOTE-1218 : la base validée est lue une fois par passage et posée en second bloc système, seul point de cache', async () => {
     const f = fauxClaude();
     const { d } = depot([D(1), D(2)]);
@@ -201,7 +256,7 @@ describe('orchestration du passage', () => {
   });
   it('l\'empreinte change avec le dernier message et la version', () => {
     assert.notEqual(empreinteReponsePrete('f', 'm1', null), empreinteReponsePrete('f', 'm2', null));
-    assert.equal(VERSION_REPONSE_PRETE, 'reponse-prete-3');
+    assert.equal(VERSION_REPONSE_PRETE, 'reponse-prete-4');
   });
 });
 

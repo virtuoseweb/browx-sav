@@ -293,6 +293,7 @@ describe('envoi, sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
   });
   it('droits et conflits : l’équipe écrit et coupe, l’administration active ; une version périmée n’écrase rien', async () => {
     const id = await creer({}, null);
+    await base.sql`update emails_auto set maj_le = maj_le - interval '1 minute' where id = ${id}`; // créé et enregistré dans la même milliseconde : la version ne changeait pas
     const vuLe = (await lireEmail(base.db, id))!.majLe.toISOString();
     const saisie = { intitule: 'Test', evenement: 'commande_expediee', delaiJours: '0', sujet: 'Neuf', contenu: 'Neuf', piece: '' };
     const equipe = { id, auteur: 'myriam@exemple.test', role: 'equipe' as const };

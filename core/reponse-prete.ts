@@ -36,9 +36,12 @@ import { blocBaseValidee } from './base-validee.ts';
 import type { FicheValidee } from './base-validee.ts';
 import { exemplesProches, indexerExemples } from './exemples-equipe.ts';
 import type { IndexExemples, ReponseEquipeLue } from './exemples-equipe.ts';
+import { numeroBoucheTrou } from './faits.ts';
+import { numeroDemande, promisDesExpedition, remboursementSoumisAUneEtape } from './redaction.ts';
+import { numeroSeul, numerosStricts } from './route/numero.ts';
 
 export const MODELE_REPONSE_PRETE = MODELE_ENQUETE;
-export const VERSION_REPONSE_PRETE = 'reponse-prete-3'; // 2 : base validée lue d'un coup (COPILOTE-1218) ; 3 : réponses types, fil Futurlog, gestes conseillés (REPONSE-PRETE-1219)
+export const VERSION_REPONSE_PRETE = 'reponse-prete-4'; // 2 : base validée lue d'un coup (COPILOTE-1218) ; 3 : réponses types, fil Futurlog, gestes conseillés (REPONSE-PRETE-1219) ; 4 : n° déjà écrit, promesse de l'équipe (PROMESSE-EQUIPE-1224)
 export const MAX_TOKENS_REPONSE_PRETE = 4096;
 export const PLAFOND_REPONSES_PRETES_PASSAGE = 25;
 export const DELAI_REPONSE_PRETE_MS = 45_000;
@@ -167,6 +170,21 @@ export function etatCommandeDuContexte(contexte: string | null | undefined): Eta
   const n = /^e(\d{1,3})$/.exec(c ?? '')?.[1];
   return n === undefined ? 'inconnu' : etatDuCodeFuturlog(Number(n));
 }
+// NUMERO-ECRIT-CONVERSATION-1224 (853, 890) : la cliente avait donné son n° dans son premier message ; sa commande est à une autre adresse e-mail (ou elle en a
+// plusieurs), la demande n'en porte donc aucune et le brouillon redemandait le n°. Lu dans toute la conversation, équipe comprise : n° ancré (« commande n° … »,
+// « # ») ou message réduit à un n° ; un code postal ou une valeur bouche-trou n'en est pas un. Ne dit rien de la commande : seule la question est interdite.
+export const FAIT_NUMERO_ECRIT = 'conversation_numero:ecrit';
+export function numeroDejaEcrit(conversation: readonly MessageConversation[]): boolean {
+  return conversation.some((m) => [...numerosStricts(m.objet), ...numerosStricts(m.texte), numeroSeul(m.texte, null)].some((n) => n !== null && !numeroBoucheTrou(n)));
+}
+// N° demandé par le brouillon, variables retirées (« votre commande n° {numero_commande} » ne demande rien).
+export const redemandeLeNumero = (gabarit: string): boolean => numeroDemande(gabarit.replace(/\{[a-z_]+\}/g, ' '));
+// PROMESSE-EQUIPE-1224 (890) : l'équipe avait promis le remboursement dès l'expédition du retour, le brouillon le soumettait à la réception et à un contrôle.
+export const FAIT_PROMIS_EXPEDITION = 'conversation_remboursement:promis_des_expedition';
+export function remboursementPromisDesExpedition(conversation: readonly MessageConversation[]): boolean {
+  const dernier = conversation.filter((m) => m.auteur === 'equipe' && /rembours/i.test(m.texte)).at(-1);
+  return dernier !== undefined && promisDesExpedition(dernier.texte);
+}
 // Échange public d'un ticket Futurlog de la commande (store/messages-portail.ts) : `marchand` est l'équipe de Brow.X qui écrit à Futurlog.
 export interface EchangeFuturlog { le: number; auteur: 'futurlog' | 'marchand'; texte: string }
 export interface ReponseTypeLue { code: string; nom: string; texte: string }
@@ -180,7 +198,7 @@ export function systemeReponsePrete(): string {
     "Un membre de l'équipe relit ton brouillon dans l'application, le corrige si besoin et l'envoie lui-même : tu n'envoies rien. Tu n'as qu'un outil, preparer_reponse, que tu appelles une seule fois.",
     '',
     "Les codes dans <faits>, <etat_commande>, <etat>, <prochaine_action> et <modele_conseille> viennent du code (Shopify, Futurlog, tickets) et sont fiables.",
-    "Lire <faits> : shopify_commande (connue, sans_numero, introuvable, indisponible) ; shopify_expedition (unfulfilled : pas encore expédiée ; fulfilled : expédiée) ; shopify_commande_depuis : ancienneté de la commande en jours, par tranche (0_3, 4_7, 8_14, 15_plus) ; shopify_remboursement (total, partiel) : déjà remboursée dans Shopify ; shopify_annulee:oui ; shopify_rattachement:email_seule : la cliente n'a pas écrit de n°, c'est la seule commande récente à son adresse (commande présumée : écris {numero_commande}, l'équipe vérifie) ; email_plusieurs ou email_aucune : commande non identifiée, demande le n° si la réponse en dépend, et propose quand même le geste habituel (l'équipe retrouvera la commande).",
+    "Lire <faits> : shopify_commande (connue, sans_numero, introuvable, indisponible) ; shopify_expedition (unfulfilled : pas encore expédiée ; fulfilled : expédiée) ; shopify_commande_depuis : ancienneté de la commande en jours, par tranche (0_3, 4_7, 8_14, 15_plus) ; shopify_remboursement (total, partiel) : déjà remboursée dans Shopify ; shopify_annulee:oui ; conversation_numero:ecrit : un n° de commande est déjà écrit dans la conversation, ne le redemande jamais, même avec shopify_commande à sans_numero ou introuvable (la commande peut être à une autre adresse e-mail, ou la cliente en a plusieurs) : dis que l'équipe vérifie la commande, sans écrire qu'elle est introuvable ; conversation_remboursement:promis_des_expedition : l'équipe a promis le remboursement dès que la cliente a expédié ses produits : ne le soumets ni à leur réception ni à un contrôle (jamais « dès que nous l'aurons reçu, nous vous rembourserons ») ; si elle dit les avoir expédiés, écris que l'équipe vérifie son envoi et donne suite au remboursement prévu ; shopify_rattachement:email_seule : la cliente n'a pas écrit de n°, c'est la seule commande récente à son adresse (commande présumée : écris {numero_commande}, l'équipe vérifie) ; email_plusieurs ou email_aucune : commande non identifiée, demande le n° si la réponse en dépend, et propose quand même le geste habituel (l'équipe retrouvera la commande).",
     "futurlog_etat et futurlog_colis suivent l'échelle du logisticien : 1 reçue, 25 en préparation, 30 préparée, 40 expédiée, 55 en chemin, 60 en cours de livraison, 70 en point de retrait, 80 dédouanement, 90 livrée, 6 annulée ; futurlog_expedie_depuis : jours depuis le départ du plus ancien colis pas encore livré, par tranche. ticket_<code>:<statut> : réclamation déjà ouverte par le service pour ce dossier ; ticket_futurlog:aucun : le service n'en a ouvert aucune (l'équipe a pu en ouvrir une : <futurlog> le montre).",
     "<etat_commande> résume ces faits : non_expediee, expediee (partie, pas encore livrée), livree, annulee, remboursee ou inconnu. Ta réponse doit coller à cet état : n'annonce pas un colis en chemin pour une commande non expédiée, ne promets pas une expédition pour une commande livrée.",
     "Retard de préparation : <etat_commande> non_expediee avec shopify_commande_depuis à 4_7, 8_14 ou 15_plus, et une cliente qui demande où est sa commande. La commande aurait dû partir : présente les excuses de l'équipe, dis que la commande est encore en préparation et que l'équipe vérifie avec l'entrepôt pour l'expédier au plus vite (sans promettre de date), et propose geste_commercial, que l'équipe fait d'habitude dans ce cas (elle en choisit la forme et le montant : n'en écris aucun).",
@@ -195,6 +213,7 @@ export function systemeReponsePrete(): string {
     '',
     'Le brouillon :',
     "- répond au DERNIER message de la cliente en tenant compte de toute la conversation (ce que l'équipe a déjà dit, ce que la cliente a déjà donné) ; ne redemande jamais une information déjà donnée ;",
+    "- ce que l'équipe a déjà promis ou décidé dans la conversation (remboursement, renvoi, geste, frais de retour, et le moment où elle le fait) fait foi : reprends-le tel quel, sans y ajouter de condition ni le remettre à l'étude, même si une réponse type ou la base dit autre chose. Si la cliente écrit avoir fait ce que l'équipe attendait (un renvoi par exemple), dis que l'équipe le vérifie et donne suite à ce qu'elle a annoncé ;",
     "- répond à CHAQUE question ou demande de ce message dans ce seul brouillon : pour chacune, prends l'information dans la réponse type qui y répond, dans la base validée ou dans les faits, et fusionne le tout en un message (une salutation, puis un paragraphe court par sujet, sans répétition) ; n'oublie aucune question ; si rien n'établit la réponse à l'une d'elles, dis que l'équipe vérifie ce point ;",
     "- français, vouvoiement, phrases courtes, ton chaleureux et simple, comme les exemples ; si la cliente écrit dans une autre langue, réponds quand même en français (l'équipe traduit) ;",
     `- commence exactement par « ${SALUTATION} » puis un saut de ligne ;`,
@@ -336,7 +355,7 @@ export interface ResultatReponsePrete {
   gabarit: string | null;
   gestes: GesteConseille[]; // gestes conseillés (codes fermés, dans l'ordre de la liste) ; vide si l'appel n'a rien rendu de lisible
   aVerifier: PassageAVerifier[];
-  refus: RegleFiltre[];
+  refus: (RegleFiltre | 'numero_deja_ecrit' | 'promesse_conditionnee')[];
   usage: UsageFacture;
 }
 // Lectures ajoutées par REPONSE-PRETE-1219, toutes facultatives (absentes : brouillon comme avant).
@@ -356,7 +375,7 @@ export async function preparerReponse(
     tool_choice: { type: 'auto' },
     output_config: { effort: 'low' },
   };
-  const rien = (issue: IssueReponsePrete, usage: UsageFacture = USAGE_NUL, fatale = false, refus: RegleFiltre[] = []): ResultatReponsePrete =>
+  const rien = (issue: IssueReponsePrete, usage: UsageFacture = USAGE_NUL, fatale = false, refus: ResultatReponsePrete['refus'] = []): ResultatReponsePrete =>
     ({ issue, fatale, gabarit: null, gestes: [], aVerifier: [], refus, usage });
   let reponse: any;
   try {
@@ -380,7 +399,11 @@ export async function preparerReponse(
   const conseilles = new Set(v.data.gestes);
   const gestes = GESTES_CONSEILLES.filter((g) => conseilles.has(g));
   // Brouillon refusé par une règle de sûreté : les gestes conseillés (codes fermés) restent rendus, pour la mesure ; rien n'est gardé sans brouillon.
-  if (f.refus.length > 0) return { ...rien('filtre', usage, false, f.refus), gestes };
+  // N° déjà écrit redemandé, ou promesse de l'équipe soumise à une condition de plus : brouillon refusé, donc refait une fois.
+  const numeroConnu = enquete.faits.includes(FAIT_NUMERO_ECRIT);
+  const refus: ResultatReponsePrete['refus'] = [...f.refus, ...(numeroConnu && redemandeLeNumero(gabarit) ? ['numero_deja_ecrit' as const] : []),
+    ...(enquete.faits.includes(FAIT_PROMIS_EXPEDITION) && remboursementSoumisAUneEtape(gabarit) ? ['promesse_conditionnee' as const] : [])];
+  if (refus.length > 0) return { ...rien('filtre', usage, false, refus), gestes };
   return { issue: 'ok', fatale: false, gabarit, gestes, aVerifier: f.aVerifier, refus: [], usage };
 }
 
@@ -455,7 +478,7 @@ export async function executerReponsesPretes(depot: DepotReponsesPretes, o: Opti
     const connue = d.enquete ?? ENQUETE_VIDE;
     // Les faits recalculés font foi ; de l'enquête (plus ancienne), seuls les faits d'une clé que le recalcul ne donne pas (jamais deux états pour un colis).
     const cles = new Set((d.faits ?? []).map((f) => f.slice(0, f.indexOf(':'))));
-    const enquete = { ...connue, faits: [...new Set([...(d.faits ?? []), ...connue.faits.filter((f) => !cles.has(f.slice(0, f.indexOf(':'))))])].sort() };
+    const enquete = { ...connue, faits: [...new Set([...(d.faits ?? []), ...connue.faits.filter((f) => !cles.has(f.slice(0, f.indexOf(':')))), ...(numeroDejaEcrit(conv.messages) ? [FAIT_NUMERO_ECRIT] : []), ...(remboursementPromisDesExpedition(conv.messages) ? [FAIT_PROMIS_EXPEDITION] : [])])].sort() };
     compter(`reponse_prete_commande_${etatCommandeDesFaits(enquete.faits)}`);
     const reponseType = /^T\d{1,3}$/.test(enquete.modeleConseille) ? await depot.reponseType(enquete.modeleConseille).catch(() => null) : null;
     if (base === undefined) {
