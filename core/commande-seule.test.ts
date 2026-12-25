@@ -1,7 +1,8 @@
 // ETAT-SANS-NUMERO-1225 : la seule commande de l'adresse donne son état, rien d'autre ; au moindre doute, rien. Données synthétiques.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { etatSansNumero, numeroDeLaCommandeSeule, paragrapheCommandeSeule } from './commande-seule.ts';
+import { etatDejaDonne, etatSansNumero, faitCommandeSeule, indiceContraire, numeroDeLaCommandeSeule, numeroDuFait, paragrapheCommandeSeule } from './commande-seule.ts';
+import { numerosEcrits, numerosStricts } from './route/numero.ts';
 import { annonceUneSuite } from './redaction.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
 
@@ -49,6 +50,36 @@ describe('etatSansNumero', () => {
   });
 });
 
+// Relecture indépendante du 2026-12-25.
+describe('indiceContraire', () => {
+  const c = { colisSuivi: [{ numeroSuivi: '6A12345678901', url: null }] };
+  const dit = (t: string) => indiceContraire(t, ['Cliente@Exemple.test', 'sav@boutique.test'], c);
+  it('la commande est ailleurs : autre adresse, autre personne, autre n° de suivi', () => {
+    for (const t of ['J’ai commandé avec une autre adresse mail.', 'La commande est à marie@exemple.test', 'C’est la commande de mon mari.', 'Commande passée au nom d’une collègue', 'Mon suivi : XY123456789FR', 'Colis n° 1Z 999 AA1 01 2345 6784', 'I used another email, my other email address.'])
+      assert.equal(dit(t), true, t);
+  });
+  it('rien de contraire : sa propre adresse, son téléphone, le bon suivi, une date', () => {
+    for (const t of ['Bonjour, où est mon colis ? cliente@exemple.test', 'Mon numéro : 06 12 34 56 78', 'Tél. +33612345678', 'Suivi 6A12345678901, aucune nouvelle', 'Commandé le 14/12/2026, toujours rien.', 'Savez-vous quand il sera livré ?', 'Merci à vous et bonnes fêtes à vos familles'])
+      assert.equal(dit(t), false, t);
+  });
+});
+
+describe('n° écrit par nous', () => {
+  const notre = `Bonjour,\n\n${paragrapheCommandeSeule('#19545', 'Votre colis est en route.')}`;
+  it('jamais lu comme donné par la cliente, même cité ou coupé en fin de ligne', () => {
+    for (const t of [notre, notre.replace('votre commande #19545', 'votre\ncommande #19545'), notre.replace(/^/gm, '> ').replace('votre commande #19545', 'votre\n> commande #19545')])
+      assert.deepEqual([numerosEcrits(t), numerosStricts(t)], [[], []], t);
+    assert.deepEqual(numerosEcrits(`${notre}\n\nNon, c'est la commande 19777`), ['#19777']);
+  });
+  it('porté par un code de la rédaction ; déjà donné : pas une seconde fois', () => {
+    assert.equal(numeroDuFait(['commande_connue', 'suivi_joint', faitCommandeSeule('#19545')]), '#19545');
+    for (const f of [null, [], ['suivi_joint'], ['commande_seule_abc']]) assert.equal(numeroDuFait(f), null);
+    assert.equal(etatDejaDonne(`Service : ${notre}`), true);
+    assert.equal(etatDejaDonne('Équipe : Bonjour, votre commande est partie.'), false);
+    assert.equal(etatDejaDonne(undefined), false);
+  });
+});
+
 describe('texte et suite', () => {
   it('la commande est nommée, la cliente peut nous reprendre', () => {
     assert.equal(paragrapheCommandeSeule('#19545', 'Votre colis est en route.'),
@@ -56,8 +87,13 @@ describe('texte et suite', () => {
   });
   it('« nous vérifions l\'avancement », retiré à l\'envoi puisque l\'état est joint, ne laisse rien à l\'équipe (867) ; une autre promesse, si', () => {
     const g = 'Bonjour {prenom},\n\nMerci pour votre message. Nous vérifions l\'avancement de votre commande pour répondre à votre question.';
-    assert.equal(annonceUneSuite({ gabarit: g, faitsCites: ['suivi_joint'] }), false);
-    assert.equal(annonceUneSuite({ gabarit: g, faitsCites: [] }), true);
-    assert.equal(annonceUneSuite({ gabarit: `${g} Nous étudions votre demande de remboursement des frais de livraison.`, faitsCites: ['suivi_joint'] }), true);
+    const joint = (gabarit: string, intention = 'suivi_colis') => annonceUneSuite({ gabarit, faitsCites: ['suivi_joint'], intention });
+    assert.equal(joint(g), false);
+    assert.equal(joint('Bonjour {prenom},\n\nNous vérifions le suivi de votre colis auprès du transporteur.'), false);
+    assert.equal(annonceUneSuite({ gabarit: g, faitsCites: [], intention: 'suivi_colis' }), true);
+    assert.equal(joint(g, 'point_relais'), true, 'autre question que le suivi');
+    for (const t of ['Nous étudions votre demande de remboursement des frais de livraison.', 'Nous vérifions l\'avancement de votre commande et étudions votre demande de changement d\'adresse.',
+      'Nous vérifions la situation de votre colis auprès du transporteur afin de trouver une solution.', 'Nous vérifions l\'avancement de votre commande pour répondre à votre demande de remboursement.'])
+      assert.equal(joint(`Bonjour {prenom},\n\n${t}`), true, t);
   });
 });

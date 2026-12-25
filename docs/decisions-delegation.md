@@ -2048,8 +2048,15 @@ pour ce seul cas.
   « Voici où en est votre commande #… », l'état et le lien relus à l'envoi, puis « Si votre message concerne une autre commande, répondez-nous avec son numéro. »
 - **Au moindre doute, rien** : expéditrice non authentifiée, réponse vers une autre adresse, deux commandes, un autre numéro connu d'elle, commande de plus de 45 jours, remboursée, retournée ou renvoyée, livrée depuis plus de
   sept jours quand elle écrit (elle parle sans doute d'une autre commande), lien non conforme.
-- **Jamais une action** : la commande n'entre ni dans la décision (`numero_retenu`), ni dans les faits donnés à l'IA ; aucune réclamation, aucun document, remboursement ni modification ne peut en naître.
-- **Suite** : « nous vérifions l'avancement de votre commande », retiré à l'envoi quand l'état est joint, ne laisse plus la demande dans « À confirmer » (867). Une autre promesse dans le même texte, si.
+- **Son message dit que la commande est ailleurs** (« une autre adresse mail », « la commande de mon mari », une autre adresse écrite, un n° de suivi qui n'est pas celui de cette commande) : rien.
+- **Jamais une action** : la commande n'entre ni dans la décision (`numero_retenu`), ni dans les faits donnés à l'IA, ni sur la ligne d'envoi (`envois.commande` vide) : son n° est porté par un code de la rédaction
+  (`commande_seule_19545`), lu à l'envoi seulement. Elle n'est donc citée nulle part (fiche, remboursement, litige, ticket Futurlog, annonce de livraison) ; aucune réclamation, aucun document ne peut en naître.
+- **Notre phrase n'est jamais un n° de la cliente** (`core/route/numero.ts sansNotreEtat`) : « Voici où en est votre commande #… », dans nos messages ou cité, est ignoré à la lecture des numéros. L'état n'est donné qu'une fois par
+  conversation ; si elle nous reprend, l'IA peut lui demander son numéro.
+- **Relu à l'envoi** : Futurlog, et Shopify (annulée, remboursée, retournée, renvoyée : la réponse ne part pas, l'équipe la voit).
+- **Suite** (`VERIFICATION-REPONDUE-1225`) : sur une question de suivi, la phrase « nous vérifions l'avancement de votre commande » seule, retirée à l'envoi quand l'état est joint, ne laisse plus la demande dans « À confirmer »
+  (867). Tout ce qui s'y ajoute (« et étudions votre demande », « afin de trouver une solution », 908) la laisse à l'équipe.
+- **Relecture indépendante du 2026-12-25** : cinq défauts trouvés avant la mise en service, corrigés et testés (les quatre points ci-dessus et l'annonce de livraison).
 - **Mesure** (30 jours, lecture seule) : 97 questions de suivi, 22 sans numéro, dont 15 d'une adresse à une seule commande récente.
 
 ## Renvoi et changement d'adresse « À confirmer » (`GESTES-OUVERTS-1225`, 2026-12-25)

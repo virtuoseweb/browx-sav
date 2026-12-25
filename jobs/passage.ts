@@ -32,7 +32,7 @@
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, créneau déjà réussi, interrupteur, verrou tenu pour `manuels` et les lancements
 // manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
-import { numeroDeLaCommandeSeule } from '../core/commande-seule.ts';
+import { indiceContraire, numeroDeLaCommandeSeule } from '../core/commande-seule.ts';
 import type { CommandeSeule } from '../core/commande-seule.ts';
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { BORNES_PORTAIL, BORNES_PORTAIL_FIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
@@ -1021,7 +1021,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (numero === null) return null;
     try {
       const commande = (await lire(f, [numero], lectures)).commandes[numero];
-      return commande === undefined ? null : { numero, commande };
+      if (commande === undefined) return null;
+      if (indiceContraire(`${f.objet}\n${texteUnite(f)}`, [f.demandeur, p.boite], commande)) {
+        compter('redaction_commande_seule_indice_contraire');
+        return null;
+      }
+      return { numero, commande };
     } catch (err) {
       if (estArret(err)) throw err;
       compter('redaction_commande_seule_en_echec');

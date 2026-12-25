@@ -20,9 +20,9 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { FAITS_DOCUMENT, codeDuDocument, documentAJoindre } from './documents-ia.ts';
+import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
-import { FAIT_COMMANDE_SEULE, etatSansNumero } from './commande-seule.ts';
+import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
 import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
@@ -1731,7 +1731,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     faits.push(absent);
     compter(`redaction_${absent}`);
   }
-  if (commandeConnue(d.entree, f)) faits.push('commande_connue');
+  const dejaDonne = etatDejaDonne(d.echanges); // ETAT-SANS-NUMERO-1225 : elle répond à l'état que nous avons donné : son n° peut être demandé
+  if (commandeConnue(d.entree, f) && !dejaDonne) faits.push('commande_connue');
   // Déjà fait, en tout ou en partie : « nous procédons au remboursement » serait en retard (468 : le geste annoncé était parti, elle attendait celui du retour).
   const n = ancree(f);
   // La commande des faits, retenue par le routeur ou lue dans la conversation, est celle de la ligne d'envoi (762 : elle manquait, le suivi ne partait pas).
@@ -1771,15 +1772,12 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     compter(`redaction_document_${document.code}`);
   }
   // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
-  const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && commandeConnue(d.entree, f)
+  const seule = d.envoi === true && document === null && n === null && !dejaDonne && d.commandeSeule !== undefined && commandeConnue(d.entree, f)
     && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande) ? d.commandeSeule : null;
-  if (seule !== null) {
-    o.commandeAncree?.(seule.numero); // n° de la ligne d'envoi : état et lien relus à l'envoi
-    compter('redaction_commande_seule');
-  }
+  if (seule !== null) compter('redaction_commande_seule');
   const suivi = seule !== null || (document === null && !annulee && suiviJoignable(d.entree, f, deuxieme));
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(seule !== null ? [FAIT_COMMANDE_SEULE] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
+  const poses = [...(suivi ? ['suivi_joint'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),
@@ -1895,8 +1893,17 @@ const promesseDeSuite = (gabarit: string): boolean => {
   const t = gabarit.normalize('NFC').replace(AVIS_PRIS_EN_COMPTE, ' ').replace(AVIS_QUE_NOUS_PRENONS, ' ');
   return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
 };
-export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>): boolean =>
-  l.gabarit !== null && (promesseDeSuite(suiviAJoindre(l) || codeDuDocument(l.faitsCites) !== null ? sansEtatDuColis(l.gabarit) : l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
+// VERIFICATION-REPONDUE-1225 (867) : question de suivi, état joint : « nous vérifions l'avancement de votre commande » est retiré à l'envoi et l'état y répond. Cette phrase seule,
+// sans rien d'autre dedans, n'est pas une suite ; « …et étudions votre demande », « …afin de trouver une solution » (908) en restent une.
+const verificationSeule = (ph: string): boolean => {
+  const t = plie(ph);
+  return SUIVI_A_VERIFIER.test(t) && t.replace(SUIVI_A_VERIFIER, ' ').replace(/\b(?:aupres|avec) (?:du|de notre|notre|le) (?:transporteur|livreur|logisticien)\b/, ' ')
+    .replace(/\bpour (?:vous )?repondre(?: a votre (?:question|demande|message)(?: sur (?:l |la |le |votre )?(?:expedition|livraison|date de livraison|suivi|colis|commande))?)?/, ' ')
+    .replace(/[^a-z]+/g, ' ').trim() === 'nous';
+};
+const sansVerificationSeule = (gabarit: string): string => gabarit.split('\n').map((x) => x.split(/(?<=[.!?…])\s+/).filter((ph) => !verificationSeule(ph)).join(' ')).join('\n');
+export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites' | 'intention'>): boolean =>
+  l.gabarit !== null && (promesseDeSuite(suiviAJoindre(l) && l.intention === 'suivi_colis' ? sansVerificationSeule(l.gabarit) : l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
 // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « même si avant pendant le dossier un agent humain c'est occupé d'une partie du cas on traite auto la
 // suite ») : rédaction d'une conversation reprise par l'équipe où la cliente attend une réponse, clé de simulation `reprise-passage-<id>`. Seule une telle
