@@ -15,6 +15,7 @@ import { conversationsDesDemandes } from './conversations-demandes.ts';
 import type { ConversationDemande } from './conversations-demandes.ts';
 import { redactions } from '../../store/schema-redaction.ts';
 import { conditionSegment, dateDemandeEnBase, futurlogARepondu, gesteEnAttenteEnBase, sujetEnBase } from './demandes-base.ts';
+import { etiquettesDesDemandes } from './etiquettes.ts';
 import { texteDuGabarit } from './synthese.ts';
 import { MODELE_EQUIPE } from './vocabulaire-equipe.ts';
 import { A_DECIDER } from './vocabulaire-synthese.ts';
@@ -39,6 +40,7 @@ export interface DemandeAConfirmer {
   id: number; client: string | null; commande: string | null; sujet: string | null; recuLe: Date;
   quoi: 'geste' | 'futurlog'; // `geste` : le service a annoncé une suite ; `futurlog` : Futurlog attend une réponse, la cliente n'attend rien
   preuve: PreuveDemandee | null; ticket: string | null; // Futurlog demande des preuves dans ce ticket
+  etiquettes: readonly string[]; // tout ce dont la cliente parle (lib/etiquettes.ts)
   gestes: string[]; // gestes conseillés gardés par le passage (codes, reponses_pretes)
   question: string | null; // début de son dernier message, sans la citation (conversation gardée) ; montré à l'équipe, jamais écrit ailleurs
   reponse: { texte: string | null; type: string | null; le: Date } | null; // ce que le service a répondu
@@ -64,7 +66,8 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
   }).from(dossiers).where(condition(maintenant)).orderBy(asc(dateDemandeEnBase), asc(dossiers.id)).limit(LIMITE_A_CONFIRMER);
   const ids = lignes.map((l) => l.id);
   if (ids.length === 0) return [];
-  const [partis, conversations, conseils, tickets] = await Promise.all([
+  const [etiquettes, partis, conversations, conseils, tickets] = await Promise.all([
+    etiquettesDesDemandes(db, lignes, boite),
     db.select({ dossier: envois.dossierId, code: envois.codeMessage, le: envois.envoyeLe, gabarit: redactions.gabarit }).from(envois).leftJoin(redactions, eq(redactions.id, envois.redactionId))
       .where(and(inArray(envois.dossierId, ids), eq(envois.statut, 'envoye'))).orderBy(asc(envois.id)),
     conversationsDesDemandes(db, ids, boite).catch(() => new Map<number, ConversationDemande>()),
@@ -83,7 +86,7 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
     const t = l.futurlog ? ticket.get(l.id) : undefined;
     return {
       id: l.id, client: l.client, commande: l.commande, sujet: l.sujet, recuLe: l.recuLe, quoi: l.geste ? 'geste' : 'futurlog', preuve: t?.texte == null ? null : preuveDemandee(t.texte), ticket: t?.ticket ?? null,
-      gestes: conseil.get(l.id) ?? [], question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
+      etiquettes: etiquettes.get(l.id) ?? [], gestes: conseil.get(l.id) ?? [], question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
       reponse: r === undefined || r.le === null ? null : { texte: majuscule(texteDuGabarit(l.commande === null ? r.gabarit : r.gabarit?.replace(/\{commande\}/g, l.commande) ?? null)), type: MODELE_EQUIPE[r.code] ?? null, le: r.le },
       pieces: (c?.pieces ?? []).flatMap((p) => avisDeLaPiece(p.messageId, p, avis) ?? []),
       filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null,

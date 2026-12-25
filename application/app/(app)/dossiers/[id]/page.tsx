@@ -74,6 +74,7 @@ import { lienCommandeShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
 import { Rembourser, RembourserIci } from './rembourser.tsx';
+import { etiquettesDesDemandes } from '../../../../lib/etiquettes.ts';
 import { avecAvis } from '../../../../lib/avis-des-fils.ts';
 import { reponsesDeRemboursement } from '../../../../lib/reponse-remboursement.ts';
 import type { ReponseDeFiche } from '../../../../lib/reponse-remboursement.ts';
@@ -210,6 +211,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const pSousCategorie = lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>());
   const pTraitement = traitementsDesDemandes(db, [d.id]).catch(() => new Map());
   const pActions = db.select({ id: decisions.id, actions: decisions.actions }).from(decisions).where(eq(decisions.dossierId, d.id)).catch(() => []);
+  const pEtiquettes = etiquettesDesDemandes(db, [{ id: d.id, sujet: faits.sujet }], boiteSav(process.env));
   const pSession = lancee(auth());
   const pLues = lireCartes(db, fils).catch(() => []);
   const pEchantillon = lireCartesAVerifierGardees(db, new Date()).catch(() => []);
@@ -327,7 +329,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
     quand: (le) => quand(le, maintenant), valider, relancer: relancerValidation, annuler: annulerValidation,
   };
   const x: DonneesDemande = {
-    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, clienteAttend: faits.clienteAttend, clienteApresHumain: faits.clienteApresHumain, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, clienteAttend: faits.clienteAttend, clienteApresHumain: faits.clienteApresHumain, sujet: faits.sujet, etiquettes: (await pEtiquettes).get(d.id) ?? [], sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {

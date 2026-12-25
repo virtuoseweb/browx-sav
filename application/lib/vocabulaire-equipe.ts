@@ -139,6 +139,9 @@ export const SUJETS: Record<Intention, string> = {
   suivi_retour: 'Suivi d’un retour',
 };
 export const SUJET_QUESTION_AVANT_ACHAT = 'Question avant achat';
+// Étiquettes en plus du sujet (lib/etiquettes.ts, ETIQUETTES-1225) : ce que la cliente dit aussi.
+export const ETIQUETTES_PLUS = { remboursement: 'Remboursement', sante: 'Santé' } as const;
+export const ETIQUETTES = { parleAussi: 'Elle parle aussi de :' } as const;
 
 // Route du routeur : le sujet de la réponse, jamais le nom de la route. Une route sans sujet (exception, aucune action) n'a pas de mot.
 export const ROUTES_EQUIPE: Record<Route, Mot> = {
