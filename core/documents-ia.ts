@@ -3,6 +3,7 @@
 // T7 et T4 joignent (aucune T4 ni T7 partie depuis le lancement du 2026-12-20). Le CODE choisit le document d'après les faits lus (Futurlog, tickets, échanges) ;
 // l'IA ne le choisit pas et ne l'écrit pas. Le paragraphe est ajouté sous son texte à l'envoi, comme le suivi du colis, avec les fichiers. L'envoi pose ensuite la
 // même attente que T7 ou T4 (`codeDuDocument`) : la réponse de la cliente est lue comme la pièce demandée. Module pur, sans I/O ni client d'IA.
+import { colisEntreSesMains } from './ticket-service.ts';
 import { stripQuoted } from './anonymize.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
@@ -59,7 +60,8 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
   if (numero === null || c === undefined) return non('commande_inconnue');
   // Livrée à l'instant de la lecture, tous les colis, et rien de déjà fait par l'équipe.
   if (!c.etatRelu) return non('etat_non_relu');
-  if (c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
+  // RECU-AVANT-LE-RELEVE-1225 (demande 826) : elle décrit ce qu'elle a reçu ; Futurlog peut dire « en route » longtemps après. L'attestation de non-réception, elle, exige « livré ».
+  if (erreur ? !colisEntreSesMains(c) : c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
   if (c.renvoi === true || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return non('commande_traitee');
   if (nonRecu && ecritAvantLivraison(e, c)) return non('livree_apres_message');
   const age = c.livreeIlYaJours ?? c.expedieeIlYaJours;
