@@ -2,7 +2,7 @@
 // Demandes et Notifications ne montrent plus le passé. Réutilise le geste « C'est réglé » (store/traitement.ts reglerDemandes) : mêmes écritures
 // (exceptions marquées traitées, `clos_le` posé), même journal (`demande_reglee`, `exception_traitee`, auteur et heure), aucune migration.
 // Cible : les demandes listées (pas un e-mail ignoré) qui ne sont pas déjà Réglées et dont la date affichée (dateDemandeEnBase) est avant `avant`.
-// Laissées ouvertes, jamais closes en masse : une réclamation ou un ticket chez Futurlog en cours (la relance tous les 4 jours la suit), un envoi
+// Laissées ouvertes, jamais closes en masse : une réclamation ou un ticket chez Futurlog en cours (la relance tous les 5 jours la suit), un envoi
 // prévu ou planifié, un envoi à l'issue incertaine, et (REGLEES-JUSTES-1222) une demande qui attend la réponse de la cliente : elle se ferme seule après 30 jours
 // sans message. La clôture du 20 décembre 2026 les avait rangées en « Réglées » (lib/rouvrir-en-attente.ts les remet). Idempotent : une demande close sort de la cible. Rien d'externe : notre base seule.
 import { and, asc, sql } from 'drizzle-orm';

@@ -374,6 +374,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_SPAM_REMONTE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
+  if (cle === CLE_DELAI_RELANCE_FUTURLOG) return 'arret'; // RELANCE-PORTAIL-1225 : délai réglable par toute l'équipe (« configurable dans les options »), borné de 1 à 30 jours
   if (estCleRelanceFuturlog(cle)) return 'depart'; // relances Futurlog : administration dans les deux sens (elles écrivent chez Futurlog)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_NON_EXPEDIEES_ACTIVES) return apres === 'oui' ? 'depart' : 'arret'; // couper : toute l'équipe ; rouvrir (une lecture Shopify par passage) : administration

@@ -397,7 +397,7 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
   // portail relevé pour ce seul n° (relevé daté après le passage, détail à jour) ; les F1 des blocs d'avant n'ont aucune ligne : source illisible, jamais relancés.
   // Comptes relevés : trop tôt et envoyées seulement (les F1 réglés ou levés des autres blocs comptent « reglee »). Mercredi, vendredi 11 h et 19 h 30 : trop tôt ; samedi : aucun créneau ; dimanche 19 h 30 : relance F8 réservée puis envoyée ; lundi : trop tôt ;
   // jeudi (4 jours après dimanche, calendrier de Paris) : la deuxième.
-  describe('A : relance de Futurlog tous les 4 jours par le vrai passage', () => {
+  describe('A : relance de Futurlog tous les 5 jours par le vrai passage', () => {
     let p: Phase;
     let c: Cas;
     const comptes: Record<string, number>[] = [];

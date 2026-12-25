@@ -19,10 +19,10 @@ const faits = (o: Partial<FaitsRelance> = {}): FaitsRelance => ({
 const ligne = (rang: number, le: Date, statut: LigneRelance['statut'] = 'envoyee'): LigneRelance => ({ rang, statut, le });
 
 describe('relance Futurlog : cadence de 4 jours calendaires (Brow.X, 2026-11-30)', () => {
-  it('défauts : 4 jours, 10 relances, ouverte ; une valeur illisible coupe (jamais le défaut supposé)', () => {
-    assert.equal(DELAI_RELANCE_FUTURLOG_DEFAUT, 4);
+  it('défauts : 5 jours, 10 relances, ouverte ; une valeur illisible coupe (jamais le défaut supposé)', () => {
+    assert.equal(DELAI_RELANCE_FUTURLOG_DEFAUT, 5);
     assert.equal(RELANCE_FUTURLOG_MAX_DEFAUT, 10);
-    assert.deepEqual(reglagesRelanceDeValeurs(() => null), { active: true, delaiJours: 4, max: 10 });
+    assert.deepEqual(reglagesRelanceDeValeurs(() => null), { active: true, delaiJours: 5, max: 10 });
     assert.equal(reglagesRelanceDeValeurs((k) => (k === 'delai_relance_futurlog_jours' ? '0' : null)).active, false);
     assert.equal(reglagesRelanceDeValeurs((k) => (k === 'relance_futurlog_active' ? 'peut-etre' : null)).active, false);
     assert.equal(reglagesRelanceDeValeurs((k) => (k === 'relance_futurlog_active' ? 'non' : null)).active, false);

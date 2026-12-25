@@ -108,6 +108,8 @@ import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
+import { RELANCES_PORTAIL_PAR_PASSAGE, relancePortail } from '../core/relance-portail.ts';
+import { demanderRelancePortail, ticketsEnAttente } from '../store/relance-portail.ts';
 import { promessesARelire } from '../store/promesses.ts';
 import { demanderTicketManuel } from '../store/tickets-manuels.ts';
 import { AUTEUR_TICKET_SERVICE, ETATS_PARTIS, texteTicketService, ticketDuService } from '../core/ticket-service.ts';
@@ -3428,7 +3430,25 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (re.arret) return 'arret';
     return o.passageMode === 'envoi' && reglagesOuverts(re) ? 'reelle' : 'simulee';
   }
+  // RELANCE-PORTAIL-1225 : tous les tickets que Futurlog doit faire avancer, relevés à ce passage. Mêmes réglages que la relance des réclamations du service.
+  async function relancerPortail(depuis: Date): Promise<void> {
+    const db = o.ticketsManuels;
+    if (db === undefined || o.outils.repondreTicket === undefined) return;
+    const manuel = await reglagesEnvoiManuel(db);
+    if (manuel.arret || !manuel.actif || !reglagesOuverts(await o.depot.reglages('flux_1'))) return void compter('relances_portail_coupees');
+    const reglages = await lireReglagesRelance(db);
+    let n = 0;
+    for (const t of await ticketsEnAttente(db, depuis)) {
+      const v = relancePortail(t, reglages, o.outils.horloge());
+      if (!v.relancer) { compter(`relances_portail_${v.motif}`); continue; }
+      if (n >= RELANCES_PORTAIL_PAR_PASSAGE) { compter('relances_portail_reportees'); continue; }
+      if (await demanderRelancePortail(db, t)) { n += 1; compter('relances_portail'); }
+    }
+    if (n > 0) await traiterTicketsManuels();
+  }
+
   async function relancerFuturlog(x: { mailsLus: boolean; depuis: Date }): Promise<void> {
+    await relancerPortail(x.depuis).catch((e: unknown) => { if (arretFuturlog(e)) throw e; compter('relances_portail_en_echec'); });
     const r = o.relances;
     if (r === undefined) return;
     // Relances `prevu` d'un passage mort : `ambigu`, jamais rejouées, exception urgente (l'équipe vérifie dans MyFuturLog).
