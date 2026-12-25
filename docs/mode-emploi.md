@@ -321,6 +321,7 @@ Une annulation faite par le service se termine par un remboursement (ci-dessous)
 Quand le montant n’est pas encore fixé, la fiche vous le demande : le service relit dans Shopify ce qui reste à rembourser, vous gardez ou changez la somme, vous cochez « Je confirme : rembourser … », puis **Rembourser et prévenir la cliente**. Le service rembourse exactement cette somme dans Shopify, une seule fois, dans les minutes qui suivent.
 L’e-mail à la cliente est écrit sous vos yeux avant le clic ; vous pouvez le changer, ou décocher « Prévenir la cliente ». Il part tout seul une fois le remboursement vérifié dans Shopify, jamais avant. Il ne part pas, et la demande vous revient, si la cliente a écrit entre-temps, si la somme n’est pas celle annoncée, ou si vous annulez le remboursement.
 Quand c’est à vous de rembourser dans Shopify, l’e-mail attend votre clic sur **Je l’ai fait dans Shopify**.
+Une demande porte plusieurs étiquettes quand la cliente parle de plusieurs choses (par exemple « Suivi d’un retour », « Santé », « Remboursement »). Le filtre par sujet suit la première.
 Pour les autres gestes (facture, renvoi, adresse, annulation, réclamation), « Répondre à la cliente » porte déjà la réponse type qui le dit. Faites le geste d’abord, puis envoyez.
 
 ### Remboursement à valider

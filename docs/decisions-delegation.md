@@ -1988,3 +1988,13 @@ actions prises depuis à confirmer à des tickets ou à des réponses clients »
   réclamation (T2). Envoi au clic d'une personne seulement. T196 à T199 disent une action faite : jamais remises à l'IA comme exemples (`core/modeles-proches.ts`). À relire par Brow.X.
 - Non mesuré en réel : aucun remboursement par le service ni aucun de ces e-mails n'a encore eu lieu. Le premier clic de l'équipe sera le premier appel.
 
+## Toutes les étiquettes d'une demande (`ETIQUETTES-1225`, 2026-12-25)
+
+Simon : « #890 pose l'étiquette suivi d'un retour ok mais c'est aussi remboursement/santé […] les étiquettes même s'il y en a plusieurs doivent bien tout exposer ».
+
+- **Constat** : une demande n'avait qu'un sujet. Sur 438 demandes de 30 jours, 217 disaient « Autre » ou rien, dont 140 où l'équipe avait répondu avant toute lecture.
+- **Règle d'affichage** : le sujet principal, puis les sujets lus à d'autres moments de la demande, puis ce que ses messages disent en toutes lettres (remboursement, santé, produit abîmé, annulation ; citations et nos réponses retirées).
+  Les mots ambigus du lexique du routeur ne posent rien (« ouvert », « médecin », « argent », « reacted »). « Autre » disparaît dès qu'une étiquette dit mieux. Résultat sur les mêmes 438 : 92 demandes à plusieurs étiquettes, 83 des 217
+  étiquetées. #890 : suivi d'un retour, santé, produit défectueux, remboursement.
+- **Où** : liste, vue par cliente, page de la demande, « À confirmer », Aujourd'hui. « Santé » est en orange.
+- **Inchangé** : le filtre par sujet, les chiffres et le routage lisent le sujet principal ; aucune garde ne lit ces étiquettes (`application/lib/etiquettes.ts`).
