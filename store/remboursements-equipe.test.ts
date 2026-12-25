@@ -91,6 +91,12 @@ describe('fiche de remboursement demandée par l\'équipe sur base jetable', { s
     assert.deepEqual(await demande(), { issue: 'requalifiee', id: r.id });
     const f = await lireFiche(base.db, r.id);
     assert.deepEqual([f?.regle, f?.montantProposeCentimes, f?.manques, f?.demandeePar], ['demande_equipe', 1250, [], MYRIAM]);
+    // Fiche née d'une autre demande de la même commande : elle suit la demande d'où la personne rembourse (l'e-mail part dans sa conversation).
+    await base.sql`truncate fiches_remboursement restart identity cascade`;
+    const [autre] = await base.sql`insert into dossiers (commande, etat) values ('#15432', 'NOUVEAU') returning id`;
+    const x = await creerFiche(base.db, { dossierId: autre!.id, commande: '#15432', regle: 'sans_regle', simulee: false, montants: { dejaRembourse: 0 } });
+    assert.deepEqual(await demande(), { issue: 'requalifiee', id: x.id });
+    assert.equal((await lireFiche(base.db, x.id))?.dossierId, dossierId);
     await base.sql`truncate fiches_remboursement restart identity cascade`;
     const s = await creerFiche(base.db, { dossierId, commande: '#15432', regle: 'sans_regle', simulee: false, montants: { dejaRembourse: 0 } });
     assert.equal((await validerFiche(base.db, { id: s.id, auteur: CINDY, le: T0 })).ok, true);

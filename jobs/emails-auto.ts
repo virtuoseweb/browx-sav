@@ -98,7 +98,7 @@ export async function envoyerEmailsAuto(db: Db, d: DependancesEmails): Promise<B
           if (relue.email === null) { await sansObjet('sans_adresse'); continue; }
           if (estAdresseBrowX(relue.email, d.boite)) { await sansObjet('adresse_brow_x'); continue; }
           if (email.evenement === 'commande_livree' && await demandeOuverte(db, c.numero, debut)) { await sansObjet('demande_en_cours'); continue; }
-          if (email.evenement === 'commande_remboursee' && actuelle.rembourse !== null && await remboursementAnnonce(db, c.numero, actuelle.rembourse)) { await sansObjet('deja_annonce'); continue; }
+          if (email.evenement === 'commande_remboursee' && actuelle.rembourse !== null && await remboursementAnnonce(db, c.numero, actuelle.rembourse, actuelle.le)) { await sansObjet('deja_annonce'); continue; }
           const v = valeursDe(relue.commande, actuelle, relue.prenom);
           const sujet = rendreEmail(email.sujet, v);
           const texte = rendreEmail(email.contenu, v);

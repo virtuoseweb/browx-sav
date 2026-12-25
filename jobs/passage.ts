@@ -2338,6 +2338,23 @@ export async function reponsesPretesApresVerrou(
   return comptes;
 }
 
+// CLOTURE-SATISFAITE-1225 : les demandes finies se rangent seules, après les réponses prêtes (jobs/cloture-satisfaite.ts). Passage réel ordinaire seulement ; ne lève jamais.
+export async function cloreSatisfaitesApresVerrou(db: Db, passageId: number, client: ClientEnquete, boite: string, journal: (l: string) => void = console.log): Promise<Record<string, number>> {
+  let comptes: Record<string, number>;
+  try {
+    // Import à l'appel : l'affichage des demandes ne décide rien, il reste hors de la version du routeur (fichiersDeVersion).
+    comptes = await (await import('./cloture-satisfaite.ts')).cloreSatisfaites(db, client, boite);
+  } catch (e) {
+    journal(`clôtures en échec (${cleErreurLecture(e)})`);
+    comptes = { cloture_job_en_echec: 1 };
+  }
+  if (Object.keys(comptes).length > 0) {
+    journal(`clôtures : ${JSON.stringify(comptes)}`);
+    await ajouterComptesAuPassage(db, passageId, comptes).catch((e) => journal(`comptes des clôtures non écrits (${cleErreurLecture(e)})`));
+  }
+  return comptes;
+}
+
 // Lot IA-2 (S7) : l'enquête préparée par executerPassage, lancée par main APRÈS les envois dus de fin (les manuels sont partis au début),
 // bornée dans le temps (core/enquete.ts : délai par appel, budget du passage). Ses comptes rejoignent le bilan ; son échec est compté.
 export async function enqueterApresEnvois(bilan: BilanExecution, journal: (l: string) => void = console.log): Promise<void> {
@@ -3011,6 +3028,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         apresVerrou = async () => {
           await proposerApresVerrou(base.db, passageId, suite);
           if (reponsesPretes) await reponsesPretesApresVerrou(base.db, passageId, claudeEnquete, config.SAV_MAILBOX);
+          if (reponsesPretes && mode === 'envoi') await cloreSatisfaitesApresVerrou(base.db, passageId, claudeEnquete, config.SAV_MAILBOX);
         };
         // Import dynamique : le pont des avis (jobs/avis-fermants.ts) reste hors de la version du routeur.
         const avisLus = await (await import('./avis-fermants.ts')).consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });

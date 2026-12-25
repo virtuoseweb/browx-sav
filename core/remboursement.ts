@@ -408,6 +408,13 @@ export function suiteReponse(f: { etat: string; montant: number | null; differen
   return f.etat === 'a_faire_shopify' || f.etat === 'rembourse_en_cours' || f.etat === 'ambigu' ? 'attendre' : 'remboursement_abandonne';
 }
 
+// La somme écrite dans l'e-mail doit être celle du remboursement : un texte qui cite une ou plusieurs sommes sans la citer la contredit (montant changé après une retouche).
+export function sommeContredite(texte: string, centimes: number): boolean {
+  const sommes = [...texte.matchAll(/(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d{1,6})(?:[.,](\d{1,2}))?[ \u00a0\u202f]?(?:€|euros?\b)/gi)]
+    .map((m) => Number(m[1]!.replace(/\D/g, '')) * 100 + Number((m[2] ?? '0').padEnd(2, '0')));
+  return sommes.length > 0 && !sommes.includes(centimes);
+}
+
 // Montant saisi par une personne pour une demande de l'équipe (« 12,50 », « 12.50 » ou « 12 », en euros) : centimes entiers, strictement positif, au
 // plus ce qui reste à rembourser relu dans Shopify (`restant`, centimes). Restant inconnu : refus (aucune fiche sans borne relue).
 export type MontantEquipe = { ok: true; centimes: number } | { ok: false; code: 'montant_invalide' | 'depasse_le_reste' | 'restant_inconnu' };

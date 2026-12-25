@@ -126,8 +126,9 @@ export const CLE_DEMANDE_REGLEE = 'demande_reglee';
 export const CLE_DEMANDE_ROUVERTE = 'demande_rouverte';
 export const REGLER_MAX = 100;
 
+// `service` : le passage range seul une demande satisfaite (CLOTURE-SATISFAITE-1225, jobs/cloture-satisfaite.ts).
 export async function reglerDemandes(db: Db, d: { auteur: string; dossierIds: number[] }): Promise<number> {
-  const auteur = exigerMembre(d.auteur);
+  const auteur = d.auteur === 'service' ? 'service' : exigerMembre(d.auteur);
   const ids = [...new Set(d.dossierIds.filter((i) => Number.isInteger(i) && i > 0 && i <= 2_147_483_647))].slice(0, REGLER_MAX);
   let reglees = 0;
   for (const id of ids) {

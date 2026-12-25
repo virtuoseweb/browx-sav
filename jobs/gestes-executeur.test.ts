@@ -891,6 +891,17 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal(messages.length, 0);
   });
 
+  it('REMBOURSER-ET-PREVENIR-1225 : remboursement à faire par une personne, la cliente écrit pendant l\'attente : la réponse est annulée tout de suite, l\'équipe le voit', async () => {
+    const id = await decorEquipe({ reglages: { geste_remboursement: 'coupe', envoi_manuel_actif: 'oui' } });
+    const m = await reponseLiee(id);
+    await ecriture('ombre').traiterManuels();
+    assert.equal(await manuel(m), 'planifie:-', 'rien de neuf : elle attend');
+    fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Bonjour.'), msgClient('m2', '2026-11-19T12:30:00Z', 'Finalement, je préfère un échange.')] });
+    await ecriture('ombre').traiterManuels();
+    assert.equal(await manuel(m), 'annule:nouveau_message');
+    assert.deepEqual([await exceptionsManuel(), messages.length, nbRembourser()], [['manuel_nouveau_message'], 0, 0]);
+  });
+
   it('demande de l\'équipe sans clic, ou en automatique même cliquée et plafonds posés : aucun appel, la fiche attend', async () => {
     const auto = { geste_remboursement: 'auto', envoi_manuel_actif: 'oui', envoi_actif: 'oui', preuve_refundcreate: 'oui', remboursement_auto_max_centimes: 'sans_plafond', remboursement_auto_max_jour_centimes: 'sans_plafond' };
     for (const [nom, o] of [['sans clic', { valider: false }], ['automatique, non cliquée', { reglages: auto, valider: false }], ['automatique, cliquée', { reglages: auto }]] as const) {

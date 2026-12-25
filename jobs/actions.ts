@@ -1956,7 +1956,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // REMBOURSER-ET-PREVENIR-1225 : la réponse annonce un remboursement ; elle attend qu'il soit fait et relu au même montant (core/remboursement.ts suiteReponse).
     if (l.fiche != null) {
       const suite = suiteReponse(l.fiche);
-      if (suite === 'attendre') return void compter('manuel_attend_remboursement');
+      if (suite === 'attendre') {
+        // La cliente écrit pendant l'attente (« finalement, un échange ») : le routeur ne décide pas ce fil tant que la ligne existe ; elle est annulée, l'équipe relit.
+        compter('manuel_attend_remboursement');
+        return veillerFilCoupe();
+      }
       if (suite === 'remboursement_abandonne') return annuler('remboursement_abandonne');
       if (suite === 'remboursement_non_relu') return annuler('remboursement_non_relu');
       if (suite === 'remboursement_different') return annuler('remboursement_different');
