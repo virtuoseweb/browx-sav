@@ -793,6 +793,16 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.tickets.length, 1, 'un seul appel');
   });
 
+  it('40 quater. Futurlog refuse le ticket : la réponse est partie, la demande revient à l\'équipe ; photo de produit au lieu de la capture : aucun ticket, rien d\'annoncé', async () => {
+    const annonce = (r: string) => redige(r.includes('nous demandons ce changement à notre logisticien') ? 'Merci pour votre capture. Nous demandons ce changement de point relais à notre logisticien et nous attendons sa confirmation.' : 'Merci pour votre photo. Nous vérifions votre demande de point relais.', { faits_cites: [] });
+    const refus = await jouer({ ...CAPTURE, prefixe: (m, fil, cliente) => { pointChoisi(1, false)(m, fil, cliente); m.pannes.add('creerTicket'); }, redaction: annonce });
+    assert.deepEqual((await tickets()).map((t) => t.statut), ['ambigu']);
+    assert.equal((await h.sql`select count(*)::int as n from decisions where motif = 'ticket_service_impossible'`)[0]!.n, 1, JSON.stringify(refus.comptes));
+    const photo = await jouer({ ...CAPTURE, piece: PHOTO, prefixe: pointChoisi(1, false), redaction: annonce });
+    assert.doesNotMatch(faitsDonnes(photo), /nous demandons ce changement/);
+    assert.deepEqual(await tickets(), []);
+  });
+
   it('40 bis. colis déjà fermé : aucun ticket, l\'IA sait que c\'est trop tard', async () => {
     const i = await jouer({ ...CAPTURE, prefixe: pointChoisi(30, true), redaction: redige('Merci pour votre capture. Le colis de votre commande est déjà préparé : nous ne pouvons plus changer le point relais.', { faits_cites: ['commande_colisee'] }) });
     assert.match(faitsDonnes(i), /déjà préparé et fermé/);

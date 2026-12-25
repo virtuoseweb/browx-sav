@@ -19,8 +19,10 @@ const e = (c: Partial<CommandeLue>, p: Partial<Entree> = {}): Entree => {
   const x = entreeAvec({ etat: 30, etatsColis: [], colise: false, expedieeIlYaJours: null, fulfillment: 'UNFULFILLED', carrierCode: 'MRE_24R', etatRelu: true, emailIdentique: true, ...c });
   return { ...x, expediteur: { ...x.expediteur, authentifie: true, replyToDifferent: false }, ...p };
 };
-const relais = (c: Partial<CommandeLue> = {}, o: { echanges?: string; pieceRecue?: boolean; entree?: Partial<Entree> } = {}) =>
-  ticketDuService({ entree: e(c, o.entree), numero: N, intentions: ['sans_demande'], echanges: o.echanges ?? DEMANDE, pieceRecue: o.pieceRecue ?? true, maintenant: T });
+const lue = (codes: Record<string, unknown> = {}, format = 'png') => ({ rang: 1, format, codes: { type_piece: 'capture_ecran', instruction_detectee: false, ...codes } });
+const pieces = (lues: unknown[], nonLue: string | null = null) => ({ lues, nonLue }) as unknown as Entree['pieces'];
+const relais = (c: Partial<CommandeLue> = {}, o: { echanges?: string; pieces?: Entree['pieces']; entree?: Partial<Entree> } = {}) =>
+  ticketDuService({ entree: { ...e(c, o.entree), ...(('pieces' in o) ? { pieces: o.pieces } : { pieces: pieces([lue()]) }) } as Entree, numero: N, intentions: ['sans_demande'], echanges: o.echanges ?? DEMANDE, maintenant: T });
 
 describe('ticket du service : point relais', () => {
   it('capture demandée puis reçue, colis pas fermé : ticket', () => {
@@ -29,7 +31,8 @@ describe('ticket du service : point relais', () => {
   });
   it('colis fermé, parti, autre transporteur, sans pièce, capture non demandée, identité douteuse, ticket existant : rien', () => {
     for (const c of [{ colise: true }, { etat: 40 }, { expedieeIlYaJours: 1 }, { carrierCode: 'DPD_CLA' }, { annulee: true }, { remboursement: true }, { emailIdentique: false }, { renvoi: true }] as Partial<CommandeLue>[]) assert.equal(relais(c), null, JSON.stringify(c));
-    assert.equal(relais({}, { pieceRecue: false }), null);
+    for (const p of [undefined, pieces([]), pieces([], 'format'), pieces([lue()], 'taille'), pieces([lue(), lue()]), pieces([lue({ type_piece: 'photo_produit' })]), pieces([lue({}, 'webp')]), pieces([lue({ instruction_detectee: true })])])
+      assert.equal(relais({}, { pieces: p }), null, JSON.stringify(p));
     assert.equal(relais({}, { echanges: 'Équipe : Pourriez-vous nous envoyer une photo du produit ?' }), null);
     assert.equal(relais({}, { echanges: `${DEMANDE}\n\nÉquipe : C'est noté, merci.` }), null, 'notre dernier message ne la demande plus');
     const x = e({});
@@ -50,7 +53,7 @@ describe('ticket du service : point relais', () => {
 
 describe('ticket du service : colis immobile', () => {
   const suivi = (le: string, etape = 'en_transit') => ({ source: 'shopify', etape, dernierEvenementLe: le }) as unknown as NonNullable<CommandeLue['suiviTransporteur']>;
-  const colis = (c: Partial<CommandeLue>, intentions = ['suivi_colis']) => ticketDuService({ entree: e({ etat: 60, etatsColis: [60], expedieeIlYaJours: 8, fulfillment: 'FULFILLED', ...c }), numero: N, intentions, pieceRecue: false, maintenant: T });
+  const colis = (c: Partial<CommandeLue>, intentions = ['suivi_colis']) => ticketDuService({ entree: e({ etat: 60, etatsColis: [60], expedieeIlYaJours: 8, fulfillment: 'FULFILLED', ...c }), numero: N, intentions, maintenant: T });
   it('mêmes délais que la ligne C', () => assert.deepEqual(SEUILS_COLIS, { enRoute: IMMOBILE_N_JO, nonEnleve: NON_ENLEVE_N_JO }));
   it('sans mouvement depuis plus de deux jours ouvrés : ticket ; mouvement récent, suivi non lu, livré, deux colis, autre demande : rien', () => {
     assert.deepEqual(colis({ suiviTransporteur: suivi('2026-11-06T10:00:00Z') }), { motif: 'colis', commande: N });

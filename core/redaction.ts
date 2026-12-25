@@ -26,7 +26,7 @@ import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
-import { captureRelaisDemandee, dernierDeNotreCote, enPointMondialRelay, ticketDuService } from './ticket-service.ts';
+import { captureRelaisDemandee, captureSeule, dernierDeNotreCote, enPointMondialRelay, ticketDuService } from './ticket-service.ts';
 import type { TicketService } from './ticket-service.ts';
 import { consigneLue, estAutomate, exclusionDure, filHumain, nonAuthentifie, pieceLueAccusable } from './exclusions-dures.ts';
 import { DECISIONS_RECOURS, MOTIFS_NUMERO_DOUTEUX, faitsSobres, relireLectures, relisible } from './recours.ts';
@@ -1740,7 +1740,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const faits = faitsDisponibles(d.entree, f).filter((x) => !annulee || !x.startsWith('commande_') || x === 'commande_identifiee' || x === 'commande_remboursee');
   const pieceRecue = levees.some((l) => l.startsWith('piece_lue_'));
   if (pieceRecue) faits.push('piece_recue');
-  const captureLue = pieceRecue || (d.entree.pieces?.lues.length ?? 0) > 0; // une capture sans veto est « neutre » : le fait piece_recue ne la dit pas
+  const captureLue = captureSeule(d.entree.pieces);
   // FICHIER-NON-RECU-1223 : une vidéo partagée par un lien, ou un envoi que la cliente dit impossible, n'est pas une pièce reçue.
   const absent = d.envoi === true ? fichierNonRecu(d.texte) : null;
   if (absent !== null) {
@@ -1769,11 +1769,11 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   }
   if (d.envoi === true && appelSouhaite(d.texte)) faits.push('appel_souhaite');
   // Capture ou photo reçue : le point choisi y est peut-être déjà.
-  if (d.envoi === true && !captureLue && d.entree.fil.messagesSortants === 0 && n !== null
+  if (d.envoi === true && !pieceRecue && !captureLue && d.entree.fil.messagesSortants === 0 && n !== null
     && relaisAChoisir(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], faits, d.entree.commandes[n])) faits.push('relais_a_choisir');
   // TICKET-SERVICE-1225 : le ticket que la réponse annonce ; l'appelant dit s'il a le droit de partir seul (réglages relus), sinon rien n'est annoncé.
   const ticket = d.envoi === true && !annulee ? ticketDuService({
-    entree: d.entree, numero: n, intentions: [f.intention, d.entree.A?.intention, d.entree.B?.intention], echanges: d.echanges, pieceRecue: captureLue, maintenant: o.maintenant ?? new Date(),
+    entree: d.entree, numero: n, intentions: [f.intention, d.entree.A?.intention, d.entree.B?.intention], echanges: d.echanges, maintenant: o.maintenant ?? new Date(),
   }) : null;
   const ticketOuvert = ticket !== null && (await o.ticket?.(ticket)) === true;
   if (ticketOuvert) {

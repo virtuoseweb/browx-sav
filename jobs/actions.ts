@@ -84,7 +84,7 @@ import { creerFiche, ficheDuGeste, ficheSansGesteDuFil, fichesARembourser, fiche
 import type { FicheAExecuter, IssueRattachement, IssueReservation, IssueService } from '../store/remboursements.ts';
 import { decisions, passages, tickets as tableTickets } from '../store/schema.ts';
 import { gestes as tableGestes } from '../store/schema-gestes.ts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { PieceJointe, Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { questionHorsT7 } from '../core/question-en-plus.ts';
@@ -1276,6 +1276,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
       commande: numero, auPlusTot: o.outils.horloge(), transporteur: null, colis: null, prenomHache: null, redactionId,
     };
+    // TICKET-SERVICE-1225 : la réponse annonce ce ticket : il s'écrit AVANT elle. Refusé (ticket ouvert entre-temps, capture absente), rien ne part, l'équipe le sait.
+    if (ticket !== undefined) {
+      const issue = await ouvrirTicketService(c, ticket).catch(() => 'en_echec');
+      compter(`ticket_service_${ticket.motif}_${issue}`);
+      if (issue !== 'planifie') {
+        await auMieux(lever({ cle: `ticket:service:${c.messageGmail}`, filId: c.filId, motif: 'ticket_service_impossible', regle: 'TICKET-SERVICE-1225', demandeurHache: c.demandeurHache }));
+        return non('ticket');
+      }
+    }
     let id: number | 'plafond' | null;
     try {
       id = await rd.planifier(ligne, r.maxJour, codeRedactionDe(l));
@@ -1286,12 +1295,6 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (id === 'plafond') return non('plafond_jour');
     if (id === null) return non('non_replanifie');
     compter('envoi_planifie_redaction');
-    // TICKET-SERVICE-1225 : la réponse annonce ce ticket. S'il ne peut pas s'écrire, l'équipe le sait (la réponse part, le geste lui reste).
-    if (ticket !== undefined) {
-      const issue = await ouvrirTicketService(c, ticket).catch(() => 'en_echec');
-      compter(`ticket_service_${ticket.motif}_${issue}`);
-      if (issue !== 'planifie') await auMieux(lever({ cle: `ticket:service:${c.messageGmail}`, filId: c.filId, motif: 'ticket_service_impossible', regle: 'TICKET-SERVICE-1225', demandeurHache: c.demandeurHache }));
-    }
   }
 
   async function ouvrirTicketService(c: ContexteDecision, t: TicketService): Promise<string> {
@@ -3469,6 +3472,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  // TICKET-SERVICE-1225 : la cliente a lu que nous le demandons à notre logisticien ; un refus ou une issue inconnue ne reste pas un simple compteur.
+  async function signalerTicketDuService(t: { id: number; auteur: string }): Promise<void> {
+    if (t.auteur !== AUTEUR_TICKET_SERVICE || o.ticketsManuels === undefined) return;
+    const [f] = await o.ticketsManuels.execute(sql`select f.id as fil from tickets_manuels t join dossiers_fils df on df.dossier_id = t.dossier_id join fils f on f.id = df.fil_id
+      where t.id = ${t.id} order by f.dernier_message_le desc nulls last limit 1`) as unknown as { fil: string }[];
+    if (f !== undefined) await auMieux(lever({ cle: `ticket:service:${t.id}`, filId: f.fil, motif: 'ticket_service_impossible', regle: 'TICKET-SERVICE-1225', demandeurHache: null }));
+  }
+
   async function traiterTicketsManuels(): Promise<void> {
     if (o.ticketsManuels === undefined) return;
     const repondre = o.outils.repondreTicket;
@@ -3476,7 +3487,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       creerTicket: (d: DemandeTicket) => o.outils.creerTicket(d), repondreTicket: (t: string, m: string, pieces: PieceTicket[]) => repondre(t, m, pieces),
       lireFil: (id: string) => o.outils.lireFil(id), ...(o.outils.lirePiece === undefined ? {} : { lirePiece: o.outils.lirePiece }),
     };
-    for (const [k, n] of Object.entries(await envoyerTicketsManuels(o.ticketsManuels, outils, journal))) comptes[k] = (comptes[k] ?? 0) + n;
+    for (const [k, n] of Object.entries(await envoyerTicketsManuels(o.ticketsManuels, outils, journal, signalerTicketDuService))) comptes[k] = (comptes[k] ?? 0) + n;
   }
 
   return {

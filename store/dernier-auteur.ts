@@ -76,7 +76,7 @@ export const REPRISE_JOURS = 14;
 export const REPRISE_MAX = 25; // 10 jusqu'au 2026-12-25 : la file (21 demandes) laissait les plus anciennes, sorties du spam, au troisième passage
 // MOINS-A-L-EQUIPE-1222 : le suffixe porte la version de la reprise. Changer la rédaction (consignes, contrôles, faits) et ce chiffre rejoue UNE fois chaque
 // demande encore sans réponse ; sans lui, un refus d'avant la correction restait définitif.
-export const SUFFIXE_REPRISE = '+reprise6';
+export const SUFFIXE_REPRISE = '+reprise7';
 // Demandes laissées à l'équipe à la première lecture (fil NOUVEAU, dernière décision sur ce message : exception), jamais rejouées jusqu'ici. Fermées : la
 // réponse suspendue par un disjoncteur (elle attend Simon, l'IA ne le contourne pas) et un rebond de notre envoi.
 export const MOTIFS_SANS_REPRISE = ['envoi_annule_reports_disjoncteur', 'rebond_apres_envoi'] as const;

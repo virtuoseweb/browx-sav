@@ -5,6 +5,7 @@
 //  - `relais` : la cliente envoie la capture du point relais que nous lui avons demandée, colis pas encore fermé chez Futurlog ;
 //  - `colis` : colis en route sans mouvement chez le transporteur au-delà du délai de la ligne C (F1), question sur la livraison.
 // Jamais si un ticket porte déjà la commande (équipe comprise) ou si on ne sait pas s'il y en a un ; jamais sur un renvoi, une commande annulée, remboursée ou en retour.
+import { estFormatFuturlog } from './pieces-futurlog.ts';
 import { immobiliteLue } from './suivi-transporteur.ts';
 import { plier } from './anonymize.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
@@ -29,17 +30,25 @@ export function captureRelaisDemandee(echanges: string | undefined): boolean {
 
 export const enPointMondialRelay = (c: Pick<CommandeLue, 'carrierCode' | 'livraisonRelais'>): boolean => c.carrierCode === null ? c.livraisonRelais === true : c.carrierCode.startsWith('MRE');
 
+// La capture demandée, et elle seule : une pièce, lue, reconnue comme capture d'écran, dans un format que Futurlog accepte. Une photo de produit, une vidéo, une
+// pièce non lue ou deux images : aucun ticket (il dirait « visible sur la capture jointe »), une personne regarde.
+export function captureSeule(p: Entree['pieces']): boolean {
+  const l = p?.lues[0];
+  return p !== undefined && p.nonLue === null && p.lues.length === 1 && l !== undefined && l.codes.type_piece === 'capture_ecran' && !l.codes.instruction_detectee
+    && estFormatFuturlog(l.format);
+}
+
 const libre = (c: CommandeLue): boolean => !c.annulee && !c.remboursement && !c.articleRembourse && !c.retourExistant && c.renvoi !== true && c.etatRelu === true;
 export function ticketDuService(d: {
-  entree: Readonly<Entree>; numero: string | null; intentions: readonly (string | null | undefined)[]; echanges?: string | undefined; pieceRecue: boolean; maintenant: Date;
+  entree: Readonly<Entree>; numero: string | null; intentions: readonly (string | null | undefined)[]; echanges?: string | undefined; maintenant: Date;
 }): TicketService | null {
   const c = d.numero === null ? undefined : d.entree.commandes[d.numero];
   if (d.numero === null || !/^#\d{5}$/.test(d.numero) || c === undefined || !libre(c)) return null;
   if (!(c.emailIdentique === true && d.entree.expediteur.authentifie === true && d.entree.expediteur.replyToDifferent === false)) return null;
   const tickets = d.entree.contexte.ticketsFuturlog?.[d.numero];
   if (tickets !== undefined && tickets !== 'aucun' && tickets !== 'ancien') return null; // commande retrouvée dans la conversation : non lus ici, relus par store/ticket-service.ts
-  if (d.pieceRecue && captureRelaisDemandee(d.echanges)) {
-    return enPointMondialRelay(c) && [1, 25, 30].includes(c.etat) && !c.colise && c.expedieeIlYaJours === null && c.fulfillment === 'UNFULFILLED'
+  if (captureRelaisDemandee(d.echanges)) {
+    return captureSeule(d.entree.pieces) && enPointMondialRelay(c) && [1, 25, 30].includes(c.etat) && !c.colise && c.expedieeIlYaJours === null && c.fulfillment === 'UNFULFILLED'
       ? { motif: 'relais', commande: d.numero } : null;
   }
   if (!d.intentions.some((x) => x === 'suivi_colis' || x === 'point_relais')) return null;
