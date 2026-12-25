@@ -314,7 +314,9 @@ describe('SPAM-REMONTE-1223 : dans executerPassage', () => {
     assert.equal(bilan.comptes.spam_remontes, 1);
     assert.equal(bilan.curseur, MAINTENANT.toISOString());
   });
-  it('plus de trois jours dans le Spam : sorti, à l\'équipe sans classification ni réponse qui parte seule', async () => {
+  it('SPAM-REPOND-1225 : cinq jours dans le Spam : chaîne ordinaire ; au-delà de la fenêtre du Spam : à l\'équipe, sans classification', async () => {
+    const recent = un(msg({ date: MAINTENANT.getTime() - 5 * 86_400_000 }));
+    assert.notEqual((await passage(recent)).enregistres[0]?.sortie.motif, 'spam_ancien');
     const x = un(msg({ date: MAINTENANT.getTime() - SPAM_REPONSE_MAX_MS - 60_000 }));
     const { enregistres } = await passage(x);
     assert.deepEqual(x.etat.sorties, ['m1']);
