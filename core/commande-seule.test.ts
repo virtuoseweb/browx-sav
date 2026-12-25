@@ -53,14 +53,20 @@ describe('etatSansNumero', () => {
 // Relecture indépendante du 2026-12-25.
 describe('indiceContraire', () => {
   const c = { colisSuivi: [{ numeroSuivi: '6A12345678901', url: null }] };
-  const dit = (t: string) => indiceContraire(t, ['Cliente@Exemple.test', 'sav@boutique.test'], c);
-  it('la commande est ailleurs : autre adresse, autre personne, autre n° de suivi', () => {
-    for (const t of ['J’ai commandé avec une autre adresse mail.', 'La commande est à marie@exemple.test', 'C’est la commande de mon mari.', 'Commande passée au nom d’une collègue', 'Mon suivi : XY123456789FR', 'Colis n° 1Z 999 AA1 01 2345 6784', 'I used another email, my other email address.'])
+  const dit = (t: string, creeeLe: string | null = '2026-12-14T09:00:00Z') => indiceContraire(t, ['Cliente@Exemple.test', 'sav@boutique.test'], c, creeeLe);
+  it('la commande est ailleurs : autre adresse, autre personne, autre commande, autre jour, autre n°', () => {
+    for (const t of ['J’ai commandé avec une autre adresse mail.', 'La commande est à marie@exemple.test', 'C’est la commande de mon mari.', 'Commande passée au nom d’une collègue', 'Commande passée au nom de Julie Petit',
+      'C’est pour ma sœur.', 'J’écris pour ma cliente.', 'Le colis de ma nièce n’arrive pas.', 'La commande de ma belle-mère', 'Commandé avec mon adresse pro', 'J’ai utilisé une adresse mail différente.', 'Et mon autre commande ?',
+      'J’ai passé deux commandes chez vous.', 'Où est ma commande du 2 octobre ?', 'Commandé le 02/10, toujours rien', 'Ma commande 195456 n’arrive pas', 'Commande n° 1954 : où est-elle ?', 'Non, ce n’est pas cette commande.', 'Pas celle-là !',
+      'Mon suivi : XY123456789FR', 'Colis n° 1Z 999 AA1 01 2345 6784', 'I used another email address.', 'It is my husband’s order.', 'Es el pedido de mi hermana.'])
       assert.equal(dit(t), true, t);
   });
-  it('rien de contraire : sa propre adresse, son téléphone, le bon suivi, une date', () => {
-    for (const t of ['Bonjour, où est mon colis ? cliente@exemple.test', 'Mon numéro : 06 12 34 56 78', 'Tél. +33612345678', 'Suivi 6A12345678901, aucune nouvelle', 'Commandé le 14/12/2026, toujours rien.', 'Savez-vous quand il sera livré ?', 'Merci à vous et bonnes fêtes à vos familles'])
+  it('rien de contraire : les questions de suivi ordinaires passent', () => {
+    for (const t of ['Bonjour, où est mon colis ? cliente@exemple.test', 'Mon numéro : 06 12 34 56 78', 'Tél. +33612345678', 'Tél. +34 612 34 56 78', 'Mi teléfono 612345678', 'Suivi 6A12345678901, aucune nouvelle', 'Commandé le 14/12/2026, toujours rien.',
+      'Ma commande du 15 décembre n’est pas arrivée.', 'Savez-vous quand il sera livré ?', 'Merci à vous et bonnes fêtes à vos familles', 'Je n’ai aucune nouvelle de mon colis.', 'C’est ma première commande chez vous, quand arrivera-t-elle ?',
+      'J’ai besoin de mes produits pour mon activité, merci de votre compréhension.', 'Je n’ai pas reçu ma commande.', 'Pas de nouvelles de ma livraison à mon domicile.', 'Commande passée en décembre 2026', 'Where is my order?', '¿Dónde está mi pedido?'])
       assert.equal(dit(t), false, t);
+    assert.equal(dit('Ma commande du 14 décembre', null), true, 'date de la commande inconnue');
   });
 });
 

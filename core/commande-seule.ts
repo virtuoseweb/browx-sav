@@ -1,9 +1,10 @@
 // ETAT-SANS-NUMERO-1225 (Simon, 2026-12-25 : « Oui, pour l'état seul », amende l'arbitrage 9) : la cliente demande où est son colis sans écrire de n° ; son adresse authentifiée
 // n'a qu'une commande. Le CODE donne l'état et le lien de cette commande, en la nommant, à l'adresse qui l'a passée ; l'IA n'en sait rien. Jamais une réclamation, un
 // remboursement, un document ni une modification sur cette base : la commande n'entre ni dans les faits, ni dans la décision (numeroRetenu). Module pur.
-import { plier } from './anonymize.ts';
 import { ecritAvantLivraison } from './livraison.ts';
-import { NOTRE_ETAT } from './route/numero.ts';
+import { plusieursCommandesEvoquees } from './route/lexiques.ts';
+import { NOTRE_ETAT, sansNotreEtat } from './route/numero.ts';
+import { plier } from './route/texte.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
 
 export interface CommandeSeule { numero: string; commande: CommandeLue }
@@ -34,18 +35,48 @@ export function numeroDeLaCommandeSeule(e: Readonly<Entree>): string | null {
   return e.numerosConnusBase.some((n) => n !== numero) ? null : numero;
 }
 
-// Son message dit que la commande est ailleurs : une autre adresse, une autre personne, ou un n° de suivi qui n'est pas celui de cette commande. `adresses` : la sienne et la nôtre.
-const AILLEURS = /\b(?:autres? (?:adresses?|mails?|e ?mails?|comptes?|noms?)|other (?:e ?mail|address|account)|otr[ao] (?:correo|cuenta|direccion)|au nom d|sous le nom|(?:mon|ma|mes) (?:mari|epoux|epouse|femme|conjoint|conjointe|compagnon|compagne|collegue|fille|fils|mere|pere|soeur|frere|ami|amie|associee?|patronne?|employee?|salariee?|eleve))\b/;
-export function indiceContraire(texte: string, adresses: readonly string[], c: Pick<CommandeLue, 'colisSuivi'>): boolean {
+// Ce qu'elle a écrit dit que la commande est peut-être ailleurs : une autre adresse, une autre personne, une autre commande, une date ou un n° qui ne sont pas ceux de celle-ci.
+// Les personnes ne se listent pas (« ma nièce », « ma cliente ») : après « mon, ma, mes », tout mot hors d'une liste fermée arrête. Au pire, la réponse d'avant.
+const A_ELLE = new Set(('comande comandes colis paquet paquets livraison livraisons envoi expedition suivi numero achat achats produit produits article articles adresse adresses domicile maison boite boites compte mail mails email '
+  + 'message messages demande demandes question questions point points relais cote part travail activite prestations rendez rdv salon institut panier kit kits coli tracking facture paiement argent impatience comprehension attention '
+  + 'precedent precedents dernier telephone nom prenom code quartier rue ville reception avis site interlocuteur salutations sinceres meileures voeux remerciements felicitations excuses intention connaissance').split(' '));
+const PROPRE = new Set('premiere premier petite petit propre'.split(' '));
+const AILLEURS = new RegExp([
+  String.raw`\bautres? (?:adres\w*|mails?|e ?mails?|comptes?|noms?|comandes?|colis|paquets?|achats?)\b`, String.raw`\b(?:adres\w*|e ?mails?|comptes?) (?:\w+ ){0,2}(?:diferente?s?|pro|profesionel\w*|perso|personel\w*)\b`,
+  String.raw`\b(?:au|sous le|sous un) nom\b`, String.raw`\bpas (?:cete|cele|la bone|le bon)\b`, String.raw`\best pas (?:ma|mon) (?:comande|colis|paquet)\b`, String.raw`\bmauvaise? (?:comande|colis|numero)\b`,
+  String.raw`\b(?:other|another|diferent) (?:e ?mail|adres|acount|order|parcel|name)\b`, String.raw`\b(?:not|isnt) (?:this|that|the right) (?:order|one|parcel)\b`, String.raw`\b(?:otr[ao]s?|diferente) (?:coreo|cuenta|direcion|pedido|paquete|nombre)\b`,
+  String.raw`\bmy (?:husband|wife|partner|friend|sister|brother|mother|father|daughter|son|coleague|bos|client|customer)\b`, String.raw`\bmi (?:marido|mujer|esposo|esposa|pareja|amiga|amigo|hermana|hermano|madre|padre|hija|hijo|clienta|jefa)\b`,
+].join('|'));
+const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juilet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+const repli = (t: string): string => plier(t).replace(/ +/g, ' ');
+// « ma commande du 2 octobre », « commandé le 14/12 » : le jour où la commande a été passée, à un jour près.
+function autreJour(texte: string, creeeLe: string | null): boolean {
+  const t = plierGarde(texte);
+  const dites = [...t.matchAll(/\b(?:command\w*|achat|achete\w*|passee?)\b(?: \w+){0,4}? (?:du|le) (\d{1,2})(?:er)?(?: ?[/.-] ?(\d{1,2})\b| ([a-z]+))/g)]
+    .map((m) => ({ jour: Number(m[1]), mois: m[2] !== undefined ? Number(m[2]) : MOIS.indexOf((m[3] ?? '').replace(/(.)\1/g, '$1')) + 1 })).filter((d) => d.mois >= 1 && d.mois <= 12 && d.jour >= 1 && d.jour <= 31);
+  if (dites.length === 0) return false;
+  const cree = creeeLe === null ? Number.NaN : Date.parse(creeeLe);
+  if (!Number.isFinite(cree)) return true;
+  return dites.some((d) => ![-1, 0, 1].some((k) => { const x = new Date(cree + k * JOUR_MS); return x.getUTCDate() === d.jour && x.getUTCMonth() + 1 === d.mois; }));
+}
+const plierGarde = (t: string): string => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, ' ').replace(/\s+/g, ' ');
+
+export function indiceContraire(texte: string, adresses: readonly string[], c: Pick<CommandeLue, 'colisSuivi'>, creeeLe: string | null): boolean {
   const miennes = new Set(adresses.map((a) => a.trim().toLowerCase()));
   if ((texte.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []).some((a) => !miennes.has(a.toLowerCase()))) return true;
-  if (AILLEURS.test(plier(texte).replace(/['’-]/g, ' ').replace(/\s+/g, ' '))) return true;
-  const net = (t: string): string => t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const sans = sansNotreEtat(texte).replace(/https?:\/\/\S+|\S+@\S+/g, ' ');
+  const t = repli(sans.replace(/['’]/g, ' '));
+  if (plusieursCommandesEvoquees(sans) || AILLEURS.test(t) || autreJour(sans, creeeLe)) return true;
+  const mots = t.split(' ');
+  if (mots.some((m, k) => /^(?:mon|ma|mes)$/.test(m) && mots[k + 1] !== undefined && !A_ELLE.has(PROPRE.has(mots[k + 1]!) ? mots[k + 2] ?? '' : mots[k + 1]!))) return true;
+  // Un nombre écrit après « commande » et que l'extracteur n'a pas pris (trop long, trop court) : son n°, mal écrit. Une année n'en est pas un.
+  if (/\b(?:commandes?|cde|order|pedido)\b[^\d\n]{0,12}(?!20\d\d\b)\d{3,}/i.test(sans)) return true;
+  const net = (x: string): string => x.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const siens = (c.colisSuivi ?? []).map((x) => net(x.numeroSuivi ?? '')).filter((x) => x !== '');
-  const sansAdresses = texte.replace(/https?:\/\/\S+|\S+@\S+/g, ' ').replace(/(?<=\d)[ .](?=\d)/g, '');
-  const suivis = (sansAdresses.match(/(?<![A-Za-z0-9])[A-Za-z]{0,3}\d[A-Za-z0-9]{7,}(?![A-Za-z0-9])/g) ?? []).map(net)
-    .filter((x) => (x.match(/\d/g) ?? []).length >= 7 && !/^(?:0\d{9}|(?:00)?33\d{9})$/.test(x));
-  return suivis.some((x) => !siens.some((s) => s === x || s.includes(x) || x.includes(s)));
+  const sansTelephone = sans.replace(/(?:\+|\b00)\d[\d .()-]{7,}\d/g, ' ').replace(/(?<!\d[ .-]?)\b0\d(?:[ .-]?\d{2}){4}\b/g, ' ').replace(/(?<=\d)[ .](?=\d)/g, '');
+  const suivis = (sansTelephone.match(/(?<![A-Za-z0-9])[A-Za-z]{0,3}\d[A-Za-z0-9]{7,}(?![A-Za-z0-9])/g) ?? []).map(net)
+    .filter((x) => (x.match(/\d/g) ?? []).length >= 7 && !/^[6-9]\d{8}$/.test(x));
+  return suivis.some((x) => !siens.some((y) => y === x || y.includes(x) || x.includes(y)));
 }
 
 // L'état de cette commande répond-il à son message ? Récente, à son adresse, ni annulée ni remboursée ni renvoyée ; livrée depuis longtemps quand elle écrit : elle parle
@@ -63,5 +94,5 @@ export function etatSansNumero(e: Readonly<Entree>, c: Readonly<CommandeLue>, in
 // Paragraphe envoyé : la commande est nommée, pour que la cliente puisse nous reprendre.
 export const paragrapheCommandeSeule = (numero: string, suivi: string): string =>
   `Voici où en est votre commande ${numero}.\n\n${suivi}\n\nSi votre message concerne une autre commande, répondez-nous avec son numéro.`;
-// Déjà donné dans cette conversation : jamais deux fois ; et si elle nous reprend (« pas celle-là »), son n° peut lui être demandé.
+// Déjà donné dans cette conversation : jamais deux fois.
 export const etatDejaDonne = (echanges: string | undefined): boolean => echanges !== undefined && NOTRE_ETAT.test(echanges);

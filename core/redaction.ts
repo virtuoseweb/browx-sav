@@ -320,6 +320,10 @@ export const EN_TETE_AILLEURS = 'Messages d\'une autre conversation avec la mêm
 export const echangesAilleurs = (echanges: string): boolean => echanges.startsWith(EN_TETE_AILLEURS);
 const messagesDesEchanges = (echanges: string): string[] => echanges.split(/\n\n(?=(?:Cliente|Équipe|Service|Logisticien) : )/);
 
+// Ce que la cliente a écrit plus haut dans la conversation (ETAT-SANS-NUMERO-1225 : « avec une autre adresse », dit au premier message, vaut encore au second).
+export const ditParLaCliente = (echanges: string | undefined): string =>
+  echanges === undefined ? '' : messagesDesEchanges(echanges).filter((m) => m.startsWith('Cliente : ')).map((m) => m.slice('Cliente : '.length)).join('\n');
+
 // FAITS-RETOUR-1223 : état des colis de retour d'une commande, d'après le relevé Futurlog du passage. Un retour annoncé après l'instant du passage ne compte
 // pas. Code inconnu ou relevé vide : null, rien n'est dit. `revenus` : codes « livré à l'entrepôt » et « remis en stock » (store/logistique.ts).
 export type EtatRetours = 'en_route' | 'arrive' | 'partiel';
@@ -1522,7 +1526,8 @@ export interface DemandeTraitement {
   envoi?: boolean; // ESCALIER-REDACTION-1222 : passage réel, le texte peut partir seul (DemandeRedaction.envoi)
   echanges?: string; // ESCALIER-REDACTION-1222 : conversation reprise par l'équipe, messages d'avant (DemandeRedaction.echanges)
   numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
-  commandeSeule?: CommandeSeule; // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts)
+  // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts) ; `ailleurs` : son message parle d'une autre, son n° peut être demandé.
+  commandeSeule?: CommandeSeule | 'ailleurs';
   // ESCALIER-REDACTION-1222 : texte propre à une conversation (il lit ce que l'équipe a écrit) : jamais appris comme modèle réutilisable.
   sansApprentissage?: boolean;
 }
@@ -1731,8 +1736,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     faits.push(absent);
     compter(`redaction_${absent}`);
   }
-  const dejaDonne = etatDejaDonne(d.echanges); // ETAT-SANS-NUMERO-1225 : elle répond à l'état que nous avons donné : son n° peut être demandé
-  if (commandeConnue(d.entree, f) && !dejaDonne) faits.push('commande_connue');
+  if (commandeConnue(d.entree, f) && d.commandeSeule !== 'ailleurs') faits.push('commande_connue');
   // Déjà fait, en tout ou en partie : « nous procédons au remboursement » serait en retard (468 : le geste annoncé était parti, elle attendait celui du retour).
   const n = ancree(f);
   // La commande des faits, retenue par le routeur ou lue dans la conversation, est celle de la ligne d'envoi (762 : elle manquait, le suivi ne partait pas).
@@ -1772,7 +1776,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     compter(`redaction_document_${document.code}`);
   }
   // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
-  const seule = d.envoi === true && document === null && n === null && !dejaDonne && d.commandeSeule !== undefined && commandeConnue(d.entree, f)
+  const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && d.commandeSeule !== 'ailleurs' && !etatDejaDonne(d.echanges) && commandeConnue(d.entree, f)
     && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande) ? d.commandeSeule : null;
   if (seule !== null) compter('redaction_commande_seule');
   const suivi = seule !== null || (document === null && !annulee && suiviJoignable(d.entree, f, deuxieme));

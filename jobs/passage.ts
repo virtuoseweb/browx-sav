@@ -52,7 +52,7 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, motifDeReprise, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, motifDeReprise, ditParLaCliente, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { deposerComplement } from '../store/complement-document.ts';
@@ -603,7 +603,7 @@ export interface ParametresPassage {
   // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
-  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule; echanges?: string; numerosAvant?: string[]; filsRelus?: string[] }) => Promise<RedactionRetenue | null>;
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule | 'ailleurs'; echanges?: string; numerosAvant?: string[]; filsRelus?: string[] }) => Promise<RedactionRetenue | null>;
   // DOCUMENTS-IA-1223 : attestation demandée, revenue incomplète (core/documents-ia.ts complementADemander) : dépose la nouvelle demande à texte fixe, une par
   // conversation (store/complement-document.ts) ; null : déjà faite, l'équipe reprend. Mêmes conditions que `redactionEnvoi`.
   complementDocument?: (c: { filId: string; faits: string[] }) => Promise<number | null>;
@@ -1016,15 +1016,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   // ETAT-SANS-NUMERO-1225 : la seule commande de l'adresse, relue pour l'état seul ; ni la décision ni les faits de la rédaction ne la voient. Shopify en panne : rédigé sans elle.
-  async function commandeSeuleRelue(f: FilAnalyse, e: Entree, lectures: Lectures): Promise<CommandeSeule | null> {
+  async function commandeSeuleRelue(f: FilAnalyse, e: Entree, lectures: Lectures, echanges?: string): Promise<CommandeSeule | 'ailleurs' | null> {
     const numero = numeroDeLaCommandeSeule(e);
     if (numero === null) return null;
     try {
       const commande = (await lire(f, [numero], lectures)).commandes[numero];
       if (commande === undefined) return null;
-      if (indiceContraire(`${f.objet}\n${texteUnite(f)}`, [f.demandeur, p.boite], commande)) {
+      const creeeLe = e.autresCommandes.find((a) => a.numero === numero)?.creeeLe ?? null;
+      if (indiceContraire(`${f.objet}\n${ditParLaCliente(echanges)}\n${texteUnite(f)}`, [f.demandeur, p.boite], commande, creeeLe)) {
         compter('redaction_commande_seule_indice_contraire');
-        return null;
+        return 'ailleurs';
       }
       return { numero, commande };
     } catch (err) {
@@ -1983,7 +1984,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
               compter('redaction_commande_avant_en_echec');
             }
           }
-          const seule = ecrits.length === 0 ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
+          const seule = ecrits.length === 0 ? await commandeSeuleRelue(x.f, entreeLue, x.lectures, echanges) : null;
           redactionRetenue = await p.redactionEnvoi({
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(seule === null ? {} : { commandeSeule: seule }),
             message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [],

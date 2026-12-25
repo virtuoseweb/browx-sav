@@ -478,6 +478,23 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.doesNotMatch(ailleurs.m.envoyes[0]?.texte ?? '', /28746|colisprive/);
   });
 
+  it('16 quater. l\'indice du premier message vaut au second ; et une cliente qui ne conteste pas ne se voit pas redemander son n°', async () => {
+    const suite = (premier: string, second: string) => jouer({
+      ...SANS_NUMERO, textes: [premier], reglages: { ...LEVEES, suite_envoi: 'envoi' }, prefixe: colis(60), passages: 2,
+      entre: async (_h, m, fil, cliente) => {
+        m.classements.push({ texte: second, sortie: classement({ intention: 'suivi_colis', passages: [second.slice(0, 20)] }) });
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte: second, objet: 'Re: Question' }));
+      },
+    });
+    const ailleurs = await suite('Bonjour, je n\'ai aucune nouvelle de mon colis, commandé avec une autre adresse mail. Savez-vous quand il sera livré ?', 'Et donc, où est mon colis ? Merci de me répondre.');
+    assert.equal(ailleurs.m.envoyes.some((e) => /28746|colisprive/.test(e.texte)), false, JSON.stringify(ailleurs.comptes));
+    const calme = await suite(SANS_NUMERO.textes[0]!, 'Merci, mais le suivi ne bouge plus depuis cinq jours.');
+    assert.match(calme.m.envoyes[0]!.texte, /votre commande #28746/, JSON.stringify(calme.comptes));
+    assert.equal(calme.m.envoyes.slice(1).some((e) => /28746/.test(e.texte)), false, 'pas une seconde fois');
+    const demande = calme.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION))).at(-1)!;
+    assert.match(demande.slice(demande.lastIndexOf('<faits>')), /ne demande jamais son numéro de commande/);
+  });
+
   it('16 ter. elle nous reprend (« pas celle-là ») : ni le même état, ni la commande retenue, et son n° peut lui être demandé', async () => {
     const reponse = 'Non, ce n\'est pas cette commande, je parle d\'un autre colis.';
     const i = await jouer({
