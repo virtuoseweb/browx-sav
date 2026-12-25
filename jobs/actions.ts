@@ -57,6 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
+import { numeroDuFait, paragrapheCommandeSeule } from '../core/commande-seule.ts';
 import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
@@ -1496,12 +1497,19 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const texte = stripQuoted(message.texte);
     let suivi: string | null = null;
     if (suiviAJoindre(r)) {
-      if (l.commande === null) return 'suivi';
+      // ETAT-SANS-NUMERO-1225 : la seule commande de l'adresse, portée par la rédaction, jamais par la ligne d'envoi.
+      const seule = l.commande === null ? numeroDuFait(r.faitsCites) : null;
+      const numero = l.commande ?? seule;
+      if (numero === null) return 'suivi';
       let s: SuiviRelu | null;
       try {
-        s = await o.outils.suivi(l.commande);
+        s = await o.outils.suivi(numero);
+        if (seule !== null) {
+          const lue = await o.outils.commandeShopify(seule);
+          if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse || s?.renvoi === true) return 'suivi';
+        }
       } catch (e) {
-        if (e instanceof ErreurAuthFuturlog) throw e;
+        if (e instanceof ErreurAuthFuturlog || e instanceof ErreurAuthShopify) throw e;
         compter('envoi_lecture_suivi_en_echec'); // reste planifie
         journal(`fil ${hacherId(l.filId)} : relecture du suivi en échec (${cleErreurLecture(e)})`);
         return null;
@@ -1511,6 +1519,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const livre = s !== null && s.etats.length > 1 && s.etats.slice(1).every((e) => e === 90);
       suivi = s === null || !lien.ok || (estAnnonceLivraison(r) && !livre) ? null : paragrapheSuivi(s.etats, lien.lien);
       if (suivi === null) return 'suivi';
+      if (seule !== null) suivi = paragrapheCommandeSeule(seule, suivi);
       compter('redaction_suivi_joint');
     }
     // DOCUMENTS-IA-1223 : le document choisi par le code part avec la réponse, faits relus à cet instant : tous les colis livrés, commande non traitée dans Shopify,

@@ -22,6 +22,8 @@ import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
+import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
+import type { CommandeSeule } from './commande-seule.ts';
 import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
@@ -255,6 +257,9 @@ export function suiviJoignable(entree: Readonly<Entree>, f: Readonly<FaitsRepris
   if (c === undefined) return false;
   // LIVREE-APRES-1225 : « je n'ai rien reçu » écrit avant la livraison : c'est une question de suivi, la réponse est l'état d'aujourd'hui.
   if (![f.intention, deuxieme].some((x) => x !== undefined && (INTENTIONS_SUIVI.has(x) || (x === 'livre_non_recu' && ecritAvantLivraison(entree, c))))) return false;
+  return etatRendable(c);
+}
+function etatRendable(c: Readonly<CommandeLue>): boolean {
   const lien = lienSuiviConforme(c.colisSuivi);
   return lien.ok && paragrapheSuivi([c.etat, ...c.etatsColis], lien.lien) !== null;
 }
@@ -323,6 +328,10 @@ const REMBOURSEMENT_A_L_ETUDE = /\b(?:etudi|examin|analys)\p{L}* (?:\p{L}+ ){0,4
 export const EN_TETE_AILLEURS = 'Messages d\'une autre conversation avec la même cliente, peut-être au sujet d\'une autre commande :';
 export const echangesAilleurs = (echanges: string): boolean => echanges.startsWith(EN_TETE_AILLEURS);
 const messagesDesEchanges = (echanges: string): string[] => echanges.split(/\n\n(?=(?:Cliente|Équipe|Service|Logisticien) : )/);
+
+// Ce que la cliente a écrit plus haut dans la conversation (ETAT-SANS-NUMERO-1225 : « avec une autre adresse », dit au premier message, vaut encore au second).
+export const ditParLaCliente = (echanges: string | undefined): string =>
+  echanges === undefined ? '' : messagesDesEchanges(echanges).filter((m) => m.startsWith('Cliente : ')).map((m) => m.slice('Cliente : '.length)).join('\n');
 
 // FAITS-RETOUR-1223 : état des colis de retour d'une commande, d'après le relevé Futurlog du passage. Un retour annoncé après l'instant du passage ne compte
 // pas. Code inconnu ou relevé vide : null, rien n'est dit. `revenus` : codes « livré à l'entrepôt » et « remis en stock » (store/logistique.ts).
@@ -1538,6 +1547,8 @@ export interface DemandeTraitement {
   envoi?: boolean; // ESCALIER-REDACTION-1222 : passage réel, le texte peut partir seul (DemandeRedaction.envoi)
   echanges?: string; // ESCALIER-REDACTION-1222 : conversation reprise par l'équipe, messages d'avant (DemandeRedaction.echanges)
   numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
+  // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts) ; `ailleurs` : son message parle d'une autre, son n° peut être demandé.
+  commandeSeule?: CommandeSeule | 'ailleurs';
   // ESCALIER-REDACTION-1222 : texte propre à une conversation (il lit ce que l'équipe a écrit) : jamais appris comme modèle réutilisable.
   sansApprentissage?: boolean;
 }
@@ -1747,7 +1758,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     faits.push(absent);
     compter(`redaction_${absent}`);
   }
-  if (commandeConnue(d.entree, f)) faits.push('commande_connue');
+  if (commandeConnue(d.entree, f) && d.commandeSeule !== 'ailleurs') faits.push('commande_connue');
   // Déjà fait, en tout ou en partie : « nous procédons au remboursement » serait en retard (468 : le geste annoncé était parti, elle attendait celui du retour).
   const n = ancree(f);
   // La commande des faits, retenue par le routeur ou lue dans la conversation, est celle de la ligne d'envoi (762 : elle manquait, le suivi ne partait pas).
@@ -1795,9 +1806,13 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
     compter(`redaction_document_${document.code}`);
   }
-  const suivi = document === null && !annulee && suiviJoignable(d.entree, f, deuxieme);
+  // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
+  const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && d.commandeSeule !== 'ailleurs' && !etatDejaDonne(d.echanges) && commandeConnue(d.entree, f)
+    && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande) ? d.commandeSeule : null;
+  if (seule !== null) compter('redaction_commande_seule');
+  const suivi = seule !== null || (document === null && !annulee && suiviJoignable(d.entree, f, deuxieme));
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
+  const poses = [...(suivi ? ['suivi_joint'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),
@@ -1913,8 +1928,17 @@ const promesseDeSuite = (gabarit: string): boolean => {
   const t = gabarit.normalize('NFC').replace(AVIS_PRIS_EN_COMPTE, ' ').replace(AVIS_QUE_NOUS_PRENONS, ' ');
   return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
 };
-export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>): boolean =>
-  l.gabarit !== null && (promesseDeSuite(l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
+// VERIFICATION-REPONDUE-1225 (867) : question de suivi, état joint : « nous vérifions l'avancement de votre commande » est retiré à l'envoi et l'état y répond. Cette phrase seule,
+// sans rien d'autre dedans, n'est pas une suite ; « …et étudions votre demande », « …afin de trouver une solution » (908) en restent une.
+const verificationSeule = (ph: string): boolean => {
+  const t = plie(ph);
+  return SUIVI_A_VERIFIER.test(t) && t.replace(SUIVI_A_VERIFIER, ' ').replace(/\b(?:aupres|avec) (?:du|de notre|notre|le) (?:transporteur|livreur|logisticien)\b/, ' ')
+    .replace(/\bpour (?:vous )?repondre(?: a votre (?:question|demande|message)(?: sur (?:l |la |le |votre )?(?:expedition|livraison|date de livraison|suivi|colis|commande))?)?/, ' ')
+    .replace(/[^a-z]+/g, ' ').trim() === 'nous';
+};
+const sansVerificationSeule = (gabarit: string): string => gabarit.split('\n').map((x) => x.split(/(?<=[.!?…])\s+/).filter((ph) => !verificationSeule(ph)).join(' ')).join('\n');
+export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites' | 'intention'>): boolean =>
+  l.gabarit !== null && (promesseDeSuite(suiviAJoindre(l) && l.intention === 'suivi_colis' ? sansVerificationSeule(l.gabarit) : l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
 // ATTENTE-REPETEE-1225 (demandes 546, 853, 882) : notre dernier message était déjà une attente (« nous vérifions… ») et le nouveau n'apporte ni fait, ni question, ni
 // geste : la cliente n'apprend rien. Rien ne part, la demande reste à l'équipe avec sa réponse préparée.
 const FAITS_NOUVEAUX: ReadonlySet<string> = new Set<string>(['commande_expediee', 'commande_livree', 'commande_annulee', 'commande_colisee', 'commande_remboursee', 'retour_en_route', 'retour_arrive',

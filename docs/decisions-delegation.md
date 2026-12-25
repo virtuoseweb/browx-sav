@@ -2039,6 +2039,32 @@ Défaut vu au contrôle du passage de 11 h 05 (dossier 868) : la cliente écrit 
 - **Réponse tardive sans commande retrouvée** (852, 865) sur une question de livraison : « Si vous avez reçu votre commande depuis, ne tenez pas compte de ce message. » (`RECUE_DEPUIS`).
 - Règle fermante : elle retire un envoi, n'en ajoute aucun.
 
+## État du colis sans numéro écrit (`ETAT-SANS-NUMERO-1225`, 2026-12-25)
+
+Question posée à Simon : donner l'état et le lien de suivi quand la cliente n'écrit pas son numéro, si son adresse est authentifiée et n'a qu'une commande ? Réponse : « Oui, pour l'état seul ». Amende l'arbitrage 9 (2026-11-06)
+pour ce seul cas.
+
+- **Règle** (`core/commande-seule.ts`) : question de suivi ou de point relais, aucun numéro écrit dans le message, l'objet ni la conversation, une seule commande non annulée passée avant son message. Le code écrit sous la réponse
+  « Voici où en est votre commande #… », l'état et le lien relus à l'envoi, puis « Si votre message concerne une autre commande, répondez-nous avec son numéro. »
+- **Au moindre doute, rien** : expéditrice non authentifiée, réponse vers une autre adresse, deux commandes, un autre numéro connu d'elle, commande de plus de 45 jours, remboursée, retournée ou renvoyée, livrée depuis plus de
+  sept jours quand elle écrit (elle parle sans doute d'une autre commande), lien non conforme.
+- **Ce qu'elle a écrit, dans toute la conversation, dit que la commande est peut-être ailleurs** (`indiceContraire`) : une autre adresse, une autre commande, un autre jour de commande, un autre n° de suivi ou un n° mal écrit, une
+  autre personne : aucun état, et son numéro peut lui être demandé. Les personnes ne se listent pas : après « mon, ma, mes », tout mot hors d'une liste fermée (`A_ELLE`) arrête.
+- **Jamais une action** : la commande n'entre ni dans la décision (`numero_retenu`), ni dans les faits donnés à l'IA, ni sur la ligne d'envoi (`envois.commande` vide) : son n° est porté par un code de la rédaction
+  (`commande_seule_19545`), lu à l'envoi seulement. Elle n'est donc citée nulle part (fiche, remboursement, litige, ticket Futurlog, annonce de livraison) ; aucune réclamation, aucun document ne peut en naître.
+- **Notre phrase n'est jamais un n° de la cliente** (`core/route/numero.ts sansNotreEtat`) : « Voici où en est votre commande #… », dans nos messages ou cité, est ignoré à la lecture des numéros. L'état n'est donné qu'une fois par
+  conversation ; si elle conteste la commande, l'IA peut lui demander son numéro, sinon jamais.
+- **Relu à l'envoi** : Futurlog, et Shopify (annulée, remboursée, retournée, renvoyée : la réponse ne part pas, l'équipe la voit).
+- **Suite** (`VERIFICATION-REPONDUE-1225`) : sur une question de suivi, la phrase « nous vérifions l'avancement de votre commande » seule, retirée à l'envoi quand l'état est joint, ne laisse plus la demande dans « À confirmer »
+  (867). Tout ce qui s'y ajoute (« et étudions votre demande », « afin de trouver une solution », 908) la laisse à l'équipe.
+- **Deux relectures indépendantes le 2026-12-25** : cinq défauts, puis trois, trouvés avant la mise en service, corrigés et testés.
+- **Mesure** (30 jours, lecture seule) : 97 questions de suivi, 22 sans numéro, 15 d'une adresse à une seule commande récente ; la garde en laisse passer 9 et en retient 6, dont une commande passée avec une ancienne adresse (615).
+
+## Renvoi et changement d'adresse « À confirmer » (`GESTES-OUVERTS-1225`, 2026-12-25)
+
+Simon : « Oui, les deux ». `geste_renvoi` et `geste_adresse` passent de « Coupé » à « À confirmer » en production le 2026-12-25 à 20 h 25 (journal des réglages 1423 et 1424). Rien ne part sans le clic d'une personne ; le premier renvoi
+créé par le service sera le premier appel réel. Limite connue : la fiche d'adresse ne naît que pour une commande pas encore colisée dont le numéro est connu ; aucune n'est née en 30 jours de simulation. `GESTES-REELS-1225` (ci-dessous) l'élargit, et le changement de
+point relais passe par un ticket (`TICKET-SERVICE-1225`).
 
 ## Le service agit au lieu d'annoncer (`TICKET-SERVICE-1225`, 2026-12-25)
 

@@ -250,7 +250,7 @@ gardent leur lecture sans reclassification).
 - **N° déjà donné** : avant T6, la base est lue sur 60 jours. Un seul n° connu pour ce demandeur, identité déjà confirmée, aucune autre
   commande plausible (R6) : ce n° est utilisé (n° faible, mais donné par le client lui-même). Plusieurs n° connus, ou R6 échoue :
   exception, **jamais T6**. La commande retenue doit aussi passer la fenêtre d'âge et la cohérence de R5 : un n° connu ancien ne l'emporte pas sur une commande récente.
-- Le rapprochement par l'e-mail de l'expéditeur dans Shopify ne déclenche aucune action (arbitrage 9).
+- Le rapprochement par l'e-mail de l'expéditeur dans Shopify ne déclenche aucune action (arbitrage 9). Une exception, hors du routeur (`ETAT-SANS-NUMERO-1225`, Simon, 2026-12-25) : la réponse de l'IA donne l'état et le lien de la seule commande d'une adresse authentifiée.
 
 **R5. N° cité ou hérité ; identité.**
 
