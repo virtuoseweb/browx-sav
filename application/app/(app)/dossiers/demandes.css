@@ -525,3 +525,38 @@
 .ac-repondre > summary::-webkit-details-marker { display: none; }
 .ac-repondre[open] { flex-basis: 100%; order: 1; }
 .ac-repondre[open] > summary { margin-bottom: var(--e-3); }
+/* CARTE-LISIBLE-1225 : la carte se lit de haut en bas. Décision (display-sm), qui et depuis quand, faits en étiquettes, puis les paroles sur une grille à deux colonnes : qui parle
+   toujours à la même place, le texte à côté (dessous au téléphone). */
+.ac-groupes { display: grid; gap: var(--e-6); min-width: 0; }
+.ac-groupe { display: grid; gap: var(--e-3); min-width: 0; scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.ac-saut { gap: var(--e-2); background: var(--canvas); box-shadow: var(--o-1); }
+.ac-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-4); min-width: 0; }
+.ac-liste > li { min-width: 0; }
+.ac-carte { gap: var(--e-3); min-width: 0; }
+.ac-tete { display: grid; gap: var(--e-1); min-width: 0; }
+.ac-qui { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-2); }
+.ac-commande { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ac-faits { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-2); }
+.ac-faits > li { padding: var(--e-1) var(--e-2); border-radius: var(--r-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ac-faits > li:not(.etat-attention) { background: var(--canvas-soft); }
+.ac-paroles { display: grid; gap: var(--e-2); margin: 0; padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.ac-parole { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--e-1) var(--e-4); }
+.ac-parole dt { display: grid; align-content: start; }
+.ac-parole dd { margin: 0; min-width: 0; max-width: 88ch; }
+.ac-parole p { margin: 0; overflow-wrap: anywhere; }
+/* « Lire en entier » suit le texte sur sa ligne ; ouvert, le texte complet remplace l'extrait. */
+.ac-extrait > p, .ac-entier:not([open]) { display: inline; }
+.ac-entier:not([open]) { margin-left: var(--e-2); }
+.ac-extrait:has(> .ac-entier[open]) > p { display: none; }
+.ac-entier > summary { display: inline-flex; align-items: center; width: fit-content; cursor: pointer; color: var(--link-deep); }
+.ac-entier[open] .ac-ferme, .ac-entier:not([open]) .ac-ouvert { display: none; }
+.ac-gestes > .ac-repondre[open]:first-child { order: 0; } /* l'action principale s'ouvre sur place */
+.ac-ouvrir { padding: 0 var(--e-2); }
+@media (max-width: 600px) {
+  .ac-parole { grid-template-columns: minmax(0, 1fr); }
+  .ac-parole dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--e-2); }
+  .ac-entier:not([open]) { display: block; margin-left: 0; }
+  .ac-entier > summary, .ac-ouvrir { min-height: var(--cible-tactile); }
+  .ac-ouvrir { display: inline-flex; align-items: center; }
+  .ac-ouvrir { padding: 0; }
+}

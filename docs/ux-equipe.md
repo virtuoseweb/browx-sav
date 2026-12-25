@@ -698,7 +698,20 @@ Les concordances viennent de `scripts/juge-concordance.ts --ecrire` (`docs/archi
 
 ### 3.9 ter À confirmer (`/remboursements`, H12 b lot F ; avant : Remboursements à valider, tranche 5 du plan H9)
 
-**Actions préparées (lot F, 2026-11-20).** En tête de page, « Actions à confirmer » : une fiche par annulation, changement d'adresse ou renvoi
+**Demandes répondues où il reste un geste (A-CONFIRMER-1225, cartes refaites le 2026-12-25, `CARTE-LISIBLE-1225`).** En tête de page (`components/demandes-a-confirmer.tsx`, lecture
+`lib/a-confirmer.ts`, règles pures `lib/carte-a-confirmer.ts`). Demande de Simon : décider en moins de dix secondes, sans ouvrir la conversation. Les cartes sont rangées en quatre
+groupes au plus, dans cet ordre, l'attente la plus longue d'abord : « Futurlog a écrit », « Remboursements », « Colis et commandes », « Autres suites » (raccourcis en tête dès deux groupes).
+Une carte se lit de haut en bas :
+1. la décision, en titre (`decider` donne ensemble la phrase et le bouton principal : ils ne se contredisent jamais) ;
+2. la cliente, la commande, puis l'attente avec ce qu'elle mesure (« Futurlog a écrit il y a … », sinon « nous avons répondu il y a … », sinon « a écrit il y a … » ; c'est aussi l'ordre des cartes), les étiquettes ;
+3. les faits connus, un par étiquette, ce qui presse d'abord : date de commande et produits, état du colis (mêmes règles que « Ce que j'ai vérifié »), retour, réclamation, ce qui est déjà fait
+   (remboursement, renvoi, annulation, adresse), photos reçues. Un fait inconnu ne s'affiche pas. Aucun appel à Shopify ni à Futurlog pour ces faits : les produits et la date de commande
+   viennent de la lecture gardée à l'ouverture de la page de la demande ; jamais ouverte, ils manquent ;
+4. ce que dit la cliente (le seul champ Message d'un formulaire, sans e-mail ni téléphone), ce que dit Futurlog (n° et date, sans salutation ni signature), ce que nous avons promis (les phrases
+   qui annoncent une suite) ; « Lire en entier » déplie le reste ;
+5. les actions, une seule en vert. Futurlog demande des preuves et la cliente n'a rien envoyé : « Répondre à la cliente » passe en vert. Mêmes actions et mêmes gardes qu'avant.
+
+**Actions préparées (lot F, 2026-11-20).** Ensuite, « Actions à confirmer » : une fiche par annulation, changement d'adresse ou renvoi
 préparé par le service (`components/fiche-geste.tsx`). Titre « Commande #…, changement d'adresse » en `display-sm` avec son état, pourquoi en une
 phrase, « Ce que je vais faire » (étapes numérotées), pour l'adresse la consigne et « Ouvrir la commande dans Shopify », la réponse qui partira à
 la cliente (repliée, avec quand elle part), puis UN bouton principal précédé de sa case « Je confirme » (« C'est fait dans Shopify », « Demander

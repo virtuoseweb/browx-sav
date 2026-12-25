@@ -14,6 +14,8 @@ import * as s from '../../store/schema.ts';
 import { ajouterNote, notesDuDossier, retirerNote } from '../../store/notes-dossiers.ts';
 import { nombreAValider } from '../../store/remboursements.ts';
 import { attendLaCliente, fichesEnAttenteDeLaCliente } from './remboursements-attente.ts';
+import { garderFils } from '../../store/fils-gardes.ts';
+import { garderLecture } from '../../store/lectures-gardees.ts';
 import { ticketsManuels } from '../../store/schema-fils.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
@@ -537,6 +539,29 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal(await nombreDemandesAConfirmer(db, MAINTENANT), 1);
     const [carte] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
     assert.deepEqual([carte?.id, carte?.quoi, carte?.filId, carte?.reponse?.le.toISOString()], [d!.id, 'geste', 'fil-attente', h(2.5).toISOString()]);
+    // CARTE-LISIBLE-1225 : rien de plus en base : aucun fait, aucun texte, et la carte se lit quand même.
+    assert.deepEqual([carte?.faits, carte?.question, carte?.futurlog, carte?.preuve, carte?.sansPiece, carte?.depuis.toISOString()], [[], null, null, null, false, h(2.5).toISOString()]);
+    // Une commande, son colis, son formulaire gardé et la réponse de Futurlog : tout se lit en base ; l'en-tête du formulaire, l'e-mail et le téléphone n'y sont pas.
+    await db.execute(sql`update dossiers set commande = '#15477' where id = ${d!.id}`);
+    await db.insert(s.observationsColis).values({ commande: '#15477', etat: 90, colise: true, premiereVue: h(200), derniereVue: h(1), etatDepuis: h(48), livreeVueLe: h(48) });
+    await db.insert(s.ticketsPortail).values({ ticketFuturlog: '482977', statut: 'attente_nous', statutBrut: 'pending', commande: '#15477', creeLe: h(40), majLe: h(2), messages: 1, dernierMessageLe: h(2), dernierAuteur: 'futurlog', dernierMessageEmpreinte: 'b'.repeat(64), releveLe: h(1), dossierId: d!.id });
+    await db.execute(sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values ('482977', '1', ${h(2).toISOString()}::timestamptz, 'futurlog', ${'Bonjour,\n\n**Erreur de notre part.** Avez-vous une photo du colis ?\n\nCordialement,\nEquipe Supply Chain'})`);
+    const corps = 'Vous avez reçu un nouveau message du formulaire.\n\nNom:\nCliente Exemple\n\nE-mail:\ncliente@exemple.test\n\nTelephone:\n06 00 00 00 11\n\nMessage:\nBonjour, il me manque un flacon.';
+    await garderFils(db, [{ id: 'fil-attente', messages: [{ id: 'm-attente', labelIds: ['INBOX'], date: h(3).getTime(), entetes: {}, de: { nom: 'Boutique', adresse: 'mailer@shopify.com' }, repondreA: { nom: 'Cliente', adresse: 'cliente@exemple.test' }, a: [], objet: 'Nouveau message de client', texte: corps, piecesJointes: false }] }], h(1));
+    await garderLecture(db, `shopify:client:${d!.id}`, { fiches: [{ numero: '#15477', duClient: true, tags: [], commande: { numero: '#15477', creeeLe: '2026-11-01T10:00:00Z', lignesSku: [{ titre: 'Teinture brun', sku: 'T', quantite: 2 }] } }, { numero: '#15478', duClient: false, tags: [], commande: null }], client: null, historique: null }, h(1));
+    const [pleine] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual([pleine?.question, pleine?.ticket, pleine?.futurlog?.texte, pleine?.preuve, pleine?.sansPiece, pleine?.depuis.toISOString(), pleine?.vu],
+      ['Il me manque un flacon.', '482977', 'Erreur de notre part. Avez-vous une photo du colis ?', 'photos', true, h(2).toISOString(), h(3).getTime()]);
+    assert.deepEqual(pleine?.faits.map((f) => f.texte), ['Commande du 1er novembre', '2\u00a0× Teinture brun', 'Colis livré selon Futurlog, vu le 11 novembre', 'Réclamation ouverte le 11 novembre']);
+    // E-mail de Futurlog à lire : le portail n'attend rien de nous ; son dernier message y est quand même cité.
+    await db.execute(sql`update tickets_portail set statut = 'attente_futurlog' where ticket_futurlog = '482977'`);
+    await db.execute(sql`update decisions set motif = 'mail_futurlog_a_lire' where dossier_id = ${d!.id} and motif = 'reponse_attente_suite_equipe'`);
+    const [parMail] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual([parMail?.quoi, parMail?.mailFuturlog, parMail?.preuve, parMail?.futurlog?.texte, parMail?.depuisQuoi], ['geste', true, null, 'Erreur de notre part. Avez-vous une photo du colis ?', 'futurlog']);
+    await db.execute(sql`update decisions set motif = 'reponse_attente_suite_equipe' where dossier_id = ${d!.id} and motif = 'mail_futurlog_a_lire'`);
+    for (const q of [`delete from tickets_portail where ticket_futurlog = '482977'`, `delete from messages_portail where ticket_futurlog = '482977'`, `delete from observations_colis where commande = '#15477'`,
+      `delete from fils_gardes where fil_id = 'fil-attente'`, `delete from lectures_gardees where cle = 'shopify:client:${d!.id}'`]) await db.execute(sql.raw(q));
+    await db.execute(sql`update dossiers set commande = null where id = ${d!.id}`);
     // REMBOURSER-ET-PREVENIR-1225 : fiche en cours (le service appelle Shopify, ou issue inconnue) : la fiche porte le geste, pas de carte en double. Remboursement fait depuis son
     // message : la carte revient sans jamais reproposer « Rembourser », pour le lui dire. Un remboursement d'avant son message ne compte pas.
     await db.execute(sql`insert into reponses_pretes (dossier_id, fil_id, empreinte, version, gestes, gabarit, passage_id) values (${d!.id}, 'fil-attente', ${'a'.repeat(64)}, 'v', array['remboursement','renvoi']::text[], 'Bonjour', ${p!.id})`);
