@@ -932,6 +932,46 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.match(i.m.envoyes[1]!.texte, /transmis votre dossier à notre prestataire logistique/);
   });
 
+  // --- CHOIX-CLIENTE-1225 : on propose, elle choisit, une personne confirme ---
+  const DEUX_ARTICLES = [{ titre: 'Patchs Yeux en Silicone', sku: 'BXPATCH', quantite: 1 }, { titre: 'Poudre Rehaussement', sku: 'BXPOWDER', quantite: 1 }];
+  const choisir = (reponse: string) => ({
+    ...ERREUR, piece: PHOTO, passages: 2, reglages: { ...ERREUR.reglages, geste_renvoi: 'confirme' },
+    prefixe: (m: Monde, fil: string, cliente: string): void => {
+      recue(90)(m, fil, cliente);
+      m.commandes.set('#28746', commande('#28746', cliente, { lignes: DEUX_ARTICLES.map((l) => l.titre), titresLignes: DEUX_ARTICLES.map((l) => l.titre), lignesSku: DEUX_ARTICLES } as never));
+      boutiqueGestes(m, '#28746', { totalCentimes: 4390, portCentimes: 590 });
+    },
+    redaction: (r: string) => r.includes('la solution qu\'elle préfère') ? redige('Merci pour votre réponse. Nous prenons bien en compte votre choix, notre équipe le valide.', { faits_cites: ['choix_recu'] }) : transmet(r),
+    entre: async (_h: BaseHarnais, m: Monde, fil: string, cliente: string): Promise<void> => {
+      m.classements.push({ texte: reponse, sortie: classement({ intention: 'sans_demande', passages: [reponse.slice(0, 20)] }) });
+      m.ecrireMessage(fil, message({ id: `${fil}m9`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Question' }));
+    },
+  });
+  const renvois = async () => [...await h.sql`select commande, type, etat, position, lignes, simule from gestes`].map((x) => ({ ...x }));
+
+  it('46. la proposition part avec la réponse ; elle choisit le renvoi : fiche de renvoi à confirmer pour l\'article nommé, rien d\'exécuté', async () => {
+    const i = await jouer(choisir('Je préfère le renvoi des patchs, merci.'));
+    assert.match(i.m.envoyes[0]!.texte, /le renvoi du produit concerné, ou son remboursement\. Que préférez-vous \?/);
+    const r = await renvois();
+    assert.deepEqual(r.map((x) => [x.commande, x.type, x.etat, x.position, x.simule]), [['#28746', 'renvoi', 'a_confirmer', 'confirme', false]], JSON.stringify([i.comptes, i.redactions]));
+    assert.match(JSON.stringify(r[0]!.lignes), /BXPATCH/);
+    assert.doesNotMatch(JSON.stringify(r[0]!.lignes), /BXPOWDER/);
+    assert.match(i.m.envoyes[1]!.texte, /Nous prenons bien en compte votre choix/);
+    assert.equal((await tickets()).length, 1, 'un seul ticket');
+  });
+
+  it('47. elle choisit le remboursement : fiche au prix de l\'article, jamais la commande entière ; article non nommé : aucune fiche, la demande reste à l\'équipe', async () => {
+    const i = await jouer(choisir('Le remboursement des patchs, merci.'));
+    const f = [...await h.sql`select commande, etat, montant_propose_centimes as montant, motif_demande as motif from fiches_remboursement`].map((x) => ({ ...x }));
+    assert.deepEqual(f.map((x) => [x.commande, x.etat]), [['#28746', 'a_valider']], JSON.stringify(i.comptes));
+    assert.equal(Number(f[0]!.montant), 1900, 'la moitié des articles (38 €), port exclu');
+    assert.deepEqual(await renvois(), []);
+    const sans = await jouer(choisir('Le remboursement, merci.'));
+    assert.equal(sans.comptes.choix_cliente_article_non_reconnu, 1, JSON.stringify(sans.comptes));
+    assert.equal((await h.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n, 0);
+    assert.ok(sans.aTraiter >= 1 || (await h.sql`select count(*)::int as n from decisions where motif = 'reponse_attente_suite_equipe'`)[0]!.n >= 1);
+  });
+
   it('45. Futurlog demande des photos que la cliente a déjà envoyées (893) : transmises une fois dans son ticket, sans e-mail ; rien si une réponse est déjà partie', async () => {
     const poserTicket = async (hh: BaseHarnais) => {
       await hh.sql`delete from messages_portail`;

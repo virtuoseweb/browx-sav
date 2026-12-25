@@ -2135,3 +2135,14 @@ service ; aucune relance n'était jamais partie.
 - **Délai** : `delai_relance_futurlog_jours`, réglable par toute l'équipe, de 1 à 30. La coupure et le plafond restent à l'administration.
 - La relance n'est pas rattachée à la demande : elle ne la fait pas sortir de « À confirmer ».
 - **Première vague**, simulée le 25/12 : 25 tickets, six exclus car réglés.
+
+## La cliente choisit, Brow.X confirme (`CHOIX-CLIENTE-1225`, 2026-12-25)
+
+Simon : « le choix appartient au client, on propose et il choisit, puis grâce à la réponse on agit et on laisse l'exécution finale dans à confirmer pour browx ».
+
+- **Proposer** : quand le service transmet une preuve à Futurlog, sa réponse (ou T5) finit par une phrase fixe, renvoi du produit ou remboursement, et demande le nom du produit. Pas de question si elle a déjà dit ce qu'elle veut et
+  quel produit.
+- **Lire** (`core/choix-cliente.ts`) : une seule solution nommée, sans négation, question ni reproche. Vaut aussi après une question de l'équipe. Sinon, une personne lit.
+- **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
+  demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
+- **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.

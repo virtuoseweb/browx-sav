@@ -57,6 +57,8 @@ import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRed
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { deposerComplement } from '../store/complement-document.ts';
 import { complementADemander } from '../core/documents-ia.ts';
+import type { ChoixRecu } from '../core/choix-cliente.ts';
+import { preparerChoix } from '../store/choix-cliente.ts';
 import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts';
 import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi, ticketsASuivre } from '../store/redaction-envoi.ts';
@@ -2886,7 +2888,7 @@ async function voieCDuPassage(
 }
 
 export async function redactionEnvoiDuPassage(
-  db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null }, voie?: VoieCDuPassage | undefined,
+  db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null; choix?: (c: ChoixRecu & { filId: string }) => void }, voie?: VoieCDuPassage | undefined,
 ): Promise<ParametresPassage['redactionEnvoi']> {
   const v = voie ?? await voieCDuPassage(db, client, o);
   if (v === undefined) return undefined;
@@ -2908,6 +2910,7 @@ export async function redactionEnvoiDuPassage(
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
       commandeAncree: (n) => { ancre.commande = n; },
+      choix: (x) => o.choix?.({ ...x, filId: c.filId }), // CHOIX-CLIENTE-1225 : fiche préparée après les décisions, même si la réponse est retenue
       ticket: async (t) => {
         const permis = await ticketServicePermis(db, t, new Date()).catch(() => 'en_echec' as const);
         c.compter(`ticket_service_${t.motif}_${permis}`);
@@ -3101,7 +3104,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         const avisLus = await (await import('./avis-fermants.ts')).consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });
         const voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });
         const avisFermants = avisLus === undefined ? {} : { consignes: avisLus };
-        const redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC);
+        const choixRecus: (ChoixRecu & { filId: string })[] = [];
+        const redactionEnvoi = await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible, choix: (c) => choixRecus.push(c) }, voieC);
         // REMBOURSEMENT-PREPARE-1222 : conversations relues où l'équipe a annoncé un remboursement ; la fiche à confirmer se prépare après les décisions.
         const annonces: AnnonceRemboursement[] = [];
         const rediger: typeof redactionEnvoi = redactionEnvoi === undefined ? undefined : (c) => {
@@ -3132,6 +3136,14 @@ export async function main(argv: string[], env: Record<string, string | undefine
           for (const a of annonces) {
             const issue = await preparerRemboursementAnnonce(base.db, a, { auteur: config.SAV_MAILBOX, lireMontants }).catch((e: unknown) => { console.error(`remboursement à préparer en échec : ${erreurCourte(e)}`); return 'en_echec'; });
             bilan.comptes[`remboursement_annonce_${issue}`] = (bilan.comptes[`remboursement_annonce_${issue}`] ?? 0) + 1;
+          }
+        }
+        // CHOIX-CLIENTE-1225 : renvoi ou remboursement choisi par la cliente : fiche « à confirmer » (store/choix-cliente.ts).
+        if (lireMontants !== undefined) {
+          for (const c of choixRecus) {
+            const issue = await preparerChoix(base.db, c, { auteur: config.SAV_MAILBOX, maintenant: new Date(), montants: lireMontants, lignes: async (n) => (await sources.commandeParNom(n))?.lignesSku ?? null })
+              .catch((e: unknown) => { console.error(`choix de la cliente à préparer en échec : ${erreurCourte(e)}`); return 'en_echec'; });
+            bilan.comptes[`choix_cliente_${issue}`] = (bilan.comptes[`choix_cliente_${issue}`] ?? 0) + 1;
           }
         }
         // LIVRAISON-APRES-REPONSE-1222 : colis livré après notre réponse, annoncé par les envois dus juste dessous (passage planifié ordinaire seulement).
