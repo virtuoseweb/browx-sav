@@ -1130,6 +1130,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     etat: f?.etat ?? 0,
     etatsColis: f?.etatsColis ?? [],
     carrierCode: exp ? transporteurCommun(exp) : null,
+    ...((s.titresLivraison ?? []).some((t) => /mondial\s*relay/i.test(t)) ? { livraisonRelais: true } : {}),
     colise,
     ageColisageMinJO: ageMin,
     ageColisageMaxJO: ageMax,

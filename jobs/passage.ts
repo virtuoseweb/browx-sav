@@ -50,7 +50,7 @@ import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
-import { codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, motifDeReprise, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
+import { attenteRepetee, codeRedactionDe, compteurRedaction, corpsRedaction, EN_TETE_AILLEURS, entreeDeReprise, etatDesRetours, suffixeFilsRelus, FLUX_REDACTION, MOTIFS_REPRISE, motifDeReprise, numerosDeLaDemande, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, remboursementAnnonce, remboursementAnnonceSansPort, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { annoncerLivraisons } from '../store/livraison-annoncee.ts';
 import { deposerComplement } from '../store/complement-document.ts';
@@ -116,6 +116,8 @@ import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCo
 import { ajouterComptesAuPassage, depotPropositionReel, propositionActive } from '../store/propositions.ts';
 import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
+import type { TicketService } from '../core/ticket-service.ts';
+import { ticketServicePermis } from '../store/ticket-service.ts';
 import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesEquipePourExemples, reponsesTypesActives } from '../store/reponses-pretes.ts';
 import { contenuActif } from '../store/modeles.ts';
 import { CODES_MODELE, estCodeModele, estCodeNouveau, estCodeTicket, estTicketNouveau, fichierDuModele, lireMd } from '../core/modeles.ts';
@@ -502,6 +504,7 @@ export interface ContexteDecision {
   sortie: Sortie;
   // DOCUMENTS-IA-1223 : pièces du message décidé, décrites (jamais leur nom) : la validation du service pour F3 y retrouve les pièces lues (`entree.pieces`) par leur rang.
   piecesDecrites?: DescriptionPiece[];
+  piecesEnLigneDecrites?: DescriptionPiece[]; // images collées dans le message (demande 882 : la capture du point relais en était une)
   commande: CommandeLue | null; // commande du n° retenu, telle que lue dans le passage
   expeditions: ExpeditionFuturlog[]; // entrées Futurlog du n° retenu dans la relecture du passage
   // Intentions lues par les classifieurs A et B (H13, lot X : préparation réelle d'une fiche d'action, A = B exigé par core/gestes.ts conclureGeste) ;
@@ -515,7 +518,7 @@ export interface ContexteDecision {
   redaction?: RedactionRetenue;
 }
 // COMMANDE-CONVERSATION-1223 : `commande` = commande des faits remis au rédacteur (n° retenu par le routeur, sinon écrit dans la conversation et relu).
-export interface RedactionRetenue { id: number; commande?: string }
+export interface RedactionRetenue { id: number; commande?: string; ticket?: TicketService } // `ticket` : TICKET-SERVICE-1225, à ouvrir avec la réponse
 // REPRISE-APRES-DEMANDE-1203 : la décision du jour qu'une reprise en ombre a remplacée dans la ligne de décision (mesure) ; tout effet en reste tiré.
 export interface DecisionDuJour { entree: Entree; sortie: Sortie; intentions: { A: string | null; B: string | null } }
 
@@ -1618,7 +1621,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       await p.apresDecision({
         passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie, ...avecRedaction,
-        ...(f?.piecesDecrites === undefined ? {} : { piecesDecrites: f.piecesDecrites }), rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
+        ...(f?.piecesDecrites === undefined ? {} : { piecesDecrites: f.piecesDecrites }), ...(f?.piecesEnLigneDecrites === undefined ? {} : { piecesEnLigneDecrites: f.piecesEnLigneDecrites }), rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : entrees(numero) ?? [],
         intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
         ...(jour === null ? {} : { preparationDuJour: jour }),
@@ -2850,18 +2853,25 @@ export async function redactionEnvoiDuPassage(
     }
     const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `${reprise === null ? '' : PREFIXE_REPRISE}passage-${o.passageId}${suffixeFilsRelus(c.filsRelus ?? [])}` };
     const modeles = blocModelesProches(index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
-    const ancre: { commande?: string } = {};
+    const ancre: { commande?: string; ticket?: TicketService } = {};
     await traiterRedaction(depot, v.client, {
       ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
       message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true,
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
       commandeAncree: (n) => { ancre.commande = n; },
+      ticket: async (t) => {
+        const permis = await ticketServicePermis(db, t, new Date()).catch(() => 'en_echec' as const);
+        c.compter(`ticket_service_${t.motif}_${permis}`);
+        if (permis !== 'permis') return false;
+        ancre.ticket = t;
+        return true;
+      },
       retours: async (n) => etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date()), // FAITS-RETOUR-1223
     });
     const l = await lireRedactionDeSimulation(db, simulation);
     if (l === null) return null;
-    const refus = redactionEnvoyable(l);
+    const refus = redactionEnvoyable(l) ?? (attenteRepetee(l, c.echanges) ? 'attente_repetee' : null);
     if (refus !== null) c.compter(`redaction_envoi_refuse_${refus}`);
     return refus === null ? { id: l.id, ...ancre } : null;
   };

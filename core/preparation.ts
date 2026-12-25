@@ -127,8 +127,8 @@ export function ficheDeDecision(entree: Entree | null | undefined, s: Sortie): {
 // Mesure du 2026-12-18 : l'équipe renvoie (13 conversations sur 7 jours) ou change l'adresse (4) là où le service n'a jamais préparé de fiche, même
 // simulée : le renvoi n'y naît que du constat de Futurlog, l'adresse que de la sortie `intention_modification_sans_flux`, alors que le routeur sort
 // avant (pièce jointe, vetos). Ces deux conclusions jouent la même demande SANS ces sorties, pour mesurer en ombre, fiche par fiche contre l'équipe,
-// ce qu'une fiche « à confirmer » aurait proposé. Elles ne sont lues que par jobs/ombre-humain.ts (fiche `position: 'ombre'`) : jamais par
-// jobs/actions.ts, jamais un effet dehors. Toute ouverture réelle se décide avec Simon, après la mesure.
+// ce qu'une fiche « à confirmer » aurait proposé. Elles ne sont lues que par jobs/ombre-humain.ts (fiche `position: 'ombre'`) ;
+// GESTES-REELS-1225 : gesteAConfirmerDeDecision, plus bas, en ouvre deux en réel, à confirmer par une personne.
 
 // N° de la commande : celui du routeur ; quand le routeur est sorti avant de le retenir (pièce jointe, vetos), la seule commande lue dont les chiffres
 // sont écrits dans le message, ou, sans n° écrit, la seule commande lue à l'adresse de l'expéditrice (jamais une commande devinée parmi plusieurs).
@@ -155,6 +155,22 @@ export function commandeDeLaProposition(entree: Entree, s: Sortie): { numero: st
   }
   const seule = Object.keys(entree.commandes).length === 0 ? entree.commandeSeuleDuClient : undefined;
   return seule === undefined || !seule.emailIdentique ? null : { numero: seule.numero, c: seule };
+}
+
+// GESTES-REELS-1225 (Simon, 2026-12-25 : « il fait aucun geste […] je veux qu'il agisse ») : quand le routeur sort avant de conclure (pièce jointe, veto, conversation
+// reprise), la même demande donne une fiche RÉELLE, toujours « à confirmer » par une personne, sous la position du geste (coupée : rien). Seulement ce que les faits
+// prouvent : article manquant lu dans les colis de Futurlog (T64 dit vrai), changement d'ADRESSE. Un point relais n'est pas dans l'adresse Shopify que porte F7 :
+// jamais ici (core/ticket-service.ts le demande avec la capture).
+const PARLE_DU_RELAIS = /\b(?:points? (?:de )?(?:relais|retraits?)|relais|mondial relay|lockers?|consignes?)\b/;
+export function gesteAConfirmerDeDecision(
+  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
+): { type: 'renvoi'; commande: string; lignes: { sku: string; quantite: number }[] } | { type: 'adresse'; commande: string; voie: VoieGeste } | null {
+  if (entree === null || entree === undefined || sortieDuRouteurSeul(s).route !== 'exception') return null;
+  const r = renvoiProposeDeDecision(entree, s, intentionA, intentionB);
+  if (r !== null) return r.motif === 'manque_prouve' ? { type: 'renvoi', commande: r.commande, lignes: r.lignes } : null;
+  if (PARLE_DU_RELAIS.test(motsPlies(entree.messages.map((m) => m.texte).join('\n'), 2000).join(' '))) return null;
+  const a = adresseProposeeDeDecision(entree, s, intentionA, intentionB);
+  return a === null ? null : { type: 'adresse', commande: a.commande, voie: a.voie };
 }
 
 export type MotifRenvoiPropose = 'manque_prouve' | 'produit_nomme' | 'ligne_unique' | 'defaut_nomme' | 'defaut_ligne_unique';

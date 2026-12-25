@@ -161,6 +161,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Précisé le 2026-12-25 (`LIVREE-APRES-1225`, dossier 868) : un message écrit avant la livraison du colis ne reçoit jamais d'attestation de non-réception, mais l'état du jour (`core/livraison.ts`).
   Amendé le 2026-12-25 (Simon : « il doit s'arrêter si la demande est satisfaite » ; « un remerciement ne signifie pas que le dossier est clos, c'est à juger et à nuancer », `CLOTURE-SATISFAITE-1225`) : une demande finie
   se ferme seule après relecture de tout le fil par l'IA, jamais sur un merci ou un silence seuls, jamais avec un engagement ou un geste en cours (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-25 (Simon : « il faut que tu fasses les tickets sans avoir besoin d'accord », `TICKET-SERVICE-1225`) : avec sa réponse, le service ouvre seul le ticket Futurlog que les faits prouvent (capture du point
+  relais reçue avant la fermeture du colis, colis immobile), jamais un second par commande ; une démarche n'est annoncée que si elle part ; jamais deux messages d'attente de suite (`docs/decisions-delegation.md`).
 
 ## Secrets
 

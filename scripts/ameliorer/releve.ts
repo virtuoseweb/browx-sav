@@ -16,6 +16,7 @@ import { aVousDeRepondreEnBase, groupeClienteEnBase } from '../../application/li
 import { anonymize, collectNames, stripQuoted } from '../../core/anonymize.ts';
 import { sansNosBrouillons } from '../../connectors/gmail-brouillons.ts';
 import { accessToken, getThread } from '../../connectors/gmail.ts';
+import { annonceUneSuite } from '../../core/redaction.ts';
 import { lireConfig } from '../../jobs/passage.ts';
 import { dossiers } from '../../store/schema.ts';
 
@@ -41,6 +42,7 @@ const vus: Record<string, string | null> = existsSync(fichierEtat) ? JSON.parse(
 if (process.argv.includes('--noter')) {
   const cas = JSON.parse(readFileSync(fichierReleve, 'utf8')) as Cas[];
   writeFileSync(fichierEtat, `${JSON.stringify(Object.fromEntries(cas.map((c) => [c.id, c.message])), null, 1)}\n`);
+  if (existsSync(join(dossier, 'reponses.json'))) writeFileSync(join(dossier, 'reponses-vues.json'), readFileSync(join(dossier, 'reponses.json'), 'utf8'));
   console.log(`${cas.length} demandes notées comme vues`);
   process.exit(0);
 }
@@ -83,6 +85,20 @@ console.log(`passage ${p!.id} (${p!.mode}) terminé ; ${cas.length} demandes lai
 if (ouverts.length > 0) console.log(`ATTENTION, flux suspendus : ${ouverts.map((x) => x.cle as string).join(', ')}`);
 for (const c of cas) console.log(`${nouveaux.includes(c) ? '*' : ' '} ${c.id} | ${c.motif} | IA ${c.ia ?? '-'} | envoi ${c.envoi ?? '-'} | attend depuis ${c.attenteJours ?? '-'} j${c.futurlog ? ' | Futurlog a répondu' : ''}`);
 
+// REPONSES-RELUES-1225 (demande 882 : la routine disait « aucun nouveau cas » pendant que des réponses creuses partaient) : réponses de l'IA envoyées depuis 48 heures qui
+// ne font qu'annoncer une suite, avec ce qui a été fait derrière (ticket, geste). Sans rien derrière, la demande est un cas à améliorer, même déjà répondue.
+const parties = await sql`select e.id, e.dossier_id as d, r.gabarit, r.faits_cites as f, r.juge_codes, e.envoye_le as le,
+    exists (select 1 from tickets t where t.dossier_id = e.dossier_id and t.cree_le > e.cree_le - interval '1 day') or exists (select 1 from tickets_manuels t where t.dossier_id = e.dossier_id and t.cree_le > e.cree_le - interval '1 day')
+      or exists (select 1 from gestes g where g.dossier_id = e.dossier_id and not g.simule and g.cree_le > e.cree_le - interval '1 day') as suivi
+  from envois e join redactions r on r.id = e.redaction_id where e.statut = 'envoye' and e.envoye_le > now() - interval '48 hours' order by e.id`;
+const creuses = parties.filter((x) => annonceUneSuite({ gabarit: x.gabarit as string | null, faitsCites: x.f as string[] }) && x.suivi !== true);
+const fichierReponses = join(dossier, 'reponses-vues.json');
+const dejaVues = new Set<number>(existsSync(fichierReponses) ? JSON.parse(readFileSync(fichierReponses, 'utf8')) as number[] : []);
+const creusesNeuves = creuses.filter((x) => !dejaVues.has(x.id as number));
+writeFileSync(join(dossier, 'reponses.json'), `${JSON.stringify(creuses.map((x) => x.id))}\n`);
+writeFileSync(join(dossier, 'reponses.txt'), `${creuses.map((x) => `#### ${x.d} | ${(x.f as string[]).join(' ') || 'aucun fait'}\n${x.gabarit as string}`).join('\n\n')}\n`);
+console.log(`réponses envoyées en 48 h : ${parties.length} ; annoncent une suite sans ticket ni geste : ${creuses.length}, ${creusesNeuves.length} nouvelles (${[...new Set(creuses.map((x) => x.d as number))].join(', ') || '-'}) ; textes : ${join(dossier, 'reponses.txt')}`);
+
 // Lecture seule : le connecteur de lecture Gmail, jamais jobs/actions.ts (seul module qui écrit dehors).
 const jeton = await accessToken(config.GOOGLE_REFRESH_TOKEN, config.GOOGLE_CLIENT_ID, config.GOOGLE_CLIENT_SECRET);
 const boite = config.SAV_MAILBOX.toLowerCase();
@@ -106,4 +122,4 @@ for (const c of choisies.length > 0 ? cas : nouveaux) {
 const fichierCas = join(dossier, 'cas.txt');
 writeFileSync(fichierCas, `${lignes.join('\n')}\n`);
 console.log(`conversations anonymisées : ${fichierCas}`);
-await fermer(nouveaux.length === 0 && choisies.length === 0 ? 2 : 0);
+await fermer(nouveaux.length === 0 && creusesNeuves.length === 0 && choisies.length === 0 ? 2 : 0);
