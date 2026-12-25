@@ -612,7 +612,7 @@ export const SYSTEME_REDACTION = [
   '  ou deux phrases : ce que tu as compris de ce qui lui arrive, avec un mot d\'excuse ou qui rassure, puis la réponse à ses autres questions s\'il y en a. Ne demande',
   '  ni document, ni photo, ni vérification, n\'écris pas où en est le colis, ni que nous vérifions ou étudions cette demande ; cite ce fait dans faits_cites.',
   '- Sans le fait piece_recue, la photo ou le document qu\'elle dit joindre ne nous est pas arrivé : ne la remercie pas pour cet envoi. Même avec ce fait, écris',
-  '  « votre pièce jointe », jamais qu\'une vidéo a été reçue.',
+  '  « votre pièce jointe », jamais qu\'une vidéo a été reçue. Avec ce fait, elle est arrivée : écris que nous la regardons, jamais que nous vérifions sa réception.',
   '- Si le fait lien_partage ou fichier_non_recu est fourni : écris toujours sa phrase, telle quelle, et cite ce fait. Elle répond aussi à une demande de numéro de',
   '  téléphone ou de WhatsApp.',
   '- Si le fait commande_connue est fourni : ne demande JAMAIS le numéro de commande, et n\'affirme rien de cette commande.',

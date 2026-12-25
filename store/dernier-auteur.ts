@@ -73,7 +73,7 @@ export async function filsARelire(db: Pick<Db, 'selectDistinct'>, candidats: rea
 // depuis au plus REPRISE_JOURS jours, rattachés à une demande ouverte, et que la reprise n'a pas encore vus sur ce dernier message (aucune décision de
 // version `…+reprise` sur lui). Les plus récents d'abord, au plus `limite`. Lecture seule.
 export const REPRISE_JOURS = 14;
-export const REPRISE_MAX = 10;
+export const REPRISE_MAX = 25; // 10 jusqu'au 2026-12-25 : la file (21 demandes) laissait les plus anciennes, sorties du spam, au troisième passage
 // MOINS-A-L-EQUIPE-1222 : le suffixe porte la version de la reprise. Changer la rédaction (consignes, contrôles, faits) et ce chiffre rejoue UNE fois chaque
 // demande encore sans réponse ; sans lui, un refus d'avant la correction restait définitif.
 export const SUFFIXE_REPRISE = '+reprise6';
