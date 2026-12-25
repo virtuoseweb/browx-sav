@@ -38,6 +38,7 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { ecritAvantLivraison } from './livraison.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
@@ -2590,6 +2591,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
         // reste validé par une personne, H13).
         if (cmd.etatsColis.length < 1 || !cmd.etatsColis.every((c) => c === 90) || cmd.carrierCode === null || !CARRIER_CONNU.test(cmd.carrierCode))
           return exception('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90');
+        // LIVREE-APRES-1225 (dossier 868) : elle a écrit avant la livraison : l'attestation de non-réception n'a plus d'objet, la voie C donne l'état d'aujourd'hui.
+        if (ecritAvantLivraison(e, cmd)) return exception('livree_apres_message', '§3.1 livré non reçu 90, message antérieur à la livraison (LIVREE-APRES-1225)');
         return avecEnvoi({
           route: 'flux_4',
           codeMessage: 'T7',

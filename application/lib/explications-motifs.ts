@@ -690,6 +690,11 @@ const TABLE: Record<string, Explication> = {
     'Un dommage décrit clairement, avec des mots que le service connaît.',
     'Demander des photos pour ces cas, ou élargir la liste de mots après mesure.',
   ),
+  livree_apres_message: e(
+    'La cliente a écrit qu’elle n’avait rien reçu avant la livraison du colis : une attestation de non-réception n’a plus de raison d’être.',
+    'Un message écrit après la livraison, ou qui dit que le suivi indique « livré ».',
+    'Rien à changer : la réponse donne l’état du colis d’aujourd’hui et invite la cliente à écrire si elle ne l’a pas.',
+  ),
   a_verifier_colis_multiples_ou_code_inconnu: e(
     'Colis livré mais non reçu : tous les colis ne sont pas livrés, ou le transporteur n’est pas connu avec certitude.',
     'Des colis tous livrés et un transporteur connu.',

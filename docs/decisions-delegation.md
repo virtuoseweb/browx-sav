@@ -2027,3 +2027,14 @@ en fonction du contexte, le fil ».
 Aucun double remboursement ni e-mail avant l'argent. Corrigés : l'e-mail automatique « commande remboursée » se tait aussi quand la fiche n'est pas encore relue, et ne se tait plus pour un remboursement plus récent de la même
 somme ; si la cliente écrit pendant l'attente, la réponse est annulée tout de suite et l'équipe le voit ; un e-mail qui cite une autre somme que le remboursement arrête tout avant l'argent ; une fiche née d'une autre demande de la
 même commande suit la demande d'où l'on rembourse.
+
+## Message écrit avant la livraison (`LIVREE-APRES-1225`, 2026-12-25)
+
+Défaut vu au contrôle du passage de 11 h 05 (dossier 868) : la cliente écrit « je n'ai pas reçu ma commande » le 15 décembre, son colis est livré le 17, le service lui répond le 25 avec une attestation de non-réception.
+
+- **Règle** (`core/livraison.ts ecritAvantLivraison`) : quand son dernier message est antérieur à la livraison connue (Shopify, sinon première vue livrée chez Futurlog après une vue non livrée), aucune attestation, ni par T7
+  (exception `livree_apres_message`), ni par la voie C (`redaction_sans_document_livree_apres_message`). La réponse donne l'état et le lien du jour : « indiqué comme livré […] si vous ne l'avez pas, répondez simplement ».
+- **Exception** : elle écrit elle-même que le suivi dit « livré » (Futurlog en retard sur le transporteur) : l'attestation part comme avant. Date inconnue : comme avant.
+- **Texte** : au-dessus de « indiqué comme livré », une phrase « votre commande n'est toujours pas arrivée » est retirée.
+- **Réponse tardive sans commande retrouvée** (852, 865) sur une question de livraison : « Si vous avez reçu votre commande depuis, ne tenez pas compte de ce message. » (`RECUE_DEPUIS`).
+- Règle fermante : elle retire un envoi, n'en ajoute aucun.

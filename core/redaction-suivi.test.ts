@@ -22,6 +22,11 @@ describe('suiviJoignable', () => {
   it('en seconde demande aussi ; autre intention sans seconde demande de suivi : faux', () => {
     for (const d of ['suivi_colis', 'point_relais']) assert.equal(suiviJoignable(entreeAvec(), faits({ intention: 'facture' }), d), true, d);
     assert.equal(suiviJoignable(entreeAvec(), faits({ intention: 'facture' })), false);
+    // LIVREE-APRES-1225 : « je n'ai rien reçu » écrit avant la livraison : l'état d'aujourd'hui ; après, c'est l'attestation qui répond.
+    const avant = (livreeConnueLe: string | null) => { const e = entreeAvec({ etat: 90, etatsColis: [90], livreeConnueLe }); return { ...e, messages: [{ ...e.messages[0]!, texte: 'Je n’ai rien reçu.', recuLe: '2026-12-15T07:00:00Z' }] }; };
+    assert.equal(suiviJoignable(avant('2026-12-17T10:00:00Z'), faits({ intention: 'livre_non_recu' })), true);
+    assert.equal(suiviJoignable(avant('2026-12-14T10:00:00Z'), faits({ intention: 'livre_non_recu' })), false);
+    assert.equal(suiviJoignable(avant(null), faits({ intention: 'livre_non_recu' })), false);
     assert.equal(suiviJoignable(entreeAvec(), faits({ intention: 'facture' }), 'autre_sav'), false);
   });
   it('sans lien conforme : faux (aucun colis suivi, lien absent, hôte hors liste)', () => {

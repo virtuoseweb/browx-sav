@@ -4,6 +4,7 @@
 // l'IA ne le choisit pas et ne l'écrit pas. Le paragraphe est ajouté sous son texte à l'envoi, comme le suivi du colis, avec les fichiers. L'envoi pose ensuite la
 // même attente que T7 ou T4 (`codeDuDocument`) : la réponse de la cliente est lue comme la pièce demandée. Module pur, sans I/O ni client d'IA.
 import { stripQuoted } from './anonymize.ts';
+import { ecritAvantLivraison } from './livraison.ts';
 import { ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
 import type { PieceJointe } from './modeles.ts';
 import { articleManquantLu, documentSeulementAccompagne, formulaireAttendu, pieceContraire } from './route/pieces.ts';
@@ -60,6 +61,7 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
   if (!c.etatRelu) return non('etat_non_relu');
   if (c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
   if (c.renvoi === true || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return non('commande_traitee');
+  if (nonRecu && ecritAvantLivraison(e, c)) return non('livree_apres_message');
   const age = c.livreeIlYaJours ?? c.expedieeIlYaJours;
   if (age === null || age > DOCUMENT_JOURS_MAX) return non('livraison_ancienne');
   // Aucune réclamation en cours ni récente, tickets de l'équipe compris ; relevé illisible : on ne sait pas, donc non.

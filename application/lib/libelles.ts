@@ -290,6 +290,7 @@ const MOTIFS: Record<string, string> = {
   // Livré non reçu
   livre_non_recu_verifications: 'Livré non reçu : vérifications demandées',
   livre_non_recu_suivi_lu: 'Livré non reçu selon le transporteur : vérifications',
+  livree_apres_message: 'Colis livré après son message',
   a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : colis non livrés ou transporteur incertain',
   autre_commande_probable: 'Livré non reçu, commande pas encore expédiée',
   etat_en_retard_possible: 'Livré non reçu, colis encore en transit',

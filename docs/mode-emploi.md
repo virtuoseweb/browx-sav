@@ -276,7 +276,7 @@ Si l’écran dit « Je ne sais pas si votre réponse est partie : vérifiez dan
 
 ### Réclamation Futurlog à valider
 
-Le service demande lui-même les documents, avec les fichiers joints : l’attestation de non-réception pour un colis livré non reçu, les photos et les attestations pour une erreur de produit. Il lit ensuite ce que la cliente renvoie.
+Le service demande lui-même les documents, avec les fichiers joints : l’attestation de non-réception pour un colis livré non reçu, les photos et les attestations pour une erreur de produit. Il lit ensuite ce que la cliente renvoie. Si le colis a été livré après son message, il n’envoie pas d’attestation : il lui donne l’état du colis et l’invite à écrire si elle ne l’a pas.
 
 - **Colis livré non reçu.** Attestation remplie, signée et datée, avec le bon nom ou le bon numéro, et un message qui ne dit rien d’autre : le service ouvre la réclamation chez Futurlog, sans clic de votre part. Le bloc dit « ouverte par le service après lecture des documents ». Attestation incomplète, non signée, non datée ou illisible : il la redemande une seule fois, avec le formulaire, puis la demande vous revient. La réclamation attend votre validation dans ce bloc si le service a un doute sur le nom ou le numéro, si la pièce d’identité est dans le même fichier, ou si la cliente écrit autre chose (par exemple qu’elle a retrouvé son colis).
 - **Erreur de produit.** La réclamation attend votre validation dans ce bloc : c’est vous qui donnez la référence et les quantités.
