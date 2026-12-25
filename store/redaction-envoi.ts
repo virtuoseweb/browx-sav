@@ -17,7 +17,7 @@ import { redactions } from './schema-redaction.ts';
 import { dossiers } from './schema.ts';
 
 const VERROU_REDACTION_JOUR = 'browx-sav:redaction-envoi-jour';
-const colonnes = { id: redactions.id, filId: redactions.filId, issue: redactions.issue, juge: redactions.juge, jugeCodes: redactions.jugeCodes, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites };
+const colonnes = { id: redactions.id, filId: redactions.filId, issue: redactions.issue, juge: redactions.juge, jugeCodes: redactions.jugeCodes, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites, intention: redactions.intention };
 
 export async function lireRedactionParId(db: Pick<Db, 'select'>, id: number): Promise<LigneRedactionLue | null> {
   const [l] = await db.select(colonnes).from(redactions).where(eq(redactions.id, id));

@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, RETARD_MS, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
 import type { CodeDocument } from '../core/documents-ia.ts';
@@ -1528,7 +1528,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       compter(`redaction_document_joint_${code}`);
     }
     const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document,
-      o.outils.horloge().getTime() - message.date > RETARD_MS && !estAnnonceLivraison(r) && !estComplement(r) && !estSuiteFuturlog(r));
+      !estAnnonceLivraison(r) && !estComplement(r) && !estSuiteFuturlog(r) && reponseTardive(r, l.commande, o.outils.horloge().getTime() - message.date));
     if (corps === null) return 'rendu';
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces };
   }

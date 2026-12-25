@@ -645,6 +645,7 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [x('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90')],
         branche: 'livre_non_recu',
       },
+      { id: 'lnr-livree-apres', condition: 'Livré non reçu : message écrit avant la livraison', sorties: [x('livree_apres_message', '§3.1 livré non reçu 90, message antérieur à la livraison (LIVREE-APRES-1225)')], gardeFou: 'preuve', branche: 'livre_non_recu' },
       { id: 'lnr-t7', condition: 'Livré non reçu : T7 (transporteur connu, tous colis livrés)', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_verifications', '§3.1 livré non reçu 90, T7')], branche: 'livre_non_recu' },
       // SUIVI-COLIS-1202, suite (décision 27) : divergence livré non reçu départagée par la livraison lue chez le transporteur, Futurlog en retard (ombre seule).
       { id: 'lnr-t7-suivi-lu', condition: 'Livré non reçu, livré selon le transporteur, Futurlog en transit : T7 (ombre)', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_suivi_lu', '§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)')], branche: 'livre_non_recu' },

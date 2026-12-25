@@ -283,3 +283,22 @@ describe('T7 : divergence A / B départagée par le lexique de non-réception', 
     assert.equal(decider('r075', lecture('retractation'), lecture('livre_non_recu')), 'exception/-/divergence_livre_non_recu');
   });
 });
+
+describe('T7 : message écrit avant la livraison (LIVREE-APRES-1225)', () => {
+  const sc = scenarios.find((s) => s.id === 'r010')!;
+  const an = annotations.find((x) => x.id === 'r010')!;
+  const jouer = (livreeConnueLe: (recuLe: string) => string | null, texte?: string) => {
+    const e = construireEntree(sc, versClassifieur('r010', an.A), versClassifieur('r010', an.B));
+    const recu = e.messages.at(-1)!.recuLe;
+    for (const c of Object.values(e.commandes)) c.livreeConnueLe = livreeConnueLe(recu);
+    if (texte !== undefined) e.messages = e.messages.map((m) => ({ ...m, texte }));
+    return router(e);
+  };
+  const decale = (h: number) => (recu: string) => new Date(Date.parse(recu) + h * 3_600_000).toISOString();
+  it('livrée après son message : l\'équipe et la voie C, aucune attestation ; livrée avant ou date inconnue : T7', () => {
+    const texte = `Bonjour, je n'ai rien reçu, commande ${Object.keys(construireEntree(sc, versClassifieur('r010', an.A), versClassifieur('r010', an.B)).commandes)[0]}.`;
+    assert.deepEqual([jouer(decale(30), texte).route, jouer(decale(30), texte).motif], ['exception', 'livree_apres_message']);
+    assert.equal(jouer(decale(-30), texte).codeMessage, 'T7');
+    assert.equal(jouer(() => null, texte).codeMessage, 'T7');
+  });
+});

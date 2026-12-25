@@ -21,6 +21,7 @@ import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
+import { ecritAvantLivraison } from './livraison.ts';
 import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
@@ -240,10 +241,11 @@ export function commandeConnue(entree: Readonly<Entree>, f: Readonly<FaitsRepris
 // matin). Commande ancrée (n° donné par la cliente, identité confirmée), lien conforme et état rendable seulement.
 const INTENTIONS_SUIVI: ReadonlySet<string> = new Set(['suivi_colis', 'point_relais']);
 export function suiviJoignable(entree: Readonly<Entree>, f: Readonly<FaitsReprise>, deuxieme?: string): boolean {
-  if (!INTENTIONS_SUIVI.has(f.intention) && !(deuxieme !== undefined && INTENTIONS_SUIVI.has(deuxieme))) return false;
   const n = ancree(f);
   const c = n === null ? undefined : entree.commandes[n];
   if (c === undefined) return false;
+  // LIVREE-APRES-1225 : « je n'ai rien reçu » écrit avant la livraison : c'est une question de suivi, la réponse est l'état d'aujourd'hui.
+  if (![f.intention, deuxieme].some((x) => x !== undefined && (INTENTIONS_SUIVI.has(x) || (x === 'livre_non_recu' && ecritAvantLivraison(entree, c))))) return false;
   const lien = lienSuiviConforme(c.colisSuivi);
   return lien.ok && paragrapheSuivi([c.etat, ...c.etatsColis], lien.lien) !== null;
 }
@@ -1856,7 +1858,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
 // posé, aucun marqueur « [à personnaliser : …] ». Lu à la planification ET juste avant l'envoi (la ligne relue). Tout autre cas : l'équipe.
 export const CODE_REDACTION = 'REDACTION';
 export const FICHIER_REDACTION = 'redaction'; // nom du modèle sur la ligne `envois`
-export interface LigneRedactionLue { id: number; filId: string; issue: string; juge: string | null; jugeCodes: readonly string[]; gabarit: string | null; versionOmbre?: string; faitsCites?: readonly string[] }
+export interface LigneRedactionLue { id: number; filId: string; issue: string; juge: string | null; jugeCodes: readonly string[]; gabarit: string | null; versionOmbre?: string; faitsCites?: readonly string[]; intention?: string | null }
 // ATTENTE-IA-1222 (dossiers 746, 765, 826) : un texte qui annonce une vérification ou un geste (« nous vérifions… », « nous étudions votre demande », « l'équipe
 // vérifie ») n'est pas une réponse, c'est une attente : quelqu'un doit faire ce qui est promis. La demande revient à l'équipe à l'envoi (jobs/actions.ts,
 // exceptionAttente), comme après une T15. Large exprès : au pire, une demande déjà répondue reste dans la liste de l'équipe, jamais une promesse sans personne.
@@ -1931,8 +1933,11 @@ export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' |
 // Le colis est l'objet direct du verbe : « nous vérifions votre demande de changement de livraison » ou « que votre colis est complet » répond à autre chose
 // et reste (le retrait a lieu après l'accord du juge : une phrase retirée à tort ferait taire la réponse à une seconde demande).
 const SUIVI_A_VERIFIER = /\b(?:verifi|regard|consult|surveill|suiv)\p{L}* (?:actuellement |bien |donc |aussi |attentivement |de pres |de notre cote )*(?:(?:aupres|avec) (?:du |le |de la )?(?:transporteur|livreur)|ou (?:en est|se trouve) |(?:le |la |l['’ ]|votre |son |ce |cette )?(?:(?:etat|statut|detail|situation|suivi|avancement) )?(?:du |de la |de l['’ ]|de |d['’ ])?(?:votre |ce |cette |son )?(?:suivi|transporteur|acheminement|colis|livraison)\b|l['’ ]?(?:etat|avancement|expedition|preparation) de (?:votre |la |cette )?com+ande\b)/u;
-export function sansEtatDuColis(gabarit: string): string {
-  const parle = (ph: string): boolean => affirmationsEtat(ph).length > 0 || SUIVI_A_VERIFIER.test(plie(ph));
+// LIVREE-APRES-1225 : « votre commande n'est toujours pas arrivée », repris de son message, au-dessus de « votre colis est indiqué comme livré ». Le colis ou la commande
+// seulement : un article manquant est une autre demande.
+const PAS_ARRIVE = /\b(?:colis|commande|livraison|paquet)\b[^.!?]{0,20}\bn (?:est|soit|a|ait) (?:toujours |encore )*(?:pas|jamais) (?:encore |toujours )*(?:ete )?(?:arrivee?|parvenue?|recue?|livree?)\b|\bn (?:avez|ayez) (?:toujours |encore )*(?:pas|rien) (?:encore |toujours )*recu(?: (?:votre|le|la|ce|cette) (?:colis|commande|livraison|paquet)\b| ?[.,]| ?$)/;
+export function sansEtatDuColis(gabarit: string, livre = false): string {
+  const parle = (ph: string): boolean => affirmationsEtat(ph).length > 0 || SUIVI_A_VERIFIER.test(plie(ph)) || (livre && PAS_ARRIVE.test(plie(ph)));
   return gabarit.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => ph.trim() === '' || ph.includes('?') || !parle(ph)).join(' ').trimEnd())
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -1940,16 +1945,21 @@ export function sansEtatDuColis(gabarit: string): string {
 // `tardive` (SPAM-REPOND-1225) : son message a plus de RETARD_MS sans réponse (sorti du Spam, repris) : le code s'excuse, sauf si le texte le fait déjà.
 export const RETARD_MS = 3 * 86_400_000;
 export const EXCUSE_RETARD = 'Nous vous prions de nous excuser pour notre réponse tardive.';
-export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[], suivi: string | null = null, document: string | null = null, tardive = false): string | null {
+// LIVREE-APRES-1225 (dossiers 852, 865) : une question sur la livraison, sans commande retrouvée, répondue des jours après : le colis est peut-être arrivé.
+export const RECUE_DEPUIS = 'Si vous avez reçu votre commande depuis, ne tenez pas compte de ce message.';
+const SUR_LA_LIVRAISON: ReadonlySet<string> = new Set(['suivi_colis', 'point_relais', 'modification', 'livre_non_recu']);
+export const reponseTardive = (l: Pick<LigneRedactionLue, 'intention'>, commande: string | null, attenteMs: number): boolean | 'commande' =>
+  attenteMs <= RETARD_MS ? false : commande === null && SUR_LA_LIVRAISON.has(l.intention ?? '') ? 'commande' : true;
+export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[], suivi: string | null = null, document: string | null = null, tardive: boolean | 'commande' = false): string | null {
   if (!gabarit.startsWith(SALUTATION) || porteUnMarqueur(gabarit)) return null;
   if (filtreVoieC(gabarit, sansMarqueur(gabarit.slice(SALUTATION.length)), noms).length > 0) return null;
   if (/\{commande\}/.test(gabarit) && (commande === null || commande.trim() === '')) return null;
   const p = prenom?.trim() ?? '';
   const ajout = suivi ?? document;
-  const retard = tardive && !/\b(?:excus|desol|tardi)/.test(plie(gabarit)) ? `\n\n${EXCUSE_RETARD}` : '';
-  const corps = (ajout === null ? gabarit : sansEtatDuColis(gabarit)).replace(SALUTATION, `${p === '' ? 'Bonjour,' : `Bonjour ${p},`}${retard}`).replaceAll('{commande}', commande?.trim() ?? '');
+  const retard = tardive !== false && !/\b(?:excus|desol|tardi)/.test(plie(gabarit)) ? `\n\n${EXCUSE_RETARD}` : '';
+  const corps = (ajout === null ? gabarit : sansEtatDuColis(gabarit, suivi !== null && suivi.includes('comme livré'))).replace(SALUTATION, `${p === '' ? 'Bonjour,' : `Bonjour ${p},`}${retard}`).replaceAll('{commande}', commande?.trim() ?? '');
   if (/[{}[\]]/.test(corps)) return null;
-  return `${corps}${ajout === null ? '' : `\n\n${ajout}`}\n\n${SIGNATURE_CODE}`;
+  return `${corps}${ajout === null ? '' : `\n\n${ajout}`}${tardive === 'commande' && ajout === null ? `\n\n${RECUE_DEPUIS}` : ''}\n\n${SIGNATURE_CODE}`;
 }
 
 // Intention de rangement d'un gabarit né d'un message à deux demandes : hors des intentions du classifieur, jamais proposée par le moteur ni le recours.

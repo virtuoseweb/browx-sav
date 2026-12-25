@@ -1090,6 +1090,13 @@ export function livraisonBornee(obs: PaireObservation | null, etatLu: number | u
   return borne.toISOString();
 }
 
+// LIVREE-APRES-1225 : voir CommandeLue.livreeConnueLe. Déjà livrée à la première vue, ou livrée puis revenue en route : inconnu.
+export function livraisonConnueLe(obs: PaireObservation | null, etatLu: number | undefined, livraisonLe: string | null | undefined): string | null {
+  if (livraisonLe) return livraisonLe;
+  if (obs === null || etatLu !== ETAT_LIVRE || obs.nouvelle.etat !== ETAT_LIVRE || !obs.nouvelle.etatAvantVuLe) return null;
+  return obs.nouvelle.livreeVueLe?.getTime() === obs.nouvelle.etatDepuis.getTime() ? obs.nouvelle.etatDepuis.toISOString() : null;
+}
+
 export function commandeLue(l: LecturesCommande): CommandeLue {
   const exp = l.expeditions?.length === 1 ? l.expeditions[0]! : null;
   // RENVOI-SUIVI-1223 : expédition d'un renvoi (`#19387BIS`, core/renvoi.ts). La livraison et le suivi lus dans Shopify sont ceux du premier colis : ignorés.
@@ -1145,6 +1152,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     articleRecuEgalLigneCommandee: !(l.manqueParLignes && manque !== null),
     manque,
     livreeLe: (renvoi ? null : s.livraisonLe) ?? livraisonBornee(obs, f?.etat, l.premierMessageLe ?? null),
+    livreeConnueLe: renvoi ? null : livraisonConnueLe(obs, f?.etat, s.livraisonLe),
     lignes: s.lignes,
     casEnregistre: l.casEnregistre,
     emailIdentique: s.email !== null && l.demandeur !== '' && s.email === l.demandeur,

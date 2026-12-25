@@ -7,7 +7,7 @@ import { manqueRenvoyable, router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatSimuleLu, commandeAttendueSimulee, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
+  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatSimuleLu, commandeAttendueSimulee, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, livraisonConnueLe, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, texteOuObjet, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
   origineDeLaDemande, texteClassifieurAvecOrigine,
 } from './entree.ts';
@@ -1169,6 +1169,17 @@ describe('R10b : manque pur prouvé par les lignes', () => {
     assert.deepEqual([c.livreeLe, c.livreeIlYaJours], ['2026-11-06T08:00:00Z', null]);
     assert.equal(lue({ manqueParLignes: true }).livreeLe, null);
     assert.equal(lue({ manqueParLignes: true, livraisonLe: null }).livreeLe, null);
+  });
+
+  it('livreeConnueLe (LIVREE-APRES-1225) : Shopify, sinon la première vue livrée après une vue non livrée ; sinon inconnue', () => {
+    const vue = (etat: number, le: string, avant: ReturnType<typeof fusionnerObservation> | null) => fusionnerObservation(avant, { commande: '#15400', etat, colise: false }, new Date(le));
+    const enRoute = vue(60, '2026-11-06T10:00:00Z', null);
+    const livree = { ancienne: enRoute, nouvelle: vue(90, '2026-11-09T10:00:00Z', enRoute) };
+    assert.equal(livraisonConnueLe(livree, 90, null), '2026-11-09T10:00:00.000Z');
+    assert.equal(livraisonConnueLe(livree, 90, '2026-11-08T08:00:00Z'), '2026-11-08T08:00:00Z');
+    assert.equal(livraisonConnueLe(livree, 60, null), null);
+    assert.equal(livraisonConnueLe({ ancienne: null, nouvelle: vue(90, '2026-11-09T10:00:00Z', null) }, 90, null), null, 'déjà livrée à la première vue');
+    assert.equal(livraisonConnueLe(null, 90, null), null);
   });
 
   // Mesure du 2026-11-22 : Shopify ne date que les colis UPS. Pour les autres, la livraison est bornée par nos observations : elle a eu lieu entre la dernière

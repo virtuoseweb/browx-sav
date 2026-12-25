@@ -36,6 +36,14 @@ describe('document joint à une réponse de l\'IA', () => {
     assert.equal(piecesDuDocument('T7', 'GLS_DFR', 1).length, 1);
     assert.match(paragrapheDocument([FAIT_ATTESTATION])!, /attestation sur l’honneur de non-réception jointe, complétée, datée et signée/);
   });
+  it('LIVREE-APRES-1225 : colis livré après son message : aucune attestation ; elle le dit « livré » : l\'attestation', () => {
+    const causes: string[] = [];
+    const recu = (texte: string) => documentAJoindre({ ...entree({ commande: { livreeConnueLe: '2026-12-17T10:05:00Z' } }), messages: [{ texte, recuLe: '2026-12-15T07:07:00Z' }] } as unknown as Entree,
+      { intention: 'livre_non_recu', numeroRetenu: NUMERO, numerosStricts: 1, numerosNonAncres: 0 } as never, NUMERO, { raison: (c) => { causes.push(c); } });
+    assert.equal(recu('Je n’ai pas reçu ma commande'), null);
+    assert.deepEqual(causes, ['livree_apres_message']);
+    assert.equal(recu('Mon colis est indiqué livré, je n’ai rien reçu.')?.code, 'T7');
+  });
   it('erreur de préparation : photos et deux attestations (T4), sans redemander la photo déjà reçue', () => {
     assert.deepEqual(faits({ intention: 'erreur_preparation' }), { code: 'T4', faits: [FAIT_JUSTIFICATIFS] });
     const avecPhoto = faits({ intention: 'erreur_preparation', pieces: [codes({ type_piece: 'photo_produit', produit_visible: true, etiquette_lisible: 'oui' })] })!;
