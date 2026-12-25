@@ -42,7 +42,7 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
     assert.match(String(c?.d), /~ '\^\[TF\]\[1-9\]\[0-9\]\{0,2\}\$'/);
   });
 
-  it('forme seule : les 145 codes entrent ; X1, T0, T1000 refusés par la base ; T199 accepté par la base mais refusé par le magasin (liste fermée au code)', async () => {
+  it('forme seule : les 145 codes entrent ; X1, T0, T1000 refusés par la base ; T399 accepté par la base mais refusé par le magasin (liste fermée au code)', async () => {
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
     for (const code of CODES_MODELE) {
       await base.sql`insert into modeles_versions (code, contenu, empreinte, auteur) values (${code}, 'x', ${'a'.repeat(64)}, 'a@exemple.test')`;
@@ -52,7 +52,7 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
     for (const code of ['X1', 'T0', 'T1000', 't1', 'F']) {
       await assert.rejects(base.sql`insert into modeles_versions (code, contenu, empreinte, auteur) values (${code}, 'x', ${'a'.repeat(64)}, 'a@exemple.test')`, code);
     }
-    await assert.rejects(enregistrerModele(base.db, { auteur: EQUIPE, code: 'T199', contenu: 'x', attendue: 'a'.repeat(64) }), (e) => e instanceof RefusModele && e.code === 'code_inconnu');
+    await assert.rejects(enregistrerModele(base.db, { auteur: EQUIPE, code: 'T399', contenu: 'x', attendue: 'a'.repeat(64) }), (e) => e instanceof RefusModele && e.code === 'code_inconnu');
   });
 
   it('H11 : un enregistrement par l\'équipe est validé (validee_par = auteur, instant posé) ; journal modele_<code> ; le code devient choisissable', async () => {
