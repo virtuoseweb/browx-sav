@@ -144,13 +144,13 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
     const m = new Date('2026-12-15T12:00:00Z');
     const ok = { lister: async () => [{ id: 'c1' }, { id: 'c2' }], lire: async (id: string) => fil(id, Date.parse('2026-12-15T11:00:00Z')), attendre: async () => {} };
     const r = await collecter(base.db, ok, m);
-    assert.deepEqual(r, { lus: 2, gardes: 2, echecs: 0, curseurAvance: true, traduits: 0 }); // sans traducteur : rien traduit
+    assert.deepEqual(r, { lus: 2, gardes: 2, echecs: 0, curseurAvance: true, traduits: 0, avis: 0 }); // sans traducteur : rien traduit
     const [c] = await base.sql`select valeur from curseurs where cle = ${CLE_CURSEUR_COLLECTE}`;
     assert.equal(c!.valeur, m.toISOString());
     let requete = '';
     const ko = { lister: async (q: string) => { requete = q; return [{ id: 'c3' }]; }, lire: async () => { throw new Error('quota'); }, attendre: async () => {} };
     const r2 = await collecter(base.db, ko, new Date('2026-12-15T12:20:00Z'));
-    assert.deepEqual(r2, { lus: 1, gardes: 0, echecs: 1, curseurAvance: false, traduits: 0 });
+    assert.deepEqual(r2, { lus: 1, gardes: 0, echecs: 1, curseurAvance: false, traduits: 0, avis: 0 });
     // Fenêtre : depuis le curseur moins la marge de 10 minutes.
     assert.match(requete, new RegExp(`after:${Math.floor((m.getTime() - 600_000) / 1000)}$`));
     const [c2] = await base.sql`select valeur from curseurs where cle = ${CLE_CURSEUR_COLLECTE}`;

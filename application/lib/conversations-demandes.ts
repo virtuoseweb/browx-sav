@@ -5,9 +5,16 @@ import type { Db } from '../../store/db.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { lireFilsGardes } from '../../store/fils-gardes.ts';
 import { dossiersFils, fils } from '../../store/schema.ts';
+import type { MessageGmail } from '../../connectors/gmail.ts';
+import { PIECE_MIN_KO } from '../../core/route.ts';
 import { auteurAffiche } from './lecture-directe.ts';
 
-export interface ConversationDemande { filId: string; vu: number | null; vuFil: number | null; dernierTexte: string | null }
+// Pièces de la cliente, la plus récente d'abord ; une image collée de moins de 30 Ko est un logo de signature.
+const PIECES_MAX = 6;
+const piecesUtiles = (m: MessageGmail) => (m.pieces ?? []).filter((p) => !(p.enLigne && (p.taille === null || p.taille <= PIECE_MIN_KO * 1000)))
+  .map((p) => ({ messageId: m.id, cle: p.cle, type: p.type, taille: p.taille, emailJoint: p.emailJoint }));
+
+export interface ConversationDemande { filId: string; vu: number | null; vuFil: number | null; dernierTexte: string | null; pieces: { messageId: string; cle: string; type: string; taille: number | null; emailJoint: boolean }[] }
 
 export async function conversationsDesDemandes(db: Db, dossierIds: readonly number[], boite: string | null): Promise<Map<number, ConversationDemande>> {
   const ids = [...new Set(dossierIds)];
@@ -24,7 +31,7 @@ export async function conversationsDesDemandes(db: Db, dossierIds: readonly numb
     const messages = (f: string) => (gardes.get(f)?.fil.messages ?? []).filter((m: { labelIds: string[] }) => !m.labelIds.includes('DRAFT'));
     const delle = (f: string) => messages(f).filter((m: Parameters<typeof auteurAffiche>[0]) => !m.labelIds.includes('SENT') && (boite === null || !estAdresseBrowX(auteurAffiche(m).adresse.trim(), boite)));
     const dernier = siens.flatMap(delle).sort((a, b) => b.date - a.date)[0];
-    par.set(id, { filId: siens[0], vu: max(delle(siens[0])), vuFil: max(messages(siens[0])), dernierTexte: dernier?.texte ?? null });
+    par.set(id, { filId: siens[0], vu: max(delle(siens[0])), vuFil: max(messages(siens[0])), dernierTexte: dernier?.texte ?? null, pieces: siens.flatMap(delle).sort((a, b) => b.date - a.date).flatMap((m: MessageGmail) => piecesUtiles(m)).slice(0, PIECES_MAX) });
   }
   return par;
 }

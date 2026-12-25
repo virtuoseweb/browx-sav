@@ -1986,3 +1986,15 @@ actions prises depuis à confirmer à des tickets ou à des réponses clients »
   réclamation (T2). Envoi au clic d'une personne seulement. T196 à T199 disent une action faite : jamais remises à l'IA comme exemples (`core/modeles-proches.ts`). À relire par Brow.X.
 - Non mesuré en réel : aucun remboursement par le service ni aucun de ces e-mails n'a encore eu lieu. Le premier clic de l'équipe sera le premier appel.
 
+## Avis du service sur les pièces jointes (`AVIS-PIECES-1225`, 2026-12-25)
+
+Simon : « j'ai l'impression que les pièces ne sont pas lues ou contrôlées par l'agent IA, il ne donne aucun avis en général sur le contenu des pièces jointes ».
+
+- **Constat** : le passage lisait une pièce seulement si le routeur la demandait, s'arrêtait à la première qu'il ne savait pas ouvrir, et ne gardait ni ne montrait rien. Sur 30 jours, 160 messages de clientes ou de partenaires
+  portent des pièces : 176 lisibles, 77 fichiers Excel ou Word, 10 vidéos, 3 de plus de 5 Mo, 2 HEIC. Aucune image entre 5 et 7,4 Mo : relever la limite de taille n'aiderait pas.
+- **Lecture** : après chaque passage, la collecte lit chaque photo ou PDF lisible d'une demande qui n'a pas encore d'avis (30 jours, 25 au plus par collecte, plafond de dépense respecté), même modèle et même consigne neutre
+  qu'avant. Un avis vient aussi de la lecture faite pendant le passage réel, plus précise (n° et prénom attendus) ; jamais d'une ombre ni d'un rejeu.
+- **Gardé** : des codes fermés seulement (type, défaut, étiquette, attestation remplie, signée, datée, n° et nom concordants) ou la raison de l'échec, 30 jours, dans `lectures_gardees`. Jamais le contenu, le nom du fichier, un nom ni un
+  numéro.
+- **Montré** : sous chaque pièce de la conversation, dans le choix des pièces pour Futurlog et sur la carte « À confirmer ». Une vidéo, une photo HEIC ou de plus de 5 Mo dit pourquoi elle n'est pas lue. L'avis ne décide rien : le routeur
+  ne le lit pas.

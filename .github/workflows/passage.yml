@@ -144,6 +144,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
   # E-mails automatiques d'un évènement de commande (jobs/emails-auto.ts, EMAILS-AUTO-1222) : après chaque passage. Tant qu'aucun e-mail n'est ouvert
   # dans l'application : ni appel Shopify, ni envoi. Son échec ne fait jamais échouer le run.
   emails_auto:

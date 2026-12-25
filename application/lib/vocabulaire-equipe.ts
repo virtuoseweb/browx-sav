@@ -2340,6 +2340,7 @@ export const A_CONFIRMER = {
   aRepondu: (quand: string) => `Le service a répondu ${quand} :`,
   reponseType: (nom: string) => `réponse type « ${nom} ».`,
   repondre: 'Répondre à la cliente',
+  pieces: 'Ses pièces, vues par le service :',
   reponseTypeChoix: 'Réponse type',
   reponseLibre: 'Écrire moi-même',
   rembourser: 'Rembourser',

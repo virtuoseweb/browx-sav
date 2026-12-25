@@ -8,7 +8,11 @@ import { preuveDemandee } from '../../core/preuves-futurlog.ts';
 import type { PreuveDemandee } from '../../core/preuves-futurlog.ts';
 import { retirerCitationFinale } from '../../jobs/entree.ts';
 import { dossiers, envois } from '../../store/schema.ts';
+import { lireAvis } from '../../store/avis-pieces.ts';
+import { avisDeLaPiece } from './avis-pieces.ts';
+import type { AvisAffiche } from './avis-pieces.ts';
 import { conversationsDesDemandes } from './conversations-demandes.ts';
+import type { ConversationDemande } from './conversations-demandes.ts';
 import { redactions } from '../../store/schema-redaction.ts';
 import { conditionSegment, dateDemandeEnBase, futurlogARepondu, gesteEnAttenteEnBase, sujetEnBase } from './demandes-base.ts';
 import { texteDuGabarit } from './synthese.ts';
@@ -38,6 +42,7 @@ export interface DemandeAConfirmer {
   gestes: string[]; // gestes conseillés gardés par le passage (codes, reponses_pretes)
   question: string | null; // début de son dernier message, sans la citation (conversation gardée) ; montré à l'équipe, jamais écrit ailleurs
   reponse: { texte: string | null; type: string | null; le: Date } | null; // ce que le service a répondu
+  pieces: AvisAffiche[]; // avis du service sur ses pièces, la plus récente d'abord (AVIS-PIECES-1225)
   filId: string | null; vu: number | null; vuFil: number | null; // conversation où répondre ; derniers messages connus (de la cliente, du fil), relus à l'envoi
 }
 
@@ -62,12 +67,13 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
   const [partis, conversations, conseils, tickets] = await Promise.all([
     db.select({ dossier: envois.dossierId, code: envois.codeMessage, le: envois.envoyeLe, gabarit: redactions.gabarit }).from(envois).leftJoin(redactions, eq(redactions.id, envois.redactionId))
       .where(and(inArray(envois.dossierId, ids), eq(envois.statut, 'envoye'))).orderBy(asc(envois.id)),
-    conversationsDesDemandes(db, ids, boite).catch(() => new Map()),
+    conversationsDesDemandes(db, ids, boite).catch(() => new Map<number, ConversationDemande>()),
     db.execute(sql`select dossier_id as id, to_jsonb(r) -> 'gestes' as gestes from reponses_pretes r where dossier_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`).catch(() => []),
     db.execute(sql`select "dossiers"."id" as id, "fr"."ticket_futurlog" as ticket, (select m.texte from messages_portail m where m.ticket_futurlog = "fr"."ticket_futurlog" and m.auteur = 'futurlog' order by m.le desc limit 1) as texte
       from "dossiers" join "tickets_portail" "fr" on ("fr"."dossier_id" = "dossiers"."id" or ("fr"."commande" is not null and "fr"."commande" = "dossiers"."commande")) and "fr"."statut" = 'attente_nous' and "fr"."dernier_auteur" = 'futurlog'
       where "dossiers"."id" in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) order by "fr"."dernier_message_le"`).catch(() => []),
   ]);
+  const avis = await lireAvis(db, [...conversations.values()].flatMap((c) => c.pieces));
   const reponse = new Map(partis.map((e) => [e.dossier!, e] as const)); // la dernière partie
   const conseil = new Map((conseils as unknown as { id: number; gestes: unknown }[]).map((c) => [Number(c.id), Array.isArray(c.gestes) ? c.gestes.filter((g): g is string => typeof g === 'string') : []] as const));
   const ticket = new Map((tickets as unknown as { id: number; ticket: string; texte: string | null }[]).map((t) => [Number(t.id), t] as const));
@@ -79,6 +85,7 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
       id: l.id, client: l.client, commande: l.commande, sujet: l.sujet, recuLe: l.recuLe, quoi: l.geste ? 'geste' : 'futurlog', preuve: t?.texte == null ? null : preuveDemandee(t.texte), ticket: t?.ticket ?? null,
       gestes: conseil.get(l.id) ?? [], question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
       reponse: r === undefined || r.le === null ? null : { texte: majuscule(texteDuGabarit(l.commande === null ? r.gabarit : r.gabarit?.replace(/\{commande\}/g, l.commande) ?? null)), type: MODELE_EQUIPE[r.code] ?? null, le: r.le },
+      pieces: (c?.pieces ?? []).flatMap((p) => avisDeLaPiece(p.messageId, p, avis) ?? []),
       filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null,
     };
   });

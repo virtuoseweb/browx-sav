@@ -67,6 +67,7 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
         </div>
         <p className="marge-nulle" data-a-faire><span className="fort">{A_CONFIRMER.aFaire}</span> {aFaire(d)}</p>
         {d.question !== null && <p className="marge-nulle" data-question><span className="secondaire">{A_CONFIRMER.elleEcrit}</span> « {d.question} »</p>}
+        {d.pieces.length > 0 && <p className="marge-nulle" data-pieces-avis><span className="secondaire">{A_CONFIRMER.pieces}</span> {d.pieces.map((p) => p.texte.replace(/\.$/, '')).join(' ; ')}.</p>}
         {d.reponse !== null && (
           <p className="marge-nulle secondaire" data-reponse-service>
             {A_CONFIRMER.aRepondu(quand(d.reponse.le, maintenant))} {d.reponse.texte !== null ? `« ${d.reponse.texte} »` : d.reponse.type !== null ? A_CONFIRMER.reponseType(d.reponse.type) : ''}

@@ -74,6 +74,7 @@ import { lienCommandeShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
 import { Rembourser, RembourserIci } from './rembourser.tsx';
+import { avecAvis } from '../../../../lib/avis-des-fils.ts';
 import { reponsesDeRemboursement } from '../../../../lib/reponse-remboursement.ts';
 import type { ReponseDeFiche } from '../../../../lib/reponse-remboursement.ts';
 import { LitigeDemande } from './litige.tsx';
@@ -196,7 +197,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   if (vue === null || faits === null) notFound();
   const { dossier: d, fils, chronologie } = vue;
   // Lectures en direct lancées ici, attendues sous Suspense : la page de la base s'affiche sans les attendre.
-  const lecture = fils.length === 0 ? null : lireFils(process.env, fils, { garde: { db, differer: after } });
+  const lecture = fils.length === 0 ? null : lireFils(process.env, fils, { garde: { db, differer: after } }).then((l) => avecAvis(db, l));
   // Réunion du 21/12 : ouvrir la demande la marque lue dans Gmail (après la réponse, une fois les fils relus et gardés ; jamais bloquant).
   if (fils.length > 0) after(async () => { await lecture?.catch(() => null); await marquerDemandeLue(process.env, db, fils); });
   // Lectures de la base qui ne dépendent pas les unes des autres : lancées toutes ici, ensemble (elles se faisaient une à une, une quinzaine
