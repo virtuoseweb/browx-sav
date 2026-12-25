@@ -479,7 +479,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     async creerTicket(d) {
       noter('creerTicket', d.commande);
       exiger('creerTicket', d.commande);
-      const l = await h.relecture`select statut from tickets where commande = ${d.commande} and statut = 'prevu'`;
+      const l = await h.relecture`select statut from tickets where commande = ${d.commande} and statut = 'prevu' union all select statut from tickets_manuels where commande = ${d.commande} and statut = 'en_cours'`;
       if (l.length !== 1) violations.push(`ticket_sans_reservation:${d.commande}`);
       tickets.push(d);
       // N° Futurlog unique dans tout le fichier de parcours (plusieurs mondes partagent la base : un n° repris rendrait le rattachement ambigu).

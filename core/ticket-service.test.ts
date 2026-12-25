@@ -1,0 +1,124 @@
+// TICKET-SERVICE-1225, COLIS-FERME-1225, ATTENTE-REPETEE-1225, DEJA-DIT-1225, GESTES-REELS-1225 : noms, numéros et textes inventés.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { gesteAConfirmerDeDecision } from './preparation.ts';
+import { attenteRepetee, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit } from './redaction.ts';
+import type { FaitRedaction } from './redaction.ts';
+import { IMMOBILE_N_JO, NON_ENLEVE_N_JO } from './route.ts';
+import type { CommandeLue, Entree, FaitsReprise, Sortie } from './route/types.ts';
+import { SEUILS_COLIS, captureRelaisDemandee, texteTicketService, ticketDuService } from './ticket-service.ts';
+import { reprise } from './banc-redaction.ts';
+import { commandeReprise, NUMERO as N } from './banc-reprise.ts';
+
+const base = reprise();
+const faits = (): FaitsReprise => ({ ...base.sortie.diagnostic.reprise!, intention: 'modification', numeroRetenu: N, identiteConfirmee: true, numeroFaible: false });
+const entreeAvec = (c: Partial<CommandeLue>): Entree => ({ ...base.entree, commandes: { [N]: commandeReprise(c) } });
+const DEMANDE = 'Cliente : Je n\'ai pas pu choisir mon point relais.\n\nService : Pourriez-vous nous envoyer une capture d\'écran du point choisi sur le site de Mondial Relay ? Nous ne disposons pas de service téléphonique : nous suivons votre demande ici, par e-mail.';
+const T = new Date('2026-11-13T10:00:00Z'); // vendredi
+const e = (c: Partial<CommandeLue>, p: Partial<Entree> = {}): Entree => {
+  const x = entreeAvec({ etat: 30, etatsColis: [], colise: false, expedieeIlYaJours: null, fulfillment: 'UNFULFILLED', carrierCode: 'MRE_24R', etatRelu: true, emailIdentique: true, ...c });
+  return { ...x, expediteur: { ...x.expediteur, authentifie: true, replyToDifferent: false }, ...p };
+};
+const relais = (c: Partial<CommandeLue> = {}, o: { echanges?: string; pieceRecue?: boolean; entree?: Partial<Entree> } = {}) =>
+  ticketDuService({ entree: e(c, o.entree), numero: N, intentions: ['sans_demande'], echanges: o.echanges ?? DEMANDE, pieceRecue: o.pieceRecue ?? true, maintenant: T });
+
+describe('ticket du service : point relais', () => {
+  it('capture demandée puis reçue, colis pas fermé : ticket', () => {
+    assert.equal(captureRelaisDemandee(DEMANDE), true);
+    assert.deepEqual(relais(), { motif: 'relais', commande: N });
+  });
+  it('colis fermé, parti, autre transporteur, sans pièce, capture non demandée, identité douteuse, ticket existant : rien', () => {
+    for (const c of [{ colise: true }, { etat: 40 }, { expedieeIlYaJours: 1 }, { carrierCode: 'DPD_CLA' }, { annulee: true }, { remboursement: true }, { emailIdentique: false }, { renvoi: true }] as Partial<CommandeLue>[]) assert.equal(relais(c), null, JSON.stringify(c));
+    assert.equal(relais({}, { pieceRecue: false }), null);
+    assert.equal(relais({}, { echanges: 'Équipe : Pourriez-vous nous envoyer une photo du produit ?' }), null);
+    assert.equal(relais({}, { echanges: `${DEMANDE}\n\nÉquipe : C'est noté, merci.` }), null, 'notre dernier message ne la demande plus');
+    const x = e({});
+    for (const t of ['ouvert', 'recent', 'inconnu'] as const) assert.equal(relais({}, { entree: { contexte: { ...x.contexte, ticketsFuturlog: { [N]: t } } } }), null, t);
+  });
+  it('RELAIS-AVANT-COLISAGE-1225 : transporteur encore inconnu de Futurlog : le mode de livraison Shopify suffit, son absence non', () => {
+    assert.deepEqual(relais({ carrierCode: null, livraisonRelais: true }), { motif: 'relais', commande: N });
+    assert.equal(relais({ carrierCode: null }), null);
+    assert.equal(relais({ carrierCode: 'DPD_CLA', livraisonRelais: true }), null);
+    assert.equal(relaisAChoisir('Je voudrais changer de point relais', ['modification'], ['commande_en_preparation'], { carrierCode: null, livraisonRelais: true }), true);
+  });
+  it('texte fixe, avec le n° seul', () => {
+    const t = texteTicketService({ motif: 'relais', commande: N });
+    assert.equal(t.sujet, `${N.slice(1)} - Changement de point relais`);
+    assert.match(t.texte, /capture jointe/);
+  });
+});
+
+describe('ticket du service : colis immobile', () => {
+  const suivi = (le: string, etape = 'en_transit') => ({ source: 'shopify', etape, dernierEvenementLe: le }) as unknown as NonNullable<CommandeLue['suiviTransporteur']>;
+  const colis = (c: Partial<CommandeLue>, intentions = ['suivi_colis']) => ticketDuService({ entree: e({ etat: 60, etatsColis: [60], expedieeIlYaJours: 8, fulfillment: 'FULFILLED', ...c }), numero: N, intentions, pieceRecue: false, maintenant: T });
+  it('mêmes délais que la ligne C', () => assert.deepEqual(SEUILS_COLIS, { enRoute: IMMOBILE_N_JO, nonEnleve: NON_ENLEVE_N_JO }));
+  it('sans mouvement depuis plus de deux jours ouvrés : ticket ; mouvement récent, suivi non lu, livré, deux colis, autre demande : rien', () => {
+    assert.deepEqual(colis({ suiviTransporteur: suivi('2026-11-06T10:00:00Z') }), { motif: 'colis', commande: N });
+    assert.equal(colis({ suiviTransporteur: suivi('2026-11-12T10:00:00Z') }), null);
+    assert.equal(colis({}), null);
+    assert.equal(colis({ suiviTransporteur: suivi('2026-11-06T10:00:00Z'), etat: 90, etatsColis: [90] }), null);
+    assert.equal(colis({ suiviTransporteur: suivi('2026-11-06T10:00:00Z'), etatsColis: [60, 60] }), null);
+    assert.equal(colis({ suiviTransporteur: suivi('2026-11-06T10:00:00Z') }, ['facture']), null);
+  });
+});
+
+describe('COLIS-FERME-1225', () => {
+  const lus = (c: Partial<CommandeLue>): FaitRedaction[] => faitsDisponibles(e(c), faits());
+  it('colis fermé : jamais « pas encore expédiée » seul, plus de capture demandée', () => {
+    assert.ok(lus({ colise: true }).includes('commande_colisee'));
+    assert.equal(lus({ colise: true }).includes('commande_en_preparation'), false);
+    assert.ok(lus({ colise: false }).includes('commande_en_preparation'));
+    const t = 'Je voudrais changer de point relais';
+    assert.equal(relaisAChoisir(t, ['modification'], lus({ colise: true }), { carrierCode: 'MRE_24R' }), false);
+    assert.equal(relaisAChoisir(t, ['modification'], lus({ colise: false }), { carrierCode: 'MRE_24R' }), true);
+  });
+  it('le texte attendu passe les contrôles avec le fait, pas sans lui', () => {
+    const corps = 'Merci pour votre capture. Le colis de votre commande est déjà préparé : nous ne pouvons malheureusement plus changer le point relais.';
+    const c = (f: FaitRedaction[]) => controlerRedaction({ corps, acte: 'information', faitsCites: f, disponibles: f, noms: [] }).issue;
+    assert.equal(c(['commande_identifiee', 'commande_colisee']), 'ok');
+    assert.equal(c(['commande_identifiee']), 'etat_non_etaye');
+  });
+});
+
+describe('réponses creuses', () => {
+  const ATTENTE = 'Bonjour {prenom},\n\nMerci pour votre message. Nous vérifions l\'envoi de votre commande.';
+  const AVANT = 'Cliente : Des nouvelles ?\n\nService : Nous vérifions la transmission de votre numéro de suivi.\n\nCliente : Merci, j\'attends.';
+  it('seconde attente sans rien de neuf : retenue ; avec un fait, une question ou une première attente : part', () => {
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, AVANT), true);
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: ['commande_identifiee', 'piece_recue'] }, AVANT), true);
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: ['suivi_joint'] }, AVANT), false);
+    assert.equal(attenteRepetee({ gabarit: `${ATTENTE} Quel produit manque ?`, faitsCites: [] }, AVANT), false);
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, undefined), false);
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, 'Équipe : Votre colis est parti ce matin.'), false);
+  });
+  it('TICKET-SERVICE-1225 : une démarche chez le logisticien n\'est dite que si le ticket part', () => {
+    const c = (corps: string, f: FaitRedaction[]) => controlerRedaction({ corps, acte: 'information', faitsCites: f, disponibles: f, noms: [] });
+    for (const corps of ['Merci pour votre capture. Nous demandons ce changement à notre logisticien et attendons sa confirmation.', 'Votre colis n\'avance plus : nous ouvrons une réclamation auprès de notre logisticien pour le localiser.']) {
+      assert.deepEqual(c(corps, []).regles, ['ticket_non_ouvert'], corps);
+      assert.equal(c(corps, ['ticket_relais', 'ticket_colis']).issue, 'ok', corps);
+    }
+    assert.equal(c('Merci pour votre message. Nous vérifions la situation de votre commande et étudions votre demande.', []).issue, 'ok');
+  });
+  it('phrase de notre message précédent : retirée ; rien d\'autre à dire : gardée', () => {
+    const redite = 'Nous ne disposons pas de service téléphonique : nous suivons votre demande ici, par e-mail.';
+    assert.equal(sansDejaDit(`Merci pour votre capture, nous demandons ce changement à notre logisticien. ${redite}`, DEMANDE), 'Merci pour votre capture, nous demandons ce changement à notre logisticien.');
+    assert.equal(sansDejaDit(redite, DEMANDE), redite);
+    assert.equal(sansDejaDit(redite, undefined), redite);
+  });
+});
+
+describe('GESTES-REELS-1225', () => {
+  const s = (motif: string): Sortie => ({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif, regle: 'x', actions: [], diagnostic: { etape: 'x', numeroRetenu: N, numeroFaible: false, numerosStricts: [N] } }) as unknown as Sortie;
+  const dire = (texte: string, c: Partial<CommandeLue> = {}): Entree => e(c, { messages: [{ texte, recuLe: '2026-11-13T09:00:00+01:00' }] as Entree['messages'] });
+  it('article manquant prouvé par les colis : renvoi à confirmer ; seulement nommé, ou remboursement demandé : rien', () => {
+    const livree = { etat: 90, etatsColis: [90], fulfillment: 'FULFILLED', expedieeIlYaJours: 5 } as Partial<CommandeLue>;
+    const manque = { ...livree, manque: [{ sku: 'ABC-1', quantite: 1 }] } as Partial<CommandeLue>;
+    assert.deepEqual(gesteAConfirmerDeDecision(dire('Il manque un produit dans mon colis.', manque), s('piece_jointe_inattendue'), 'erreur_preparation', 'erreur_preparation'), { type: 'renvoi', commande: N, lignes: [{ sku: 'ABC-1', quantite: 1 }] });
+    assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit dans mon colis.', livree), s('piece_jointe_inattendue'), 'erreur_preparation', 'erreur_preparation'), null);
+    assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit, je veux être remboursée.', manque), s('fil_humain'), 'erreur_preparation', 'erreur_preparation'), null);
+  });
+  it('changement d\'adresse : fiche ; point relais : jamais par l\'adresse Shopify', () => {
+    assert.equal(gesteAConfirmerDeDecision(dire('Je me suis trompée d\'adresse de livraison, pouvez-vous la modifier ?'), s('piece_jointe_inattendue'), 'modification', 'modification')?.type, 'adresse');
+    assert.equal(gesteAConfirmerDeDecision(dire('Je voudrais changer l\'adresse du point relais de livraison.'), s('piece_jointe_inattendue'), 'modification', 'modification'), null);
+  });
+});

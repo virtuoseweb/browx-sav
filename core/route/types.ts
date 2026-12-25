@@ -381,6 +381,9 @@ export interface CommandeLue {
   etat: number; // état minimal des colis : 1, 25, 30, 40, 55, 60, 70, 90 ; 6 = annulée
   etatsColis: number[];
   carrierCode: string | null;
+  // RELAIS-AVANT-COLISAGE-1225 : mode de livraison Shopify « Mondial Relay ». Futurlog ne donne le transporteur qu'une fois le colis fermé (carrierCode null avant) : le
+  // service ne reconnaissait un point relais que quand il était trop tard pour le changer (demande 882).
+  livraisonRelais?: boolean;
   colise: boolean;
   ageColisageMinJO: number | null; // âge minimal (jours ouvrés), depuis le premier passage qui l'a vue colisée
   ageColisageMaxJO: number | null; // âge maximal possible

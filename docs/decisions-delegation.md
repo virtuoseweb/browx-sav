@@ -2038,3 +2038,21 @@ Défaut vu au contrôle du passage de 11 h 05 (dossier 868) : la cliente écrit 
 - **Texte** : au-dessus de « indiqué comme livré », une phrase « votre commande n'est toujours pas arrivée » est retirée.
 - **Réponse tardive sans commande retrouvée** (852, 865) sur une question de livraison : « Si vous avez reçu votre commande depuis, ne tenez pas compte de ce message. » (`RECUE_DEPUIS`).
 - Règle fermante : elle retire un envoi, n'en ajoute aucun.
+
+## Le service agit au lieu d'annoncer (`TICKET-SERVICE-1225`, 2026-12-25)
+
+Simon : « le système doit lui-même aussi faire les tickets futurlog […] tous les autres messages qui sonnent creux […] il a accès à l'api shopify et futurlog pourtant il agit pas » ; « il faut que tu fasses les tickets sans avoir
+besoin d'accord, l'objectif est un système sav autonome ».
+
+- **Mesure** : sur 48 heures, 15 des 18 réponses de l'IA annonçaient une suite sans ticket ni geste. En dix jours, un ticket ouvert par le service ; 20 par l'équipe depuis l'application en trois jours.
+- **Causes** : (1) la voie C écrit une réponse et ne prépare aucun geste ; (2) `geste_adresse` et `geste_renvoi` sont coupés par défaut ; (3) les propositions de renvoi et d'adresse n'existaient qu'en simulation ; (4) Futurlog ne
+  donne le transporteur qu'une fois le colis fermé : le point relais n'était reconnu que trop tard, et « pas encore expédiée » se disait d'un colis déjà fermé (882).
+- **Ticket sans clic** (`core/ticket-service.ts`, `store/ticket-service.ts`) : avec la réponse, le service ouvre le ticket par l'API, dans deux cas prouvés par les faits. `relais` : la capture du point relais demandée est arrivée, colis pas
+  fermé ; elle est jointe. `colis` : colis en route sans mouvement au-delà des délais de la ligne C. Jamais si un ticket porte déjà la commande ou si on l'ignore. S'arrête avec le flux 1, son disjoncteur, l'interrupteur ou les
+  messages à Futurlog ; `relais` aussi si `geste_adresse` est écrit « coupé » (absent n'arrête pas). Un ticket annoncé qui ne s'écrit pas revient à l'équipe (`ticket_service_impossible`).
+- **Fiches réelles, à confirmer** (`GESTES-REELS-1225`) : renvoi quand les colis de Futurlog prouvent l'article manquant, changement d'adresse, même quand le routeur est sorti avant (pièce, veto, conversation reprise). Jamais automatiques,
+  et seulement si leur position n'est pas coupée. Un point relais n'est jamais demandé par F7, qui porte l'adresse Shopify.
+- **Colis fermé** (`COLIS-FERME-1225`) : fait `commande_colisee` ; la réponse dit que le changement n'est plus possible, plus de capture demandée. **Point relais** (`RELAIS-AVANT-COLISAGE-1225`) : lu dans le mode de livraison Shopify.
+- **Textes creux** : une seconde attente de suite, sans fait, question ni geste nouveau, ne part plus (`ATTENTE-REPETEE-1225`) ; une phrase de notre message précédent est retirée (`DEJA-DIT-1225`) ; une démarche chez le logisticien n'est
+  écrite que si le ticket part (`ticket_non_ouvert`).
+- **Routine** (`REPONSES-RELUES-1225`) : le relevé montre aussi les réponses envoyées qui annoncent une suite sans rien derrière.

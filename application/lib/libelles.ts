@@ -481,6 +481,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
   // Lot 5 (2026-11-16) : réponse d'attente partie (MESSAGES_ATTENTE, T15, T18 depuis le lot 6), la demande revient à l'équipe (jobs/actions.ts, exceptionAttente).
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée, suite à l\'équipe',
+  ticket_service_impossible: 'Ticket Futurlog annoncé à la cliente, non créé par le service',
   // Lot A2 (store/enquetes.ts rattacherMailFuturlog) : e-mail de Futurlog sur une réclamation, hors accusé de réception, à lire par une personne.
   mail_futurlog_a_lire: 'Réponse de Futurlog à lire',
   // Lot B (store/suivi-reclamation.ts) : colis relu livré pendant une réclamation F1, position `equipe` de `suivi_reclamation_livre`.

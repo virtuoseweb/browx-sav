@@ -23,7 +23,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname);
 
-const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees, observations_colis';
+const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, tickets_manuels, tickets_manuels_pieces, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees, observations_colis';
 const FORMATION = 'Bonjour, proposez-vous des formations pour apprendre le rehaussement de cils ?';
 const CORPS = 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.';
 const redige = (corps: string, p: Record<string, unknown> = {}) => ({ couverte: true, corps, acte: corps.includes('?') ? 'question_precision' : 'information', faits_cites: [], confiance: 'haute', ...p });
@@ -764,6 +764,49 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
     attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet', attestation_datee: 'sans_objet', numero_concordant: 'sans_objet', identite_visible: false,
   };
+
+  // --- TICKET-SERVICE-1225, COLIS-FERME-1225 (Simon, 2026-12-25 : « il faut que tu fasses les tickets sans avoir besoin d'accord »), demande 882 ---
+  const CAPTURE_DEMANDEE = 'Bonjour,\n\nPourriez-vous nous envoyer une capture d\'écran du point choisi sur le site de Mondial Relay ? Nous ne disposons pas de service téléphonique : nous suivons votre demande ici, par e-mail.';
+  const pointChoisi = (etat: number, colis: boolean) => (m: Monde, fil: string, cliente: string): void => {
+    m.permis.add('creerTicket');
+    m.commandes.set('#28746', commande('#28746', cliente, { statutExpedition: 'UNFULFILLED', creeeLe: new Date(Date.now() - 2 * 86_400_000).toISOString(), titresLivraison: ['Livraison en point de retrait Mondial Relay (choix après le paiement)'] }));
+    const x = expedition('#28746', etat);
+    m.expeditions.push(colis ? { ...x, colis: x.colis.map((c) => ({ ...c, codeEtat: 35, transporteur: 'MRE_24R', dateExpedition: null })) } : { ...x, colis: [] });
+    const t = Date.now();
+    m.ecrireMessage(fil, message({ id: `${fil}m0`, de: cliente, date: new Date(t - 2 * 86_400_000), texte: 'Bonjour, ma commande 28746 : je n\'ai pas pu choisir mon point relais.', objet: 'Question' }));
+    m.ecrireMessage(fil, { ...message({ id: `${fil}e0`, de: BOITE, date: new Date(t - 86_400_000), texte: CAPTURE_DEMANDEE, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+  };
+  const CAPTURE = {
+    textes: ['Bonjour, vous trouverez ci-joint le point de retrait choisi. Merci pour votre réactivité.'], sortie: { intention: 'sans_demande' as const, passages: ['le point de retrait choisi'] },
+    piece: { ...PHOTO, type_piece: 'capture_ecran', produit_visible: false },
+    reglages: { redaction_envoi: 'envoi', suite_envoi: 'envoi', mode_flux_1: 'envoi', envoi_manuel_actif: 'oui', lecture_pieces_active: 'oui' },
+  };
+  const tickets = async () => [...await h.sql`select t.commande, t.sujet, t.auteur, t.statut, (select count(*)::int from tickets_manuels_pieces p where p.ticket_manuel_id = t.id) as pieces from tickets_manuels t`].map((x) => ({ ...x }));
+
+  it('40. capture du point relais reçue, colis pas fermé : le ticket Futurlog part seul, avec la capture, et la réponse le dit', async () => {
+    const i = await jouer({
+      ...CAPTURE, prefixe: pointChoisi(1, false),
+      redaction: (r: string) => redige('Merci pour votre capture. Nous demandons ce changement de point relais à notre logisticien et nous attendons sa confirmation.', { faits_cites: r.includes('nous demandons ce changement à notre logisticien') ? ['ticket_relais'] : [] }),
+    });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.deepEqual(await tickets(), [{ commande: '#28746', sujet: '28746 - Changement de point relais', auteur: 'Service automatique', statut: 'envoye', pieces: 1 }], JSON.stringify(i.comptes));
+    assert.equal(i.m.tickets.length, 1, 'un seul appel');
+  });
+
+  it('40 bis. colis déjà fermé : aucun ticket, l\'IA sait que c\'est trop tard', async () => {
+    const i = await jouer({ ...CAPTURE, prefixe: pointChoisi(30, true), redaction: redige('Merci pour votre capture. Le colis de votre commande est déjà préparé : nous ne pouvons plus changer le point relais.', { faits_cites: ['commande_colisee'] }) });
+    assert.match(faitsDonnes(i), /déjà préparé et fermé/);
+    assert.doesNotMatch(faitsDonnes(i), /n'est pas encore expédiée'|nous demandons ce changement/);
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+    assert.deepEqual(await tickets(), []);
+  });
+
+  it('40 ter. « changement d\'adresse » coupé dans Réglages : aucun ticket, rien n\'est annoncé', async () => {
+    const i = await jouer({ ...CAPTURE, avant: (b) => b.sql`insert into parametres (cle, valeur) values ('geste_adresse', 'coupe')`, prefixe: pointChoisi(1, false), redaction: redige('Merci pour votre capture du point relais, que nous prenons en compte.') });
+    assert.doesNotMatch(faitsDonnes(i), /nous demandons ce changement/);
+    assert.deepEqual(await tickets(), []);
+  });
+
   const DEUX = {
     textes: ['Bonjour, proposez-vous des formations au rehaussement de cils ? Et livrez-vous en Belgique ?'],
     sortie: { intention: 'autre_sav' as const, mixed: true, intention_seconde: 'question_produit' as const },

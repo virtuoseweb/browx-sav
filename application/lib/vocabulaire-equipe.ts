@@ -535,6 +535,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   changement_adresse_ou_relais: 'Adresse, lieu ou contact évoqué, colis déjà parti : à regarder',
   trop_tard_colis_immobile: 'Annulation ou modification demandée, colis immobile : à regarder',
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée : à vous de répondre à la cliente',
+  ticket_service_impossible: 'Demande à Futurlog annoncée mais pas partie : à faire par vous',
   // Lot 6 (2026-11-16) : produit défectueux (T16) et partenariat (T18) que le service laisse à l'équipe.
   photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
   photos_defaut_visibles: 'Photos du produit défectueux lues, défaut visible : remboursement préparé',
