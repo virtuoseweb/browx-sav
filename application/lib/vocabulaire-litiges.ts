@@ -42,7 +42,7 @@ export const LITIGES = {
   aucunLitige: 'Aucun litige noté',
   voirLitige: 'Voir le litige',
   cliente: {
-    aVous: 'Cliente : à répondre', attente: 'Cliente : en attente d’elle', reglees: 'Cliente : réglé', traitees: 'Cliente : le service s’en occupe',
+    aVous: 'Cliente : à répondre', aConfirmer: 'Cliente : un geste à faire', attente: 'Cliente : en attente d’elle', reglees: 'Cliente : réglé', traitees: 'Cliente : le service s’en occupe',
     futurlog: 'Cliente : attend Futurlog', autre: 'Cliente : rien à répondre', aucune: 'Pas de demande liée',
   },
   ordre: 'En attente de notre réponse d’abord, puis le plus ancien dernier message (sans message : dernière mise à jour).',

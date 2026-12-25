@@ -28,7 +28,7 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
     assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'À Futurlog de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service'] /* réunion du 17/12 : « En attente de la cliente » devient « À la cliente de répondre » */);
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'À confirmer', 'À Futurlog de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service'] /* réunion du 17/12 : « En attente de la cliente » devient « À la cliente de répondre » */);
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {
@@ -395,9 +395,30 @@ describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => 
     assert.equal(groupeDemande({ ...rien, close: true, apresCloture: 'cliente' }), 'aVous');
     assert.equal(groupeDemande({ ...rien, close: true, apresCloture: 'equipe' }), 'attente');
     assert.equal(groupeDemande({ ...rien, derniereMarquee: true, apresCloture: 'futurlog' }), 'futurlog');
-    assert.equal(groupeDemande({ ...rien, derniereMarquee: true, apresCloture: 'futurlog', futurlogARepondu: true }), 'aVous');
+    assert.equal(groupeDemande({ ...rien, derniereMarquee: true, apresCloture: 'futurlog', futurlogARepondu: true }), 'aConfirmer');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, derniereMarquee: true }), 'aVous', 'la page dit « vérifiez dans Gmail, prévenez Simon »');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, prise: true, reponseDepuis: true }), 'aVous');
+  });
+  it('A-CONFIRMER-1225 : « À vous » = la cliente attend ; un geste restant ou une question de Futurlog = « À confirmer »', () => {
+    assert.equal(groupeDemande({ ...rien, gesteEnAttente: true }), 'aConfirmer');
+    assert.equal(groupeDemande({ ...rien, gesteEnAttente: true, reponsePrevueEnAttente: true, derniereAttente: true }), 'aConfirmer');
+    assert.equal(groupeDemande({ ...rien, gesteEnAttente: true, exceptionEnAttente: true }), 'aVous', 'la cliente a récrit : sa question passe avant le geste');
+    assert.equal(groupeDemande({ ...rien, gesteEnAttente: true, repondueDansGmail: true }), 'attente', 'l’équipe a répondu depuis : le geste n’est plus signalé');
+    assert.equal(groupeDemande({ ...rien, gesteEnAttente: true, futurlogDepuis: true }), 'futurlog');
+    assert.equal(groupeDemande({ ...rien, gesteEnAttente: true, close: true, apresCloture: 'cliente' }), 'aVous');
+    assert.equal(groupeDemande({ ...rien, futurlogARepondu: true }), 'aConfirmer');
+    assert.equal(groupeDemande({ ...rien, futurlogARepondu: true, exceptionEnAttente: true }), 'aVous');
+  });
+  it('A-CONFIRMER-1225 : un merci n’attend aucune réponse ; il ne cache ni un geste, ni un envoi incertain', () => {
+    assert.equal(groupeDemande({ ...rien, exceptionEnAttente: true, merciEnDernier: true }), 'attente');
+    assert.equal(groupeDemande({ ...rien, merciEnDernier: true, serviceARepondu: true }), 'traitees');
+    assert.equal(groupeDemande({ ...rien, merciEnDernier: true, close: true, apresCloture: 'cliente' }), 'reglees');
+    assert.equal(groupeDemande({ ...rien, merciEnDernier: true, gesteEnAttente: true }), 'aConfirmer');
+    assert.equal(groupeDemande({ ...rien, merciEnDernier: true, envoiIncertain: true }), 'aVous');
+  });
+  it('REPONDUE-AVANT-LECTURE-1225 : réponse de l’équipe depuis l’application avant la lecture du message', () => {
+    assert.equal(groupeDemande({ ...rien, exceptionEnAttente: true, repondueAvantLecture: true }), 'attente');
+    assert.equal(groupeDemande({ ...rien, prise: true, repondueAvantLecture: true }), 'attente');
   });
   it('lot R1 : une réponse prévue sans suite attend l’équipe ; envoyée ou prévue, tapée dans Gmail ou close, elle n’attend plus', () => {
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true }), 'aVous');

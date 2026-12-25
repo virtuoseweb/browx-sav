@@ -2,6 +2,7 @@
 // routeur seulement, et concordance du groupe calculé en SQL (groupeEnBase) avec sa version fonction (groupeDemande), cas par cas.
 // SAV_TEST_DATABASE_URL pointe une base locale jetable déjà migrée (node store/migrer.ts) ; sans elle, ce fichier ne fait rien. Tables vidées au début.
 import assert from 'node:assert/strict';
+import { gestesAnciens, lireDemandesAConfirmer, nombreDemandesAConfirmer } from './a-confirmer.ts';
 import { after, before, describe, it } from 'node:test';
 import { sql } from 'drizzle-orm';
 import { cleSujetDuDossier, ligneGmail } from './demandes.ts';
@@ -18,7 +19,7 @@ import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
 import {
   suiteApresClotureEnBase,
-  attendFuturlogEnBase, futurlogARepondu, futurlogDepuisEnBase, closeEnBase, derniereDecisionAttenteEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
+  attendFuturlogEnBase, futurlogARepondu, gesteEnAttenteEnBase, merciEnDernierEnBase, repondueAvantLectureEnBase, serviceARepondu, futurlogDepuisEnBase, closeEnBase, derniereDecisionAttenteEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
@@ -325,10 +326,10 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
   });
   it('les e-mails ignorés ne sont ni listés ni comptés ; leur page reste lisible (drapeau, pas de 404)', async () => {
     const toutes = [];
-    for (const g of ['aVous', 'futurlog', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
+    for (const g of ['aVous', 'aConfirmer', 'futurlog', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
     assert.ok(!toutes.includes(ids.spam!));
     const comptes = await compterDemandes(base.db, null, MAINTENANT);
-    assert.equal(comptes.aVous + comptes.futurlog + comptes.attente + comptes.traitees + comptes.reglees + comptes.autre, Object.keys(ids).length - 1, 'chaque demande dans un seul onglet');
+    assert.equal(comptes.aVous + comptes.aConfirmer + comptes.futurlog + comptes.attente + comptes.traitees + comptes.reglees + comptes.autre, Object.keys(ids).length - 1, 'chaque demande dans un seul onglet');
     assert.deepEqual(await faitsDeLaDemande(base.db, ids.spam!, MAINTENANT).then((f) => f?.exclue), true);
   });
 
@@ -349,7 +350,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       repondueDansGmail: repondueDansGmailEnBase, reponsePrevueEnAttente: reponsePrevueEnAttenteEnBase,
       ombreTraite: ombreTraiteEnBase, serviceEnvoiDepuis: serviceEnvoiDepuisEnBase, ticketService: ticketServiceEnBase, derniereAttente: derniereDecisionAttenteEnBase,
       futurlogDepuis: futurlogDepuisEnBase, futurlogARepondu, attendFuturlog: attendFuturlogEnBase,
-      apresCloture: suiteApresClotureEnBase,
+      apresCloture: suiteApresClotureEnBase, gesteEnAttente: gesteEnAttenteEnBase, repondueAvantLecture: repondueAvantLectureEnBase, merciEnDernier: merciEnDernierEnBase, serviceARepondu,
     }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'attente', reglee: 'reglees', service: 'autre', envoiIncertain: 'aVous',
@@ -462,7 +463,33 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
   // Lot 5 (2026-11-16) : réponse d'attente (T15) partie, exception `reponse_attente_suite_equipe` écrite avec l'envoi (même heure, même transaction) :
   // la demande est « À vous de répondre » (notre envoi, auteur `service`, n'est pas une réponse tapée dans Gmail) ; l'accueil montre cette exception ;
   // la réponse de l'équipe ensuite (envoi manuel parti) solde l'exception. Dossier créé ici, après les comptes des tests précédents.
-  it('réponse d\'attente : « À vous de répondre » avec son exception, qui sort de « À vous » après la réponse de l\'équipe', async () => {
+  // A-CONFIRMER-1225, REPONDUE-AVANT-LECTURE-1225 : un merci seul, et une réponse de l'équipe partie de l'application avant que le passage lise le message (861).
+  it('un merci, ou une réponse partie avant la lecture du message : plus « À vous de répondre »', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(4), fin: h(4), comptes: {} }).returning();
+    const poser = async (nom: string, motif: string, auteur: 'cliente' | 'service', messageLe: Date) => {
+      await db.insert(s.fils).values({ id: `fil-${nom}`, etat: 'HUMAIN', dernierAuteur: auteur, dernierMessageLe: messageLe, dernierAuteurReleveLe: MAINTENANT });
+      const [d] = await db.insert(s.dossiers).values({ etat: 'HUMAIN', ouvertLe: h(6), majLe: h(3) }).returning();
+      await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: `fil-${nom}` });
+      await db.insert(s.decisions).values({
+        passageId: p!.id, filId: `fil-${nom}`, messageGmail: `m-${nom}`, versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null,
+        actions: [], motif, regle: '§test', urgente: false, dossierId: d!.id, decideLe: h(3),
+      });
+      return d!.id;
+    };
+    const lire = async (id: number) => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!.g;
+    assert.equal(await lire(await poser('merci', 'remerciement_apres_reponse', 'cliente', h(3.5))), 'attente');
+    const avant = await poser('avant', 'fil_humain', 'service', h(5));
+    assert.equal(await lire(avant), 'aVous', 'témoin : le dernier message n\'est pas une réponse connue de l\'équipe');
+    await db.insert(s.envoisManuels).values({
+      filId: 'fil-avant', dossierId: avant, auteur: 'equipe@example.test', messageGmail: 'm-avant', demandeurHache: 'h', empreinte: 'e', messageId: '<avant@example.test>', statut: 'envoye', creeLe: h(5.1), envoyeLe: h(5),
+    });
+    assert.equal(await lire(avant), 'attente', 'répondue depuis l\'application avant la lecture');
+    await base.sql`update fils set dernier_auteur = 'cliente', dernier_message_le = ${h(4).toISOString()} where id = 'fil-avant'`;
+    assert.equal(await lire(avant), 'aVous', 'la cliente a récrit après cette réponse');
+  });
+
+  it('réponse d\'attente : « À confirmer » (la cliente a sa réponse, il reste un geste), qui en sort après la réponse de l\'équipe', async () => {
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(4), fin: h(4), comptes: {} }).returning();
     await db.insert(s.fils).values({ id: 'fil-attente', etat: 'AUTO', dernierAuteur: 'service', dernierMessageLe: h(2.5), dernierAuteurReleveLe: MAINTENANT });
@@ -476,16 +503,20 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       passageId: p!.id, decisionId: t15!.id, filId: 'fil-attente', messageGmail: 'm-attente', codeMessage: 'T15' as never, modele: 'client-question-produit', messageId: '<attente@example.test>',
       statut: 'envoye', demandeurHache: 'h', dossierId: d!.id, creeLe: h(2.9), envoyeLe: h(2.5),
     });
-    const [ex] = await db.insert(s.decisions).values({
+    await db.insert(s.decisions).values({
       passageId: p!.id, filId: 'fil-attente', messageGmail: 'attente:<attente@example.test>', versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null,
       actions: [], motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente', urgente: false, dossierId: d!.id, decideLe: h(2.5),
     }).returning();
     const groupe = async () => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${d!.id}`))[0]!.g;
-    assert.equal(await groupe(), 'aVous');
-    assert.equal((await faitsDeLaDemande(db, d!.id, MAINTENANT))?.groupe, 'aVous');
-    const ligne = (await requeteAVousAccueil(db, MAINTENANT, 501)).find((l) => l.dossier === d!.id);
-    assert.equal(ligne?.derniere, ex!.id, 'l\'accueil montre l\'exception de la réponse d\'attente');
-    assert.equal(ligne?.nombre, 1);
+    assert.equal(await groupe(), 'aConfirmer');
+    assert.equal((await faitsDeLaDemande(db, d!.id, MAINTENANT))?.groupe, 'aConfirmer');
+    assert.ok(!(await requeteAVousAccueil(db, MAINTENANT, 501)).some((l) => l.dossier === d!.id), 'la cliente a sa réponse : pas dans « À vous de répondre »');
+    // A-CONFIRMER-1225 : la carte de « À confirmer », son compte, et la réponse déjà partie.
+    assert.equal(await nombreDemandesAConfirmer(db, MAINTENANT), 1);
+    const [carte] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual([carte?.id, carte?.quoi, carte?.filId, carte?.reponse?.le.toISOString()], [d!.id, 'geste', 'fil-attente', h(2.5).toISOString()]);
+    assert.deepEqual(await gestesAnciens(db, MAINTENANT, h(1)).then((g) => g?.n), 1);
+    assert.equal(await gestesAnciens(db, MAINTENANT, h(48)), null, 'trop récente pour un rappel');
     await db.insert(s.envoisManuels).values({
       filId: 'fil-attente', dossierId: d!.id, auteur: 'equipe@example.test', messageGmail: 'm-attente', demandeurHache: 'h', empreinte: 'e', messageId: '<attente-eq@example.test>', statut: 'envoye', creeLe: h(1), envoyeLe: h(1),
     });
@@ -519,7 +550,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     });
     assert.equal((await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${o!.id}`))[0]!.g, 'aVous');
   });
-  it('ATTENTE-IA-1222 : réponse de l\'IA qui fait attendre (exception `attente:` écrite avec elle) : « À vous de répondre », puis « En attente » après la réponse de l\'équipe ; sans cette marque : « Traitée »', async () => {
+  it('ATTENTE-IA-1222 : réponse de l\'IA qui fait attendre (exception `attente:` écrite avec elle) : « À confirmer », puis « En attente » après la réponse de l\'équipe ; sans cette marque : « Traitée »', async () => {
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(4), fin: h(4), comptes: {} }).returning();
     const demande = async (cle: string, attente: boolean) => {
@@ -538,7 +569,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const groupe = async (id: number) => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!.g;
     const avec = await demande('ia-attente', true);
     assert.equal(await groupe(await demande('ia-reponse', false)), 'traitees', 'témoin : une vraie réponse sort de la liste');
-    assert.equal(await groupe(avec), 'aVous');
+    assert.equal(await groupe(avec), 'aConfirmer');
     await db.insert(s.envoisManuels).values({
       filId: 'fil-ia-attente', dossierId: avec, auteur: 'equipe@example.test', messageGmail: 'm-ia-attente', demandeurHache: 'h', empreinte: 'e', messageId: '<ia-attente-eq@example.test>', statut: 'envoye', creeLe: h(1), envoyeLe: h(1),
     });
@@ -588,7 +619,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       dernierMessageLe: h(1), dernierAuteur: 'marchand', dernierMessageEmpreinte: 'a'.repeat(64), releveLe: h(0.5), dossierId: d!.id });
     assert.equal(await lire(d!.id), 'futurlog');
     await db.update(s.ticketsPortail).set({ statut: 'attente_nous', dernierAuteur: 'futurlog', dernierMessageLe: h(0.5) }).where(sql`"ticket_futurlog" = '777001'`);
-    assert.equal(await lire(d!.id), 'aVous', 'Futurlog a répondu dans MyFuturLog : à vous');
+    assert.equal(await lire(d!.id), 'aConfirmer', 'Futurlog a répondu dans MyFuturLog : à confirmer');
     await db.insert(ticketsManuels).values({ dossierId: d!.id, ticketCible: '777001', texte: 'Merci', auteur: 'equipe@exemple.fr', statut: 'planifie', creeLe: h(0.2) });
     assert.equal(await lire(d!.id), 'futurlog', 'on lui a répondu : de nouveau à Futurlog');
   });

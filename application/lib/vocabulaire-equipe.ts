@@ -219,9 +219,11 @@ export const ETATS_DEMANDE: Record<EtatDemande, string> = {
 };
 // Cinq groupes, chacun défini par une règle (lib/demandes-base.ts, groupeDemande) : aucun « reste » caché. `autre` : ce qu'aucune règle des quatre
 // premiers ne prend (aucune suite à donner, aucun traitement du service) ; il se voit dans la liste dès qu'il n'est pas vide.
-export type GroupeDemandes = 'aVous' | 'futurlog' | 'attente' | 'traitees' | 'reglees' | 'autre';
+export type GroupeDemandes = 'aVous' | 'aConfirmer' | 'futurlog' | 'attente' | 'traitees' | 'reglees' | 'autre';
 export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
+  // A-CONFIRMER-1225 : la cliente a sa réponse ; il reste un geste de l'équipe, ou une réponse à Futurlog. Le même nom que l'écran où il se fait.
+  aConfirmer: 'À confirmer',
   // Réunion du 21/12 : un ticket ou une réclamation attend Futurlog (ou l'équipe vient de lui écrire) : qui doit agir, comme les autres libellés.
   futurlog: 'À Futurlog de répondre',
   // Réunion du 17/12 : « En attente de la cliente » se lisait aussi « la cliente attend » ; le libellé dit qui doit agir, comme « À vous de répondre ».
@@ -233,6 +235,7 @@ export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
 // État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
 export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
+  aConfirmer: GROUPES_DEMANDES.aConfirmer,
   futurlog: GROUPES_DEMANDES.futurlog,
   attente: GROUPES_DEMANDES.attente,
   traitees: 'Traitée par le service',
@@ -276,13 +279,14 @@ export function bilanEtat(c: { aVous: number; enCours: number; reglees: number; 
 // qui dit qui doit agir, en infobulle de chaque étiquette et dans la légende repliable de la liste (components/marqueur-etat.tsx). Mêmes mots partout.
 export const SENS_ETATS = {
   aVous: 'La cliente attend une réponse : c’est à vous.',
+  aConfirmer: 'La cliente a déjà sa réponse. Il reste un geste de votre côté, ou une réponse à donner à Futurlog.',
   prise: 'Vous avez pris la main : le service n’écrit plus à cette cliente.',
   attente: 'Une réponse est partie. Rien à faire tant que la cliente ne réécrit pas.',
   traitees: 'Le service s’en est chargé seul. Rien à faire.',
   reglees: 'Terminée. Rien à faire.',
   autre: 'Pas une question pour le SAV (notification, message sans demande). Rien à faire.',
   urgente: 'À traiter en premier : annulation, plainte ou délai.',
-  futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : on attend sa réponse. Quand il répond, la demande revient « À vous de répondre ».',
+  futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : on attend sa réponse. Quand il répond, la demande passe « À confirmer ».',
   nonLu: 'Un message de cette demande n’est pas encore lu dans Gmail. Ouvrir la demande ici le marque lu dans Gmail.',
 } as const;
 export const LEGENDE_ETATS = {
@@ -290,7 +294,7 @@ export const LEGENDE_ETATS = {
   titre: 'Que veulent dire les étiquettes\u00a0?',
   urgente: 'Urgente',
   // Couleurs, dites en mots pour qui ne les distingue pas.
-  couleurs: 'Bleu : à vous. Gris : on attend quelqu’un. Vert : fait par le service. Rouge : urgent.',
+  couleurs: 'Bleu : à vous. Orange : un geste à faire. Gris : on attend quelqu’un. Vert : fait par le service. Rouge : urgent.',
 } as const;
 
 // Mode d'un sujet : ce que fait le service.
@@ -882,6 +886,7 @@ export const DEMANDES = {
   chargement: 'Chargement des demandes',
   vide: {
     aVous: 'Aucune demande n’attend votre réponse.',
+    aConfirmer: 'Aucun geste à faire.',
     futurlog: 'Aucune demande n’attend Futurlog.',
     attente: 'Aucune demande n’attend une réponse de la cliente.',
     traitees: 'Le service n’a traité aucune demande pour l’instant.',
@@ -953,8 +958,9 @@ export const DEMANDES = {
   },
   // Une phrase sous le contrôle segmenté dit ce que veut dire l'onglet ouvert (lot « Demandes justes ») : chaque demande est dans un seul onglet.
   explications: {
-    aVous: 'Une réponse est attendue de vous.',
-    futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : sa réponse est attendue. Quand Futurlog répond, la demande revient dans « À vous de répondre ».',
+    aVous: 'La cliente attend une réponse.',
+    aConfirmer: 'La cliente a déjà sa réponse ; il reste un geste de votre côté (remboursement, facture, renvoi, vérification), ou une réponse à donner à Futurlog. Les mêmes demandes sont dans « À confirmer », avec de quoi répondre.',
+    futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : sa réponse est attendue. Quand Futurlog répond, la demande passe dans « À confirmer ».',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
     traitees: 'Le service s’en est chargé seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : vous voyez ce qu’il aurait fait.',
     reglees: 'Demandes closes ou marquées réglées.',
@@ -2306,6 +2312,28 @@ const EN_COURS: Readonly<Record<MotifClic, string>> = {
   sans_suite: 'Rien n’est fait pour l’instant.', texte_non_vu: 'Rien n’est fait pour l’instant.',
   ombre: 'Rien n’est fait pour l’instant.', envoi_coupe: 'Rien n’est fait pour l’instant.', disjoncteur_ouvert: 'Rien n’est fait pour l’instant.', mode_passage: 'Rien n’est fait pour l’instant.',
 };
+
+// Demandes répondues où il reste un geste (A-CONFIRMER-1225, components/demandes-a-confirmer.tsx), en tête de « À confirmer ».
+export const A_CONFIRMER = {
+  titre: 'Répondu, un geste reste à faire',
+  intro: 'La cliente a déjà une réponse du service, ou Futurlog attend la vôtre. Faites le geste, puis répondez d’ici ou cliquez « C’est fait ».',
+  illisible: 'Ces demandes n’ont pas pu être lues. Rechargez la page.',
+  nomEnCours: 'Recherche du nom',
+  aFaire: 'À faire :',
+  elleEcrit: 'La cliente écrit :',
+  aRepondu: (quand: string) => `Le service a répondu ${quand} :`,
+  reponseType: (nom: string) => `réponse type « ${nom} ».`,
+  repondre: 'Répondre à la cliente',
+  aideRepondre: 'La réponse part comme depuis la demande : la conversation est relue juste avant, et rien ne part si la cliente a écrit entre-temps.',
+  envoyer: 'Envoyer',
+  fait: 'C’est fait',
+  lienAujourdhui: (n: number) => `${n} demande${n > 1 ? 's' : ''} répondue${n > 1 ? 's' : ''}, un geste reste à faire`,
+  ouvrir: 'Ouvrir la demande',
+  repondreFuturlog: 'Répondre à Futurlog',
+  envoyerPreuves: 'Envoyer les preuves à Futurlog',
+  envoye: { planifie: 'Votre réponse est enregistrée : elle part dans quelques minutes.', attente_planifie: 'Votre réponse est enregistrée : elle part avec la prochaine tournée.' } as Record<string, string>,
+  regle: (n: number) => (n > 0 ? 'C’est noté : la demande est réglée.' : 'Rien n’a changé : la demande était déjà réglée.'),
+} as const;
 
 export const GESTE = {
   titrePage: 'À confirmer',

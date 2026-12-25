@@ -3,7 +3,7 @@
 // (filtre « Demandes non réglées », bilan par cliente, tri) est générée depuis STATUT_DE_GROUPE dans lib/demandes-base.ts : une seule définition.
 //
 //   aVous   « À vous de répondre » : une réponse est attendue de l'équipe ;
-//   enCours « En cours » : en attente de la cliente, ou traitée par le service ;
+//   enCours « En cours » : un geste à confirmer, en attente de la cliente ou de Futurlog, ou traitée par le service ;
 //   reglee  « Réglée » ;
 //   autre   « Autre demande » : aucune suite à donner (notification, message sans demande). Jamais comptée « en cours » ni « non réglée ».
 // « Non réglée » = aVous + enCours. Le `satisfies` rend l'exhaustivité obligatoire : un sixième groupe ne compile pas sans son statut.
@@ -13,9 +13,11 @@ import type { Famille } from './libelles.ts';
 export type Statut = 'aVous' | 'enCours' | 'reglee' | 'autre';
 
 export const STATUT_DE_GROUPE = {
-  aVous: 'aVous', futurlog: 'enCours', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre',
+  aVous: 'aVous', aConfirmer: 'enCours', futurlog: 'enCours', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre',
 } as const satisfies Record<GroupeDemandes, Statut>;
 
+// Une demande où l'équipe a quelque chose à faire : répondre à la cliente, ou un geste.
+export const attendLEquipe = (g: GroupeDemandes): boolean => g === 'aVous' || g === 'aConfirmer';
 export const estNonReglee = (g: GroupeDemandes): boolean => STATUT_DE_GROUPE[g] === 'aVous' || STATUT_DE_GROUPE[g] === 'enCours';
 export const GROUPES_NON_REGLES: readonly GroupeDemandes[] = (Object.keys(STATUT_DE_GROUPE) as GroupeDemandes[]).filter(estNonReglee);
 
@@ -54,13 +56,14 @@ export const comptesDesDemandes = (demandes: readonly { id: number }[], groupes:
 // --- Couleur d'un état (réunion du 17/12 : « les étiquettes d'état se lisent mal ») : UNE table pour tout l'outil (liste, par cliente, fiche, page
 // d'une demande, onglets, légende). La couleur dit QUI doit agir, toujours la même :
 //   à vous (action)           etat-brouillon (bleu, la couleur des liens et des actions) : « À vous de répondre », « Vous vous en occupez » ;
+//   un geste à faire           etat-attention (orange) : « À confirmer » ;
 //   on attend quelqu'un        etat-ombre (gris neutre) : la cliente, Futurlog ;
 //   fait par le service        etat-succes (vert) : « Traitée par le service » ;
 //   rien à faire               etat-clos (discret) : « Réglée », « Autre demande » ;
 //   urgent                     etat-echec (rouge, l'alerte), en plus de l'état, jamais à sa place.
 // Les familles sont des noms sémantiques de app/globals.css : la palette (jetons) peut changer sans toucher cette table.
 export const FAMILLE_GROUPE = {
-  aVous: 'etat-brouillon', futurlog: 'etat-ombre', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos',
+  aVous: 'etat-brouillon', aConfirmer: 'etat-attention', futurlog: 'etat-ombre', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos',
 } as const satisfies Record<GroupeDemandes, Famille>;
 export const FAMILLE_A_VOUS: Famille = FAMILLE_GROUPE.aVous;
 export const FAMILLE_ATTENTE: Famille = FAMILLE_GROUPE.attente;

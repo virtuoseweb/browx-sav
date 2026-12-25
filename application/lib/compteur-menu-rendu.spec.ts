@@ -10,6 +10,7 @@ import { trouverMotsInterdits } from './mots-equipe.ts';
 import './reglages-vue-fixture.ts';
 import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { gestes } from '../../store/schema-gestes.ts';
+import { dossiers } from '../../store/schema.ts';
 
 // Le vrai composant du menu (components/compteur-remboursements.tsx) et les vraies lectures du magasin (nombreAValider, nombreAConfirmer) ;
 // seule la base est remplacée : `base()` rend une base factice qui répond, rejette ou lève avant toute lecture.
@@ -20,9 +21,9 @@ registerHooks({
     : nextResolve(specifier, context)),
 });
 type Reponse = number | 'rejet';
-const baseFactice = (fiches: Reponse, actions: Reponse) => ({
+const baseFactice = (fiches: Reponse, actions: Reponse, demandes: Reponse = 0) => ({
   db: { select: () => ({ from: (t: unknown) => ({ where: async () => {
-    const r = t === fichesRemboursement ? fiches : t === gestes ? actions : 'rejet';
+    const r = t === fichesRemboursement ? fiches : t === gestes ? actions : t === dossiers ? demandes : 'rejet';
     if (r === 'rejet') throw new Error('lecture en échec');
     return [{ n: r }];
   } }) }) },
@@ -73,13 +74,21 @@ describe('« À confirmer » du menu : le composant monté par le layout, lectur
   it('rien à confirmer : aucune pastille', async () => {
     assert.equal(await rendreComposant(() => baseFactice(0, 0)), '');
   });
+  it('A-CONFIRMER-1225 : les demandes répondues où il reste un geste comptent ; leur lecture en échec se dit', async () => {
+    const h = await rendreComposant(() => baseFactice(2, 1, 4));
+    assert.match(h, /aria-hidden="true">7</);
+    assert.match(h, /2 remboursements à valider, 1 action à confirmer et 4 gestes à faire/);
+    const e = await rendreComposant(() => baseFactice(2, 1, 'rejet'));
+    assert.match(e, /aria-hidden="true">3 \?</);
+    assert.match(e, /les gestes à faire n’ont pas pu être comptés/);
+  });
   it('la lecture des actions rejette : « 2 ? » en famille échec, jamais « 2 » ni rien', async () => {
     const h = await rendreComposant(() => baseFactice(2, 'rejet'));
     assert.match(h, /class="compteur etat-echec"/);
     assert.match(h, /aria-hidden="true">2 \?</);
   });
   it('les deux lectures rejettent : « ? » en famille échec', async () => {
-    const h = await rendreComposant(() => baseFactice('rejet', 'rejet'));
+    const h = await rendreComposant(() => baseFactice('rejet', 'rejet', 'rejet'));
     assert.match(h, /class="compteur etat-echec"/);
     assert.match(h, /aria-hidden="true">\?</);
   });

@@ -87,6 +87,7 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
       derniereMarquee: demandes.derniereMarqueeEnBase, prise: demandes.priseEnBase, reponseDepuis: demandes.reponseDepuisEnBase, envoiIncertain: demandes.envoiIncertainEnBase,
       repondueDansGmail: demandes.repondueDansGmailEnBase, reponsePrevueEnAttente: demandes.reponsePrevueEnAttenteEnBase, ombreTraite: demandes.ombreTraiteEnBase,
       serviceEnvoiDepuis: demandes.serviceEnvoiDepuisEnBase, ticketService: demandes.ticketServiceEnBase, derniereAttente: demandes.derniereDecisionAttenteEnBase,
+      gesteEnAttente: demandes.gesteEnAttenteEnBase, repondueAvantLecture: demandes.repondueAvantLectureEnBase, merciEnDernier: demandes.merciEnDernierEnBase, serviceARepondu: demandes.serviceARepondu,
     }).from(s.dossiers);
     const parFil: Record<string, string> = {};
     for (const l of lignes) {

@@ -13,9 +13,9 @@ import { trouverMotsInterdits } from './mots-equipe.ts';
 const MAINTENANT = new Date('2026-11-15T14:00:00Z');
 
 describe('statut d’une demande', () => {
-  it('cinq groupes, quatre statuts ; non réglées = à vous + en attente + traitées, jamais « autre »', () => {
-    assert.deepEqual(STATUT_DE_GROUPE, { aVous: 'aVous', futurlog: 'enCours', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre' });
-    assert.deepEqual([...GROUPES_NON_REGLES], ['aVous', 'futurlog', 'attente', 'traitees']);
+  it('sept groupes, quatre statuts ; non réglées = à vous + à confirmer + en attente + traitées, jamais « autre »', () => {
+    assert.deepEqual(STATUT_DE_GROUPE, { aVous: 'aVous', aConfirmer: 'enCours', futurlog: 'enCours', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre' });
+    assert.deepEqual([...GROUPES_NON_REGLES], ['aVous', 'aConfirmer', 'futurlog', 'attente', 'traitees']);
   });
   it('comptes depuis les groupes, somme et non réglées', () => {
     const a = comptesDepuisGroupes(['aVous', 'attente', 'traitees', 'reglees', 'autre', 'aVous']);
@@ -69,7 +69,7 @@ describe('SQL du filtre « Demandes non réglées »', () => {
     assert.match(t, /inner join \(with "e" as materialized \(select "dossiers"\."id" as "id", /);
     assert.match(t, /from "dossiers" where not /);
     assert.doesNotMatch(t, /from "dossiers" "/, 'jamais d’alias : les fragments nomment "dossiers"');
-    assert.match(t, /count\(\*\) filter \(where "groupe" in \('aVous', 'futurlog', 'attente', 'traitees'\)\) as "nr" from "e" group by "cle"/);
+    assert.match(t, /count\(\*\) filter \(where "groupe" in \('aVous', 'aConfirmer', 'futurlog', 'attente', 'traitees'\)\) as "nr" from "e" group by "cle"/);
     assert.match(t, /"etx"\."id" = "dossiers"\."id"/);
   });
   it('le filtre entre dans la liste, les comptes des onglets et les clientes du segment ; absent, le SQL d’avant', () => {

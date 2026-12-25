@@ -404,6 +404,7 @@
    jetons de app/globals.css (aucun jeton redéfini ici). --- */
 .dm-onglet-pastille { flex: none; width: 8px; height: 8px; margin-right: var(--e-2); border-radius: 50%; background: var(--hairline-strong); }
 .dm-onglet-pastille[data-famille='etat-brouillon'] { background: var(--link); }
+.dm-onglet-pastille[data-famille='etat-attention'] { background: var(--warning); }
 .dm-onglet-pastille[data-famille='etat-ombre'] { background: var(--mute); }
 .dm-onglet-pastille[data-famille='etat-succes'] { background: var(--success); }
 .dm-onglet-pastille[data-famille='etat-echec'] { background: var(--error); }
@@ -516,3 +517,11 @@
 .dm-produit .champ-case { flex: 1 1 14rem; min-width: 0; display: flex; align-items: flex-start; gap: var(--e-2); overflow-wrap: anywhere; }
 .dm-quantite { width: 5rem; }
 .dm-repere { margin-inline-start: var(--e-2); }
+
+/* « À confirmer », demandes répondues où il reste un geste (A-CONFIRMER-1225, components/demandes-a-confirmer.tsx) : les gestes sur une rangée ; « Répondre » ouvert prend
+   toute la largeur, sous les autres. */
+.ac-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.ac-repondre > summary { width: fit-content; cursor: pointer; list-style: none; }
+.ac-repondre > summary::-webkit-details-marker { display: none; }
+.ac-repondre[open] { flex-basis: 100%; order: 1; }
+.ac-repondre[open] > summary { margin-bottom: var(--e-3); }

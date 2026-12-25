@@ -4,6 +4,7 @@
 // Noms : rendu d'abord sur la clé de base, noms en squelette ; puis, Shopify lu, avec les noms et la clé de la commande citée, qui peut réunir deux
 // cartes. Le compte et l'avis de borne sont rendus avec les cartes, jamais avant : ils disent toujours ce que montrent les cartes.
 // Jamais l'empreinte ni l'identifiant à l'écran, en attribut ou en clé React (la clé d'une carte est sa première demande).
+import { attendLEquipe } from '../lib/demandes-etat.ts';
 import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
 import { etiquetteSujet } from '../lib/perimetre.ts';
 import { Suspense } from 'react';
@@ -50,7 +51,7 @@ function Demande({ d, maintenant, traitements }: { d: LigneDemandeCliente; maint
         <time className="dc-quand" dateTime={(d.repondueLe ?? d.recuLe).toISOString()} title={titreDate(d.recuSource, d.repondueLe ?? null)} data-date-source={d.repondueLe ? 'reponse' : d.recuSource}>{dateAffichee(d.recuLe, d.recuSource, maintenant, d.repondueLe ?? null)}</time>
         <span className="dc-sujet">{sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(d.sujet)} /></span>
         {d.commande !== null ? <span className="dc-commande code">{d.commande}</span> : <span className="dc-commande caption secondaire">{P.sansCommande}</span>}
-        <span className="dc-etat">{d.urgente === true && d.groupe === 'aVous' && <MarqueurUrgente />}<MarqueurEtat groupe={d.groupe} prise={d.prise} /></span>
+        <span className="dc-etat">{d.urgente === true && attendLEquipe(d.groupe) && <MarqueurUrgente />}<MarqueurEtat groupe={d.groupe} prise={d.prise} /></span>
         {traitements !== undefined && <LigneTraitement t={traitements.get(d.id)} maintenant={maintenant} />}
       </Link>
     </li>

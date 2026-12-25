@@ -3,6 +3,7 @@
 // - regler_attente : l'équipe a répondu en dernier et la cliente ne répond plus depuis JOURS_SANS_NOUVELLE jours : « passer en Réglée ? » ;
 // - cliente_reecrit : la cliente a réécrit après une réponse de l'équipe dans Gmail, sans réponse depuis ;
 // - rappel_a_vous : des demandes attendent une réponse depuis plus de JOURS_RAPPEL jours (une notification par jour) ;
+// - rappel_gestes : des demandes déjà répondues attendent un geste depuis plus de JOURS_RAPPEL jours (A-CONFIRMER-1225) ;
 // - vieilles_a_vous : des demandes attendent depuis plus de JOURS_ANCIENNES jours : à relire, puis régler en une fois celles qui sont finies.
 // - urgente : une demande à vous avec une plainte, une menace ou un signalement (decisions.urgente), ou une cliente qui a écrit deux fois sans réponse.
 // Urgence et catégorie (Brow.X, 2026-12-17, « au lieu qu'on voit toutes les notifications […] urgent ou peut attendre » ; critères pas encore donnés,
@@ -15,6 +16,7 @@ import { notificationsDejaEcartees } from '../../store/regler-demandes.ts';
 import { alertes, dossiers } from '../../store/schema.ts';
 import { clienteApresReponseGmailEnBase, dateDemandeEnBase, exclueEnBase, groupeEnBase, repondueLeEnBase, routeurSql, sujetsDesDossiers } from './demandes-base.ts';
 import { sujetAffiche } from './demandes.ts';
+import { gestesAnciens } from './a-confirmer.ts';
 
 export const JOURS_SANS_NOUVELLE = 7;
 export const JOURS_RAPPEL = 2;
@@ -22,7 +24,7 @@ export const JOURS_ANCIENNES = 30;
 const JOUR = 86_400_000;
 const LIMITE = 50;
 
-export type TypeNotification = 'regler_attente' | 'cliente_reecrit' | 'rappel_a_vous' | 'vieilles_a_vous' | 'urgente' | 'technique';
+export type TypeNotification = 'regler_attente' | 'cliente_reecrit' | 'rappel_a_vous' | 'rappel_gestes' | 'vieilles_a_vous' | 'urgente' | 'technique';
 export type Urgence = 'urgent' | 'a_traiter' | 'info';
 export type CategorieNotification = 'clientes' | 'rappels' | 'a_clore' | 'technique';
 export const URGENCES: Record<Urgence, string> = { urgent: 'Urgent', a_traiter: 'À traiter', info: 'Pour info' };
@@ -31,6 +33,7 @@ export const CLASSEMENT: Record<TypeNotification, { urgence: Urgence; categorie:
   urgente: { urgence: 'urgent', categorie: 'clientes' },
   cliente_reecrit: { urgence: 'urgent', categorie: 'clientes' },
   rappel_a_vous: { urgence: 'a_traiter', categorie: 'rappels' },
+  rappel_gestes: { urgence: 'a_traiter', categorie: 'rappels' },
   vieilles_a_vous: { urgence: 'a_traiter', categorie: 'rappels' },
   regler_attente: { urgence: 'info', categorie: 'a_clore' },
   technique: { urgence: 'info', categorie: 'technique' },
@@ -59,7 +62,8 @@ const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)
 export async function notificationsEquipe(db: Pick<Db, 'select'>, maintenant: Date): Promise<NotificationEquipe[]> {
   const groupe = groupeEnBase(maintenant);
   const ouvert = sql`not ${exclueEnBase}`;
-  const [attente, reecrit, aVous, urgentes] = await Promise.all([
+  const [gestes, attente, reecrit, aVous, urgentes] = await Promise.all([
+    gestesAnciens(db, maintenant, new Date(maintenant.getTime() - JOURS_RAPPEL * JOUR)),
     db.select({ id: dossiers.id, le: repondueLeEnBase.mapWith(enDate) }).from(dossiers)
       .where(and(ouvert, sql`${groupe} = 'attente'`, sql`${repondueLeEnBase} < ${new Date(maintenant.getTime() - JOURS_SANS_NOUVELLE * JOUR).toISOString()}::timestamptz`))
       .orderBy(asc(repondueLeEnBase)).limit(LIMITE),
@@ -68,7 +72,7 @@ export async function notificationsEquipe(db: Pick<Db, 'select'>, maintenant: Da
     db.select({ id: dossiers.id, le: dateDemandeEnBase.mapWith(enDate) }).from(dossiers)
       .where(and(ouvert, sql`${groupe} = 'aVous'`, sql`${dateDemandeEnBase} < ${new Date(maintenant.getTime() - JOURS_RAPPEL * JOUR).toISOString()}::timestamptz`)).orderBy(asc(dateDemandeEnBase)).limit(500),
     db.select({ id: dossiers.id, le: dateDemandeEnBase.mapWith(enDate), signalee: sql<boolean>`${signaleeEnBase}` }).from(dossiers)
-      .where(and(ouvert, sql`${groupe} = 'aVous'`, sql`(${signaleeEnBase} or ${relanceeEnBase})`)).orderBy(asc(dateDemandeEnBase)).limit(LIMITE),
+      .where(and(ouvert, sql`((${groupe} = 'aVous' and (${signaleeEnBase} or ${relanceeEnBase})) or (${groupe} = 'aConfirmer' and ${signaleeEnBase}))`)).orderBy(asc(dateDemandeEnBase)).limit(LIMITE),
   ]);
   const dejaReecrit = new Set(reecrit.map((x) => x.id));
   const urgentesSeules = urgentes.filter((x) => !dejaReecrit.has(x.id));
@@ -89,6 +93,10 @@ export async function notificationsEquipe(db: Pick<Db, 'select'>, maintenant: Da
     ...(recentes.length === 0 ? [] : [{
       cle: `rappel_a_vous:0:${jour(maintenant)}`, type: 'rappel_a_vous' as const, dossier: null, dossiers: [], le: recentes[0]!.le, lien: '/',
       phrase: `${recentes.length} ${recentes.length === 1 ? 'demande attend' : 'demandes attendent'} une réponse depuis plus de ${JOURS_RAPPEL} jours.`,
+    }]),
+    ...(gestes === null ? [] : [{
+      cle: `rappel_gestes:0:${jour(maintenant)}`, type: 'rappel_gestes' as const, dossier: null, dossiers: [], le: gestes.le, lien: '/remboursements',
+      phrase: `${gestes.n} ${gestes.n === 1 ? 'demande répondue attend' : 'demandes répondues attendent'} un geste de votre part depuis plus de ${JOURS_RAPPEL} jours.`,
     }]),
     ...(anciennes.length === 0 ? [] : [{
       cle: `vieilles_a_vous:0:${jour(maintenant)}`, type: 'vieilles_a_vous' as const, dossier: null, dossiers: anciennes.map((x) => x.id), le: anciennes[0]!.le, lien: '/notifications/anciennes',
