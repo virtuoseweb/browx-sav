@@ -219,9 +219,11 @@ export const ETATS_DEMANDE: Record<EtatDemande, string> = {
 };
 // Cinq groupes, chacun défini par une règle (lib/demandes-base.ts, groupeDemande) : aucun « reste » caché. `autre` : ce qu'aucune règle des quatre
 // premiers ne prend (aucune suite à donner, aucun traitement du service) ; il se voit dans la liste dès qu'il n'est pas vide.
-export type GroupeDemandes = 'aVous' | 'futurlog' | 'attente' | 'traitees' | 'reglees' | 'autre';
+export type GroupeDemandes = 'aVous' | 'aConfirmer' | 'futurlog' | 'attente' | 'traitees' | 'reglees' | 'autre';
 export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
+  // A-CONFIRMER-1225 : la cliente a sa réponse ; il reste un geste de l'équipe, ou une réponse à Futurlog. Le même nom que l'écran où il se fait.
+  aConfirmer: 'À confirmer',
   // Réunion du 21/12 : un ticket ou une réclamation attend Futurlog (ou l'équipe vient de lui écrire) : qui doit agir, comme les autres libellés.
   futurlog: 'À Futurlog de répondre',
   // Réunion du 17/12 : « En attente de la cliente » se lisait aussi « la cliente attend » ; le libellé dit qui doit agir, comme « À vous de répondre ».
@@ -233,6 +235,7 @@ export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
 // État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
 export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
+  aConfirmer: GROUPES_DEMANDES.aConfirmer,
   futurlog: GROUPES_DEMANDES.futurlog,
   attente: GROUPES_DEMANDES.attente,
   traitees: 'Traitée par le service',
@@ -276,13 +279,14 @@ export function bilanEtat(c: { aVous: number; enCours: number; reglees: number; 
 // qui dit qui doit agir, en infobulle de chaque étiquette et dans la légende repliable de la liste (components/marqueur-etat.tsx). Mêmes mots partout.
 export const SENS_ETATS = {
   aVous: 'La cliente attend une réponse : c’est à vous.',
+  aConfirmer: 'La cliente a déjà sa réponse. Il reste un geste de votre côté, ou une réponse à donner à Futurlog.',
   prise: 'Vous avez pris la main : le service n’écrit plus à cette cliente.',
   attente: 'Une réponse est partie. Rien à faire tant que la cliente ne réécrit pas.',
   traitees: 'Le service s’en est chargé seul. Rien à faire.',
   reglees: 'Terminée. Rien à faire.',
   autre: 'Pas une question pour le SAV (notification, message sans demande). Rien à faire.',
   urgente: 'À traiter en premier : annulation, plainte ou délai.',
-  futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : on attend sa réponse. Quand il répond, la demande revient « À vous de répondre ».',
+  futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : on attend sa réponse. Quand il répond, la demande passe « À confirmer ».',
   nonLu: 'Un message de cette demande n’est pas encore lu dans Gmail. Ouvrir la demande ici le marque lu dans Gmail.',
 } as const;
 export const LEGENDE_ETATS = {
@@ -290,7 +294,7 @@ export const LEGENDE_ETATS = {
   titre: 'Que veulent dire les étiquettes\u00a0?',
   urgente: 'Urgente',
   // Couleurs, dites en mots pour qui ne les distingue pas.
-  couleurs: 'Bleu : à vous. Gris : on attend quelqu’un. Vert : fait par le service. Rouge : urgent.',
+  couleurs: 'Bleu : à vous. Orange : un geste à faire. Gris : on attend quelqu’un. Vert : fait par le service. Rouge : urgent.',
 } as const;
 
 // Mode d'un sujet : ce que fait le service.
@@ -882,6 +886,7 @@ export const DEMANDES = {
   chargement: 'Chargement des demandes',
   vide: {
     aVous: 'Aucune demande n’attend votre réponse.',
+    aConfirmer: 'Aucun geste à faire.',
     futurlog: 'Aucune demande n’attend Futurlog.',
     attente: 'Aucune demande n’attend une réponse de la cliente.',
     traitees: 'Le service n’a traité aucune demande pour l’instant.',
@@ -953,8 +958,9 @@ export const DEMANDES = {
   },
   // Une phrase sous le contrôle segmenté dit ce que veut dire l'onglet ouvert (lot « Demandes justes ») : chaque demande est dans un seul onglet.
   explications: {
-    aVous: 'Une réponse est attendue de vous.',
-    futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : sa réponse est attendue. Quand Futurlog répond, la demande revient dans « À vous de répondre ».',
+    aVous: 'La cliente attend une réponse.',
+    aConfirmer: 'La cliente a déjà sa réponse ; il reste un geste de votre côté (remboursement, facture, renvoi, vérification), ou une réponse à donner à Futurlog. Les mêmes demandes sont dans « À confirmer », avec de quoi répondre.',
+    futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : sa réponse est attendue. Quand Futurlog répond, la demande passe dans « À confirmer ».',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
     traitees: 'Le service s’en est chargé seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : vous voyez ce qu’il aurait fait.',
     reglees: 'Demandes closes ou marquées réglées.',
@@ -2100,6 +2106,11 @@ export const REMBOURSEMENT = {
   // REMBOURSEMENT-EQUIPE-1219 : fiche née du bouton « Rembourser » d'une demande ; aucune réponse ne part seule à la cliente.
   demandeePar: (par: string, motif: string) => `Demandé par ${par} : ${motif}`,
   reponseAEcrire: 'Le service n’écrit rien à la cliente pour ce remboursement : la réponse reste à écrire par vous.',
+  // REMBOURSER-ET-PREVENIR-1225 : la réponse vue avant « Je valide », envoyée une fois le remboursement fait et relu.
+  prevenir: 'Prévenir la cliente par e-mail dès que le remboursement est fait',
+  texteReponse: 'E-mail à la cliente',
+  aideReponse: 'Il part tout seul une fois le remboursement vérifié dans Shopify, jamais avant. Si la cliente écrit entre-temps, ou si la somme n’est pas celle prévue, il ne part pas et la demande vous revient.',
+  reponseLiee: { en_attente: 'E-mail prêt : il part à la cliente dès que le remboursement est vérifié dans Shopify.', partie: 'La cliente a été prévenue par e-mail.' },
   manque: {
     total_paye: 'le total payé', port_initial: 'les frais de port payés', produits: 'le prix des produits', frais_retour_pays: 'les frais de retour du pays',
     prix_ligne: 'le prix du produit', difference_prix: 'la différence de prix', ligne_expedition: 'les frais de livraison express',
@@ -2152,7 +2163,7 @@ export const REMBOURSEMENT = {
   // H13 : le service rembourse lui-même une fiche née de son annulation, quand Simon a posé la preuve et les plafonds (lib/gestes-ecran.ts modeRemboursement).
   serviceAuClic: (montant: string) => `Après votre clic, le service rembourse ${montant} dans Shopify, une seule fois, sans rien faire d’autre. Juste avant, il relit la commande : au moindre écart, rien n’est remboursé et la fiche vous revient.`,
   serviceSeul: (montant: string) => `Le service rembourse ${montant} dans Shopify seul, une seule fois, au prochain créneau ou dès que la limite du jour le permet. Juste avant, il relit la commande : au moindre écart, la fiche vous revient. Vous pouvez le refuser ou le clore avant.`,
-  serviceVaRembourser: (montant: string) => `Le service rembourse ${montant} dans Shopify au prochain créneau, une seule fois. Ne le faites pas vous-même : annulez plutôt votre validation si besoin. Au moindre écart relu dans Shopify, la fiche vous revient ici.`,
+  serviceVaRembourser: (montant: string) => `Le service rembourse ${montant} dans Shopify dans les minutes qui suivent, une seule fois. Ne le faites pas vous-même : annulez plutôt votre validation si besoin. Au moindre écart relu dans Shopify, la fiche vous revient ici.`,
   // Revue de H13 : état d'une fiche validée que le service rembourse (jamais « À faire dans Shopify » à côté de « Ne le faites pas vous-même »).
   etatParLeService: 'Validé, le service rembourse',
   // Revue de H13 : la relecture juste avant le remboursement a refusé ; la fiche revient à une personne pour toujours (lib/gestes-ecran.ts `rendue`).
@@ -2199,7 +2210,13 @@ export const REMBOURSEMENT = {
     confirmation_annulation: { texte: 'Cochez la confirmation avant d’annuler.', erreur: true },
     confirmation_sans_objet: { texte: 'Cochez la confirmation avant de clore.', erreur: true },
     // Lot D : relecture de ce qui est déjà remboursé dans Shopify, juste avant le geste.
-    validee_service: { texte: 'Remboursement validé. Le service le fait dans Shopify au prochain créneau : ne le faites pas vous-même.', erreur: false },
+    validee_service: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent : ne le faites pas vous-même.', erreur: false },
+    validee_service_reponse: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent, puis l’e-mail part à la cliente. Vous n’avez rien d’autre à faire.', erreur: false },
+    validee_service_sans_reponse: { texte: 'Remboursement validé : le service le fait dans Shopify dans les minutes qui suivent. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
+    validee_reponse: { texte: 'Remboursement validé. Faites-le maintenant dans Shopify, puis cliquez « Je l’ai fait dans Shopify » : l’e-mail partira à la cliente.', erreur: false },
+    validee_sans_reponse: { texte: 'Remboursement validé : faites-le maintenant dans Shopify. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
+    faite_reponse: { texte: 'C’est noté : le remboursement est vérifié dans Shopify. L’e-mail part à la cliente dans quelques minutes.', erreur: false },
+    faite_non_relue_reponse: { texte: 'C’est noté, mais Shopify n’a pas pu être relu : l’e-mail à la cliente ne partira pas tout seul. Écrivez-lui depuis sa demande.', erreur: true },
     validee_non_relue: { texte: 'Remboursement validé. Shopify n’a pas pu être relu : vérifiez ce qui est déjà remboursé avant de le faire.', erreur: false },
     faite_non_relue: { texte: 'C’est noté. Shopify n’a pas pu être relu : le remboursement n’a pas été vérifié.', erreur: false },
     perimee: { texte: 'Quelque chose a été remboursé depuis la préparation de ce remboursement. Vérifiez la commande dans Shopify : refusez ce remboursement, ou indiquez qu’il n’a plus lieu d’être.', erreur: true },
@@ -2226,14 +2243,20 @@ export const REMBOURSER_EQUIPE = {
   confirme: (montant: string, commande: string) => `Je confirme : rembourser ${montant} sur la commande ${commande}`,
   confirmeSansMontant: (commande: string) => `Je confirme : rembourser ce montant sur la commande ${commande}`,
   envoyer: 'Préparer le remboursement',
-  suite: 'Le remboursement devient une fiche à valider, plus bas. Rien n’est remboursé avant « Je valide ». Le service n’écrit rien à la cliente : la réponse reste à écrire par vous.',
+  // REMBOURSER-ET-PREVENIR-1225 : en une étape, depuis « À confirmer ».
+  envoyerDirect: 'Rembourser et prévenir la cliente',
+  envoyerDirectSansReponse: 'Rembourser',
+  motifDirect: 'Demande de la cliente',
+  suiteDirecte: 'Le service relit la commande, rembourse exactement ce montant dans Shopify, une seule fois, puis envoie l’e-mail. Si le remboursement par le service est coupé dans Réglages, la fiche vous dit de le faire dans Shopify.',
+  suite: 'Le remboursement devient une fiche à valider, plus bas. Rien n’est remboursé avant « Je valide ». L’e-mail à la cliente se relit sur cette fiche, avant de valider.',
   retours: {
-    creee: { texte: 'Remboursement préparé : il attend « Je valide » sur sa fiche, plus bas. La réponse à la cliente reste à écrire par vous.', erreur: false },
-    requalifiee: { texte: 'Remboursement préparé sur la fiche déjà ouverte pour cette commande : il attend « Je valide ». La réponse à la cliente reste à écrire par vous.', erreur: false },
+    creee: { texte: 'Remboursement préparé : il attend « Je valide » sur sa fiche, plus bas, avec l’e-mail à la cliente.', erreur: false },
+    requalifiee: { texte: 'Remboursement préparé sur la fiche déjà ouverte pour cette commande : il attend « Je valide », avec l’e-mail à la cliente.', erreur: false },
     fiche_ouverte: { texte: 'Un remboursement est déjà ouvert pour cette commande. Validez-le, refusez-le ou fermez-le d’abord.', erreur: true },
     confirmation_requise: { texte: 'Cochez la confirmation du montant avant de préparer le remboursement.', erreur: true },
     montant_invalide: { texte: 'Écrivez un montant en euros, par exemple 12,50.', erreur: true },
     depasse_le_reste: { texte: 'Ce montant dépasse ce qui reste à rembourser sur la commande.', erreur: true },
+    restant_change: { texte: 'Rien n’a été fait : la commande a déjà été remboursée, en tout ou partie, depuis l’ouverture de la page. Vérifiez le reste à rembourser avant de recommencer.', erreur: true },
     restant_inconnu: { texte: 'Shopify n’a pas pu être relu : rien n’est préparé. Réessayez plus tard.', erreur: true },
     devise: { texte: 'La cliente a payé dans une autre devise que l’euro : remboursez-la dans Shopify.', erreur: true },
     non_payee: { texte: 'La commande n’est pas payée, ou déjà remboursée en totalité : rien n’est préparé.', erreur: true },
@@ -2306,6 +2329,34 @@ const EN_COURS: Readonly<Record<MotifClic, string>> = {
   sans_suite: 'Rien n’est fait pour l’instant.', texte_non_vu: 'Rien n’est fait pour l’instant.',
   ombre: 'Rien n’est fait pour l’instant.', envoi_coupe: 'Rien n’est fait pour l’instant.', disjoncteur_ouvert: 'Rien n’est fait pour l’instant.', mode_passage: 'Rien n’est fait pour l’instant.',
 };
+
+// Demandes répondues où il reste un geste (A-CONFIRMER-1225, components/demandes-a-confirmer.tsx), en tête de « À confirmer ».
+export const A_CONFIRMER = {
+  titre: 'Répondu, un geste reste à faire',
+  intro: 'La cliente a déjà une réponse du service, ou Futurlog attend la vôtre. Faites le geste, puis envoyez la réponse déjà écrite. « C’est fait, sans écrire » range la demande sans prévenir la cliente.',
+  illisible: 'Ces demandes n’ont pas pu être lues. Rechargez la page.',
+  nomEnCours: 'Recherche du nom',
+  aFaire: 'À faire :',
+  elleEcrit: 'La cliente écrit :',
+  aRepondu: (quand: string) => `Le service a répondu ${quand} :`,
+  reponseType: (nom: string) => `réponse type « ${nom} ».`,
+  repondre: 'Répondre à la cliente',
+  dejaRembourse: (montant: string | null, le: string) => `Remboursement fait ${le}${montant === null ? '' : ` : ${montant}`}. Dites-le à la cliente, ou rangez la demande.`,
+  reponseTypeChoix: 'Réponse type',
+  reponseLibre: 'Écrire moi-même',
+  rembourser: 'Rembourser',
+  reclamation: 'Voir la réclamation Futurlog',
+  shopify: 'Ouvrir dans Shopify',
+  aideRepondre: 'Faites d’abord ce que l’e-mail annonce. La réponse part comme depuis la demande : la conversation est relue juste avant, et rien ne part si la cliente a écrit entre-temps.',
+  envoyer: 'Envoyer',
+  fait: 'C’est fait, sans écrire',
+  lienAujourdhui: (n: number) => `${n} demande${n > 1 ? 's' : ''} répondue${n > 1 ? 's' : ''}, un geste reste à faire`,
+  ouvrir: 'Ouvrir la demande',
+  repondreFuturlog: 'Répondre à Futurlog',
+  envoyerPreuves: 'Envoyer les preuves à Futurlog',
+  envoye: { planifie: 'Votre réponse est enregistrée : elle part dans quelques minutes.', attente_planifie: 'Votre réponse est enregistrée : elle part avec la prochaine tournée.' } as Record<string, string>,
+  regle: (n: number) => (n > 0 ? 'C’est noté : la demande est réglée.' : 'Rien n’a changé : la demande était déjà réglée.'),
+} as const;
 
 export const GESTE = {
   titrePage: 'À confirmer',

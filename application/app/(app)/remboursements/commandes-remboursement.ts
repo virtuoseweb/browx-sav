@@ -1,7 +1,9 @@
 'use server';
 // Server Actions de la fiche de feu vert du remboursement (H9, tranche 5 ; store/remboursements.ts). Session relue côté serveur, ouvertes à toute
 // personne autorisée (équipe ou administration) ; hors liste : renvoi vers /connexion avant toute lecture de la base.
-// - « Je valide ce remboursement » : case de confirmation exigée, auteur et heure gardés ; n'exécute rien dans Shopify.
+// - « Je valide ce remboursement » : case de confirmation exigée, auteur et heure gardés. L'application n'appelle pas Shopify : le service le fait dans le passage lancé au clic, ou la
+//   personne le fait elle-même, selon les réglages. La réponse vue part ensuite toute seule (REMBOURSER-ET-PREVENIR-1225, lib/reponse-remboursement.ts).
+// - « Rembourser et prévenir la cliente » : montant saisi et validé d'un seul clic (À confirmer).
 // - « Je refuse » : motif obligatoire (3 à 500 caractères), auteur et heure gardés.
 // - « Je l'ai fait dans Shopify » : seulement après la validation.
 // - « Annuler ma validation » (lot C) : seulement une fiche validée pas encore faite, case « rien remboursé » exigée ; journalisé. Réservé à la
@@ -28,6 +30,8 @@ import { lireMontantsShopify } from '../../../lib/lecture-directe.ts';
 import type { IssueGeste } from '../../../../store/remboursements.ts';
 import { parLeService } from '../../../lib/gestes-ecran.ts';
 import { modesDesFiches } from '../../../lib/gestes-page.ts';
+import { annulerReponseFiche, preparerReponseFiche, reponseEnAttente } from '../../../lib/reponse-remboursement.ts';
+import { preparerFicheEquipe } from '../../../lib/rembourser-equipe.ts';
 
 async function membre(): Promise<{ adresse: string; admin: boolean }> {
   const session = await auth();
@@ -74,22 +78,46 @@ async function sommeRelue(id: number): Promise<number | null> {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
 }
 
+// REMBOURSER-ET-PREVENIR-1225 : une fois la fiche validée, la réponse que la personne a vue est préparée et attend le remboursement ; quand le service rembourse, un passage part tout
+// de suite (rembourser, relire, puis envoyer). Réponse refusée (conversation changée, Gmail muet…) : le remboursement reste validé, l'écran dit d'écrire à la cliente.
+async function valider(f: FormData, id: number, auteur: string): Promise<IssueGeste | string> {
+  const { db } = base();
+  const relu = await sommeRelue(id);
+  const r = await validerFiche(db, { id, auteur, le: new Date(), relu });
+  if (!r.ok) return r;
+  const reponse = await preparerReponseFiche(db, f, { auteur, ficheId: id, dossierId: r.fiche.dossierId });
+  // Revue H13 : fiche que le service rembourse (lib/gestes-ecran.ts modeRemboursement, mêmes réglages que la fiche) : jamais « faites-le dans
+  // Shopify », qui ferait rembourser deux fois.
+  if (parLeService((await modesDesFiches(db, [r.fiche])).get(id)?.mode ?? 'personne')) {
+    await lancerManuels(auteur);
+    return reponse === 'prete' ? 'validee_service_reponse' : reponse === 'refusee' ? 'validee_service_sans_reponse' : 'validee_service';
+  }
+  if (reponse === 'refusee') return 'validee_sans_reponse';
+  if (relu === null || r.fiche.dejaRembourseCentimes === null) return 'validee_non_relue';
+  return reponse === 'prete' ? 'validee_reponse' : r;
+}
+
 export async function validerRemboursement(f: FormData): Promise<void> {
-  await geste(f, async (id, auteur) => {
-    if (champ(f, 'confirme') !== 'oui') return 'confirmation_requise';
-    const relu = await sommeRelue(id);
-    const r = await validerFiche(base().db, { id, auteur, le: new Date(), relu });
-    // Revue H13 : fiche que le service rembourse (lib/gestes-ecran.ts modeRemboursement, mêmes réglages que la fiche) : jamais « faites-le dans
-    // Shopify », qui ferait rembourser deux fois.
-    if (r.ok && parLeService((await modesDesFiches(base().db, [r.fiche])).get(id)?.mode ?? 'personne')) return 'validee_service';
-    return r.ok && (relu === null || r.fiche.dejaRembourseCentimes === null) ? 'validee_non_relue' : r;
-  }, 'validee');
+  await geste(f, async (id, auteur) => (champ(f, 'confirme') !== 'oui' ? 'confirmation_requise' : valider(f, id, auteur)), 'validee');
+}
+
+// « Rembourser et prévenir la cliente » (À confirmer) : montant et motif saisis, case qui nomme le montant, texte vu ; la fiche est créée puis validée par ce même clic.
+export async function rembourserEtPrevenir(f: FormData): Promise<void> {
+  const { adresse: auteur } = await membre();
+  const retour = retourDe(f);
+  const dossierId = entier(f, 'dossier');
+  if (dossierId === null) redirect(retour);
+  const { code, ficheId } = await preparerFicheEquipe(() => base().db, f, auteur, dossierId);
+  if (ficheId === null) redirect(`${retour}?rembourser=${code}`);
+  const v = await valider(f, ficheId, auteur);
+  revalidatePath('/', 'layout');
+  redirect(`${retour}?remboursement=${typeof v === 'string' ? v : codeDe(v, 'validee')}`); // hors de tout try : redirect lève NEXT_REDIRECT
 }
 
 export async function refuserRemboursement(f: FormData): Promise<void> {
-  await geste(f, (id, auteur) => {
+  await geste(f, async (id, auteur) => {
     const motif = champ(f, 'motif');
-    return motifRefus(motif) === null ? 'motif_invalide' : refuserFiche(base().db, { id, auteur, motif, le: new Date() });
+    return motifRefus(motif) === null ? 'motif_invalide' : sansReponse(id, auteur, await refuserFiche(base().db, { id, auteur, motif, le: new Date() }));
   }, 'refusee');
 }
 
@@ -101,9 +129,17 @@ export async function remboursementFait(f: FormData): Promise<void> {
   await geste(f, async (id, auteur) => {
     const relu = await sommeRelue(id);
     const r = await marquerFaite(base().db, { id, auteur, le: new Date(), relu });
-    if (r.ok && await annulationFaiteDeFiche(base().db, r.fiche) !== null) await lancerManuels(auteur);
-    return r.ok && (relu === null || r.fiche.dejaRembourseCentimes === null) ? 'faite_non_relue' : r;
+    const attend = r.ok && await reponseEnAttente(base().db, id);
+    if (r.ok && (attend || await annulationFaiteDeFiche(base().db, r.fiche) !== null)) await lancerManuels(auteur);
+    if (r.ok && (relu === null || r.fiche.dejaRembourseCentimes === null)) return attend ? 'faite_non_relue_reponse' : 'faite_non_relue';
+    return attend ? 'faite_reponse' : r;
   }, 'faite');
+}
+
+// Plus de remboursement à annoncer : la réponse qui l'attendait est annulée avec lui.
+async function sansReponse(id: number, auteur: string, r: IssueGeste): Promise<IssueGeste> {
+  if (r.ok) await annulerReponseFiche(base().db, { auteur, ficheId: id });
+  return r;
 }
 
 async function lancerManuels(auteur: string): Promise<void> {
@@ -116,9 +152,9 @@ async function lancerManuels(auteur: string): Promise<void> {
 }
 
 export async function annulerValidationRemboursement(f: FormData): Promise<void> {
-  await geste(f, (id, auteur, admin) => (champ(f, 'confirme') !== 'oui' ? 'confirmation_annulation' : annulerValidation(base().db, { id, auteur, admin, le: new Date() })), 'validation_annulee');
+  await geste(f, (id, auteur, admin) => (champ(f, 'confirme') !== 'oui' ? 'confirmation_annulation' : annulerValidation(base().db, { id, auteur, admin, le: new Date() }).then((r) => sansReponse(id, auteur, r))), 'validation_annulee');
 }
 
 export async function remboursementSansObjet(f: FormData): Promise<void> {
-  await geste(f, (id, auteur, admin) => (champ(f, 'confirme') !== 'oui' ? 'confirmation_sans_objet' : classerSansObjet(base().db, { id, auteur, admin, le: new Date() })), 'sans_objet');
+  await geste(f, (id, auteur, admin) => (champ(f, 'confirme') !== 'oui' ? 'confirmation_sans_objet' : classerSansObjet(base().db, { id, auteur, admin, le: new Date() }).then((r) => sansReponse(id, auteur, r))), 'sans_objet');
 }

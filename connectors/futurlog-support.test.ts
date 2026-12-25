@@ -70,13 +70,13 @@ describe('CreateSupportRequest', () => {
     assert.equal(cinq.appels.length, 1);
   });
 
-  it('bornes contrôlées avant l\'appel : sujet 200, message 10 000, 3 pièces de 5 Mo, types png jpg pdf csv txt', async () => {
+  it('bornes contrôlées avant l\'appel : sujet 200, message 10 000, 10 pièces de 10 Mo, 37 Mo en tout, types png jpg pdf csv txt', async () => {
     const { fetch, appels } = fauxFetch([json({ Data: 1 })]);
     const p = (nom: string, taille = 1): PieceTicket => ({ nom, contenu: new Uint8Array(taille) });
     const refus: [Partial<typeof demande> & { pieces?: PieceTicket[] }, string][] = [
       [{ sujet: 'x'.repeat(201) }, 'sujet_trop_long'], [{ sujet: ' ' }, 'sujet_vide'], [{ message: 'x'.repeat(10_001) }, 'message_trop_long'],
-      [{ pieces: [p('a.pdf'), p('b.pdf'), p('c.pdf'), p('d.pdf')] }, 'pieces_trop_nombreuses'],
-      [{ pieces: [p('a.pdf', 5 * 1024 * 1024 + 1)] }, 'piece_trop_lourde'], [{ pieces: [p('a.docx')] }, 'piece_type_refuse'],
+      [{ pieces: Array.from({ length: 11 }, (_, i) => p(`${i}.pdf`)) }, 'pieces_trop_nombreuses'], [{ pieces: [1, 2, 3, 4].map((i) => p(`${i}.pdf`, 9_500_000)) }, 'pieces_trop_lourdes'],
+      [{ pieces: [p('a.pdf', 10_000_001)] }, 'piece_trop_lourde'], [{ pieces: [p('a.docx')] }, 'piece_type_refuse'], [{ pieces: [p('a.jpeg')] }, 'piece_type_refuse'],
       [{ commande: '15400' }, 'commande_invalide'],
     ];
     for (const [d, code] of refus) await assert.rejects(creerTicket(config(fetch), { ...demande, ...d }), (e: ErreurFuturlog) => e.code === code, code);
@@ -90,6 +90,14 @@ describe('ReplySupportRequest', () => {
     assert.deepEqual(await repondreTicket(config(fetch), '123456', 'Merci de le fermer.'), { logId: 8 });
     assert.equal(appels[0]!.url, 'https://jws.exemple.test/v2/Support/ReplySupportRequest/BRW');
     assert.deepEqual(JSON.parse(String(appels[0]!.init.body)), { TicketId: 123456, Message: 'Merci de le fermer.' });
+  });
+
+  it('PIECES-FUTURLOG-1225 : les pièces jointes partent dans Attachments, base64, aux mêmes bornes', async () => {
+    const { fetch, appels } = fauxFetch([json({ Data: true, LogId: 9 })]);
+    await repondreTicket(config(fetch), '123456', 'Voici les photos.', [{ nom: 'piece-1.jpg', contenu: new Uint8Array([1, 2, 3]) }]);
+    assert.deepEqual(JSON.parse(String(appels[0]!.init.body)), { TicketId: 123456, Message: 'Voici les photos.', Attachments: [{ FileName: 'piece-1.jpg', ContentBase64: 'AQID' }] });
+    await assert.rejects(repondreTicket(config(fetch), '1', 'm', [{ nom: 'film.mov', contenu: new Uint8Array(1) }]), (e: ErreurFuturlog) => e.code === 'piece_type_refuse');
+    assert.equal(appels.length, 1);
   });
 
   it('Data faux, ticket clos ou n° illisible : refus', async () => {

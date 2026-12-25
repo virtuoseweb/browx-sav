@@ -92,6 +92,27 @@ const routesOk: [RegExp, (a: Appel) => Response][] = [
   [/\/drafts$/, () => json({ id: 'd1', message: { threadId: 'f1' } })],
 ];
 
+describe('REMBOURSER-ET-PREVENIR-1225 : réponse qui attend un remboursement', () => {
+  it('liée à sa fiche AVANT le brouillon ; lien refusé ou en échec : aucun brouillon, la ligne est close', async () => {
+    simule(routesOk);
+    const ordre: string[] = [];
+    const d = depot();
+    d.lierFiche = async (id, ficheId) => { ordre.push(`lien ${id} ${ficheId} ${d.lignes[0]!.statut}`); return true; };
+    const r = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV)!, { ...q, ficheId: 91 });
+    assert.equal(r.issue, 'accepte');
+    assert.deepEqual(ordre, ['lien 1 91 brouillon_prevu']);
+    assert.equal(d.lignes[0]!.statut, 'planifie');
+    for (const lier of [async () => false, async () => { throw new Error('table absente'); }, undefined]) {
+      simule(routesOk);
+      const e = depot();
+      if (lier !== undefined) e.lierFiche = lier;
+      assert.deepEqual(await preparerEnvoiManuel(e, outilsEnvoiManuelReels(ENV)!, { ...q, ficheId: 91 }), { issue: 'refus', code: 'ligne_changee', detail: null });
+      assert.equal(e.lignes[0]!.statut, 'echec');
+      assert.ok(!appels.some((a) => /\/drafts$/.test(a.url)), 'aucun brouillon');
+    }
+  });
+});
+
 describe('signature de l\'équipe (lot L15, Simon 2026-11-13)', () => {
   // Inversé à dessein le 2026-11-16 (décision G2 de Simon, docs/propositions-brow-x.md) : la signature porte désormais ✨ (U+2728 seul, sans U+FE0F).
   it('formule unique : « Belle journée à vous, » puis « L’équipe Brow.X Professionnel ✨ » (apostrophe typographique, U+2728 sans U+FE0F), comme les modèles de templates/ et la proposition de l\'IA', () => {

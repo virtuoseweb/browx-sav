@@ -58,6 +58,7 @@ describe('fiches de remboursement (tranche 5) sur base jetable', { skip: URL_BAS
     await reelle(await dossier());
     const ANNULER = new Error('annuler');
     await assert.rejects(base.sql.begin(async (tx) => {
+      await tx`drop table if exists envois_manuels_remboursement`; // 0107, retirée d'abord (sa clé étrangère)
       for (const q of retourArriere) await tx.unsafe(q);
       assert.equal((await tx`select to_regclass('fiches_remboursement') as r`)[0]!.r, null);
       assert.equal((await tx`select count(*)::int as n from drizzle.__drizzle_migrations where created_at = 1796600000000`)[0]!.n, 0);

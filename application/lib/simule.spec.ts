@@ -63,15 +63,15 @@ const groupes: { p: LectureParcours; n: number }[] = [
 ];
 
 describe('vue « Simulé » : non exclusive', () => {
-  it('« simule » est une vue, la dernière ; elle n\'a pas de groupe : les cinq groupes et leurs vues sont ceux d\'avant', () => {
+  it('« simule » est une vue, la dernière ; elle n\'a pas de groupe : les sept groupes et leurs vues sont fermés', () => {
     assert.deepEqual([...VUES], [...VUES_GROUPES, 'simule']);
     assert.equal(VUES.at(-1), VUE_SIMULE);
-    assert.deepEqual(Object.keys(GROUPE_DE_VUE).sort(), ['a-vous', 'attente', 'autres', 'futurlog', 'reglees', 'traitees']);
+    assert.deepEqual(Object.keys(GROUPE_DE_VUE).sort(), ['a-confirmer', 'a-vous', 'attente', 'autres', 'futurlog', 'reglees', 'traitees']);
     assert.equal(estVueGroupe('simule'), false);
     assert.equal(estVueGroupe('traitees'), true);
     assert.equal(libelleVue('simule'), 'Suivi du service');
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
-    assert.deepEqual(VUES_GROUPES.map(libelleVue), ['À vous de répondre', 'À Futurlog de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes'] /* réunion du 17/12 */);
+    assert.deepEqual(VUES_GROUPES.map(libelleVue), ['À vous de répondre', 'À confirmer', 'À Futurlog de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes'] /* réunion du 17/12 */);
   });
 });
 

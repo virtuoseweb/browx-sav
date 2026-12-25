@@ -20,9 +20,10 @@ const FAITS_UTILES = new Set(['shopify_commande', 'shopify_annulee', 'shopify_re
   .flatMap((cle) => Object.values(ENQUETE_FAITS_EQUIPE[cle] ?? {})).filter((mot): mot is string => mot !== null));
 const ACTIONS_DU_GROUPE: Partial<Record<GroupeDemandes, readonly ActionEnquete[]>> = {
   aVous: ['repondre_client', 'ouvrir_ticket_futurlog', 'relancer_futurlog', 'verifier_commande', 'reprise_equipe'],
+  aConfirmer: ['ouvrir_ticket_futurlog', 'relancer_futurlog', 'verifier_commande', 'reprise_equipe'],
   futurlog: ['relancer_futurlog', 'attendre_futurlog'],
 };
-const GROUPES_OUVERTS = new Set<GroupeDemandes>(['aVous', 'futurlog', 'attente']);
+const GROUPES_OUVERTS = new Set<GroupeDemandes>(['aVous', 'aConfirmer', 'futurlog', 'attente']);
 
 const fmtJour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
 

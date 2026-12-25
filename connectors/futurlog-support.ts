@@ -1,17 +1,18 @@
 // Écritures du support Futurlog : CreateSupportRequest et ReplySupportRequest, rien d'autre (docs/flux-ou-est-mon-colis.md §6,
-// documentation technique Futurlog lue le 2026-11-10). Réservé aux tickets de test pilotés (jobs/ticket-essai.ts), avec l'accord
+// documentation technique Futurlog lue le 2026-11-10, relue le 2026-12-25 : les deux acceptent des pièces jointes). Réservé aux tickets de test pilotés (jobs/ticket-essai.ts), avec l'accord
 // de Simon ticket par ticket : ni le passage ni le mode brouillon n'importent ce module (test sur les sources).
 // Authentification par en-têtes (mode 2). Réponses toujours en HTTP 200 : succès = absence d'Error ; LogId gardé.
 // Aucun réessai : la doc prévient que deux appels créent deux tickets. Une issue inconnue (coupure, 5xx, n° absent) est
 // « ticket_ambigu » : vérifier dans MyFuturLog, jamais rejouer.
 import { ErreurAuthFuturlog, ErreurFuturlog, numerosDuTitre } from './futurlog.ts';
 import type { ConfigFuturlog } from './futurlog.ts';
+import { PIECES_FUTURLOG_MAX, PIECES_FUTURLOG_TOTAL_OCTETS, PIECE_FUTURLOG_MAX_OCTETS } from '../core/pieces-futurlog.ts';
 
 const DELAI_MAX_APPEL_MS = 30_000;
+const DELAI_MAX_AVEC_PIECES_MS = 180_000; // jusqu'à 50 Mo à envoyer : trop court, un envoi réussi serait dit incertain
 const CODES_AUTH = new Set(['E_UNKNOWN_USER_OR_KEY', 'E_METHOD_NOT_ALLOWED', 'E_UNKNOWN_MERCHANT']);
 const CODE_SUR = /^[A-Za-z0-9_]{1,60}$/;
 const TYPES_PERMIS = /\.(?:png|jpg|pdf|csv|txt)$/i; // types de pièces acceptés par Futurlog
-const PIECE_MAX_OCTETS = 5 * 1024 * 1024;
 
 export interface PieceTicket {
   nom: string; // FileName, extension comprise
@@ -22,23 +23,24 @@ export interface DemandeTicket {
   sujet: string; // Subject, 200 caractères au plus ; le n° de la commande y est ajouté s'il manque (sujetAvecCommande)
   message: string; // Message, 10 000 caractères au plus
   commande: string; // '#15400' ; liée sans « # » (LinkedEntities, Type order)
-  pieces: PieceTicket[]; // 3 au plus, 5 Mo chacune
+  pieces: PieceTicket[]; // 10 au plus, 10 Mo chacune (core/pieces-futurlog.ts)
 }
 
 const refus = (code: string): ErreurFuturlog => new ErreurFuturlog(0, `Futurlog support : demande refusée avant l'appel (${code})`, code);
 
 function controlerPieces(pieces: PieceTicket[]): void {
-  if (pieces.length > 3) throw refus('pieces_trop_nombreuses');
+  if (pieces.length > PIECES_FUTURLOG_MAX) throw refus('pieces_trop_nombreuses');
   for (const p of pieces) {
     if (!TYPES_PERMIS.test(p.nom) || p.nom.length > 255) throw refus('piece_type_refuse');
-    if (p.contenu.byteLength > PIECE_MAX_OCTETS) throw refus('piece_trop_lourde');
+    if (p.contenu.byteLength > PIECE_FUTURLOG_MAX_OCTETS) throw refus('piece_trop_lourde');
   }
+  if (pieces.reduce((n, p) => n + p.contenu.byteLength, 0) > PIECES_FUTURLOG_TOTAL_OCTETS) throw refus('pieces_trop_lourdes');
 }
 
 const pieces = (liste: PieceTicket[]) => liste.map((p) => ({ FileName: p.nom, ContentBase64: Buffer.from(p.contenu).toString('base64') }));
 
 // POST unique. Corps rendu : Data, ou erreur au code sûr (jamais le Message libre de Futurlog).
-async function ecrire(config: ConfigFuturlog, methode: string, corps: unknown): Promise<{ data: unknown; logId: number | null }> {
+async function ecrire(config: ConfigFuturlog, methode: string, corps: Record<string, unknown>): Promise<{ data: unknown; logId: number | null }> {
   const appeler = config.fetch ?? globalThis.fetch;
   const url = `${config.baseUrl.replace(/\/+$/, '')}/v2/Support/${methode}/${encodeURIComponent(config.merchantCode)}`;
   let res: Response;
@@ -47,7 +49,7 @@ async function ecrire(config: ConfigFuturlog, methode: string, corps: unknown): 
       method: 'POST',
       headers: { 'X-FuturLog-Login': config.login, 'X-FuturLog-Key': config.apiKey, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(corps),
-      signal: AbortSignal.timeout(DELAI_MAX_APPEL_MS),
+      signal: AbortSignal.timeout(corps.Attachments === undefined ? DELAI_MAX_APPEL_MS : DELAI_MAX_AVEC_PIECES_MS),
     });
   } catch {
     throw new ErreurFuturlog(0, 'Futurlog support : réseau coupé, issue inconnue', 'ticket_ambigu');

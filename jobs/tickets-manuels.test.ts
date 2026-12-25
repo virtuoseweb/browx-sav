@@ -5,8 +5,9 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { ErreurFuturlog } from '../connectors/futurlog.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
-import { annulerTicketManuel, controlerDemande, demanderTicketManuel, ticketsManuelsDuDossier } from '../store/tickets-manuels.ts';
-import { envoyerTicketsManuels } from './tickets-manuels.ts';
+import { annulerTicketManuel, controlerDemande, demanderTicketManuel, filsDeLaCliente, piecesEnvoyees, tablePiecesPresente, ticketsManuelsDuDossier } from '../store/tickets-manuels.ts';
+import { ErreurGmail } from '../connectors/gmail.ts';
+import { envoyerTicketsManuels, relirePieces } from './tickets-manuels.ts';
 import type { OutilsTicketsManuels } from './tickets-manuels.ts';
 
 describe('messages de l’équipe à Futurlog : règles du texte', () => {
@@ -20,6 +21,47 @@ describe('messages de l’équipe à Futurlog : règles du texte', () => {
     assert.deepEqual(controlerDemande({ ...base, texte: 'x', ticketCible: '12a' }), { ok: false, code: 'ticket_invalide' });
     assert.deepEqual(controlerDemande({ ...base, texte: 'a\u0007', ticketCible: '1' }), { ok: false, code: 'texte_caracteres' });
     assert.deepEqual(controlerDemande({ ...base, texte: 'a'.repeat(5001), ticketCible: '1' }), { ok: false, code: 'texte_trop_long' });
+  });
+});
+
+// PIECES-FUTURLOG-1225 : relecture des pièces choisies, avant tout appel à Futurlog.
+const JPEG = (n = 40) => Uint8Array.from([0xff, 0xd8, 0xff, ...new Array<number>(n).fill(1)]);
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+const choix = (messageGmail: string, partie = '1', filId = 'fil1') => ({ filId, messageGmail, partie });
+const fauxGmail = (contenus: Record<string, Uint8Array | Error>, o: { filEnPanne?: boolean } = {}) => {
+  const lectures: string[] = [];
+  return {
+    lectures,
+    async lireFil(id: string) {
+      lectures.push(`fil:${id}`);
+      if (o.filEnPanne) throw new ErreurGmail(503, 'panne', 'panne');
+      const cles = Object.keys(contenus).map((c) => c.split('/') as [string, string]);
+      return { messages: [...new Set(cles.map(([m]) => m))].map((m) => ({ id: m, pieces: cles.filter(([x]) => x === m).map(([, p]) => ({ cle: p, attachmentId: `a-${m}/${p}`, emailJoint: false })) })) } as never;
+    },
+    async lirePiece(m: string, a: string, max: number) {
+      lectures.push(`piece:${m}:${max}`);
+      const c = contenus[a.slice(2)]!;
+      if (c instanceof Error) throw c;
+      return c;
+    },
+  };
+};
+describe('relirePieces', () => {
+  it('format lu dans le contenu, nom généré dans l’ordre choisi, un fil lu une seule fois', async () => {
+    const g = fauxGmail({ 'm1/1': PNG, 'm2/1': JPEG() });
+    const r = await relirePieces([choix('m2'), choix('m1')], g);
+    assert.ok(Array.isArray(r));
+    assert.deepEqual(r.map((p) => p.nom), ['piece-1.jpg', 'piece-2.png']);
+    assert.deepEqual(g.lectures, ['fil:fil1', 'piece:m2:10000000', 'piece:m1:10000000']);
+  });
+  it('absente, illisible, vidéo déguisée, trop lourde, sans accès Gmail : la raison, jamais une liste incomplète', async () => {
+    assert.deepEqual(await relirePieces([choix('m9')], fauxGmail({ 'm1/1': PNG })), { raison: 'absente' });
+    assert.deepEqual(await relirePieces([choix('m1')], fauxGmail({ 'm1/1': PNG }, { filEnPanne: true })), { raison: 'illisible' });
+    assert.deepEqual(await relirePieces([choix('m1'), choix('m2')], fauxGmail({ 'm1/1': PNG, 'm2/1': new Uint8Array([0, 0, 0, 1]) })), { raison: 'format' });
+    assert.deepEqual(await relirePieces([choix('m1')], fauxGmail({ 'm1/1': new ErreurGmail(413, 'trop grande', 'trop_grande') })), { raison: 'taille' });
+    assert.deepEqual(await relirePieces([choix('m1')], {}), { raison: 'illisible' });
+    assert.deepEqual(await relirePieces(['1', '2', '3', '4'].map((p) => choix('m1', p)), fauxGmail(Object.fromEntries(['1', '2', '3', '4'].map((p) => [`m1/${p}`, JPEG(9_900_000)])))), { raison: 'total' });
+    assert.deepEqual(await relirePieces([], {}), []);
   });
 });
 
@@ -75,6 +117,43 @@ describe('messages de l’équipe à Futurlog, sur base jetable', { skip: URL_BA
     assert.equal(await annulerTicketManuel(base.db, id, dossier, 'e'), false, 'déjà retirée');
     const lus = await ticketsManuelsDuDossier(base.db, dossier);
     assert.deepEqual(lus.map((t) => [t.texte, t.statut, t.detail]).sort(), [['a', 'echec', 'refus:E_TICKET_CLOSED'], ['c', 'ambigu', 'ambigu:ticket_ambigu'], ['d', 'annule', null]]);
+  });
+
+  it('PIECES-FUTURLOG-1225 : message et pièces partent ensemble ; une pièce illisible : rien ne part, `echec` avec sa raison', async () => {
+    await ouvrirEnvois();
+    const recus: { ticket: string; pieces: string[] }[] = [];
+    const outils = (g: ReturnType<typeof fauxGmail>): OutilsTicketsManuels => ({
+      lireFil: g.lireFil, lirePiece: g.lirePiece,
+      async creerTicket(d) { recus.push({ ticket: 'nouveau', pieces: d.pieces.map((p) => p.nom) }); return { ticket: '200002', logId: null }; },
+      async repondreTicket(ticket, _m, pieces) { recus.push({ ticket, pieces: pieces.map((p) => p.nom) }); return { logId: null }; },
+    });
+    await demanderTicketManuel(base.db, { dossierId: dossier, auteur: 'e', texte: 'Voici les photos', ticketCible: '113', pieces: [choix('m2'), choix('m1')] });
+    await demanderTicketManuel(base.db, { dossierId: dossier, auteur: 'e', texte: 'Produit cassé', commande: '#15400', sujet: 'Cassé', pieces: [choix('m1')] });
+    await demanderTicketManuel(base.db, { dossierId: dossier, auteur: 'e', texte: 'Sans pièce', ticketCible: '114' });
+    assert.deepEqual(await envoyerTicketsManuels(base.db, outils(fauxGmail({ 'm1/1': PNG, 'm2/1': JPEG() })), () => {}), { tickets_manuels_pieces: 3, tickets_manuels_envoyes: 3 });
+    assert.deepEqual(recus, [{ ticket: '113', pieces: ['piece-1.jpg', 'piece-2.png'] }, { ticket: 'nouveau', pieces: ['piece-1.png'] }, { ticket: '114', pieces: [] }]);
+    assert.deepEqual((await ticketsManuelsDuDossier(base.db, dossier)).map((t) => [t.texte, t.pieces]).sort(), [['Produit cassé', 1], ['Sans pièce', 0], ['Voici les photos', 2]]);
+    assert.deepEqual([...(await piecesEnvoyees(base.db, ['113', '200002', '114']))].map(([t, s]) => [t, [...s].sort()]).sort(), [['113', ['m1/1', 'm2/1']], ['200002', ['m1/1']]]);
+
+    await demanderTicketManuel(base.db, { dossierId: dossier, auteur: 'e', texte: 'Autre photo', ticketCible: '113', pieces: [choix('m1'), choix('m9')] });
+    assert.deepEqual(await envoyerTicketsManuels(base.db, outils(fauxGmail({ 'm1/1': PNG })), () => {}), { tickets_manuels_piece_refusee: 1 });
+    assert.equal(recus.length, 3, 'aucun appel à Futurlog');
+    const refuse = (await ticketsManuelsDuDossier(base.db, dossier)).find((t) => t.texte === 'Autre photo')!;
+    assert.deepEqual([refuse.statut, refuse.detail], ['echec', 'piece:absente']);
+    assert.deepEqual(await demanderTicketManuel(base.db, { dossierId: dossier, auteur: 'e', texte: 'x', ticketCible: '1', pieces: Array.from({ length: 11 }, (_, i) => choix('m1', String(i + 1))) }), { ok: false, code: 'trop_de_pieces' });
+    await assert.rejects(demanderTicketManuel(base.db, { dossierId: dossier, auteur: 'e', texte: 'mal formée', ticketCible: '2', pieces: [choix('m1', 'pas une partie')] }));
+    assert.ok(!(await ticketsManuelsDuDossier(base.db, dossier)).some((t) => t.texte === 'mal formée'), 'pièce refusée par la base : le message n’est pas gardé non plus');
+  });
+
+  it('PIECES-FUTURLOG-1225 : conversations de la cliente : la demande lue, puis ses autres demandes récentes ; jamais une autre cliente', async () => {
+    await base.sql`truncate dossiers_fils, fils restart identity cascade`;
+    const [autre] = await base.sql`insert into dossiers (demandeur_hache) values (${'b'.repeat(64)}) returning id`;
+    const [etrangere] = await base.sql`insert into dossiers (demandeur_hache) values (${'c'.repeat(64)}) returning id`;
+    for (const f of ['fa', 'fb', 'fc', 'fd'])
+      await base.sql`insert into fils (id, dernier_message_le) values (${f}, ${new Date(Date.now() - (f === 'fd' ? 90 * 24 : f === 'fa' ? 1 : 2) * 3_600_000).toISOString()})`;
+    for (const [d, f] of [[dossier, 'fa'], [autre!.id, 'fa'], [autre!.id, 'fb'], [autre!.id, 'fd'], [etrangere!.id, 'fc']] as const) await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d}, ${f})`;
+    assert.deepEqual(await filsDeLaCliente(base.db, dossier), [{ dossierId: dossier, filId: 'fa', commande: '#15400' }, { dossierId: autre!.id, filId: 'fb', commande: null }]);
+    assert.equal(await tablePiecesPresente(base.db), true);
   });
 
   it('sans accès Futurlog : compté, la ligne attend', async () => {

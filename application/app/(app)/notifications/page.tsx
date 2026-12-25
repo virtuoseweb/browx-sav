@@ -25,6 +25,7 @@ export const metadata = { title: 'Notifications · SAV Brow.X' };
 const TITRE: Record<NotificationEquipe['type'], string> = {
   cliente_reecrit: 'La cliente a réécrit',
   rappel_a_vous: 'Rappel',
+  rappel_gestes: 'Rappel',
   vieilles_a_vous: 'Demandes anciennes',
   regler_attente: 'Passer en Réglée ?',
   urgente: 'À regarder en premier',

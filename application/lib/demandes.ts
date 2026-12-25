@@ -29,13 +29,13 @@ const seule = (v: string | string[] | undefined): string | undefined => (Array.i
 
 // Lot L3 : « Simulé » est une vue À PART, non exclusive : elle n'a pas de groupe (GroupeDemandes, groupeEnBase, STATUT_DE_GROUPE n'en savent rien : une
 // demande n'a toujours qu'un groupe), son propre compte et sa propre lecture (lib/simule-base.ts).
-export const VUES_GROUPES = ['a-vous', 'futurlog', 'attente', 'traitees', 'reglees', 'autres'] as const;
+export const VUES_GROUPES = ['a-vous', 'a-confirmer', 'futurlog', 'attente', 'traitees', 'reglees', 'autres'] as const;
 export const VUE_SIMULE = 'simule';
 export const VUES = [...VUES_GROUPES, VUE_SIMULE] as const;
 export type Vue = (typeof VUES)[number];
 export type VueGroupe = (typeof VUES_GROUPES)[number];
-export const GROUPE_DE_VUE: Record<VueGroupe, GroupeDemandes> = { 'a-vous': 'aVous', futurlog: 'futurlog', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autres: 'autre' };
-export const VUE_DE_GROUPE: Record<GroupeDemandes, VueGroupe> = { aVous: 'a-vous', futurlog: 'futurlog', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autre: 'autres' };
+export const GROUPE_DE_VUE: Record<VueGroupe, GroupeDemandes> = { 'a-vous': 'aVous', 'a-confirmer': 'aConfirmer', futurlog: 'futurlog', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autres: 'autre' };
+export const VUE_DE_GROUPE: Record<GroupeDemandes, VueGroupe> = { aVous: 'a-vous', aConfirmer: 'a-confirmer', futurlog: 'futurlog', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autre: 'autres' };
 export const VUE_PAR_DEFAUT: Vue = 'a-vous';
 export const estVueGroupe = (v: Vue): v is VueGroupe => v !== VUE_SIMULE;
 export const libelleVue = (v: Vue): string => (estVueGroupe(v) ? GROUPES_DEMANDES[GROUPE_DE_VUE[v]] : SIMULE.libelle);

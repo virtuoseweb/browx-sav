@@ -20,7 +20,7 @@ import { relireFreres } from '../../jobs/freres-gmail.ts';
 import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel, requeteEnvoisAutoEnAttenteDuFil, requeteRemplacerEnvoiAuto } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
 import {
-  requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
+  requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteLierFiche, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
 } from '../../store/envois-manuels.ts';
 import type { LigneEnvoiManuel } from '../../store/envois-manuels.ts';
 import { lireFaitsFreres, motifFreres } from '../../store/relance-fil.ts';
@@ -82,6 +82,7 @@ export interface DepotEnvoiManuel {
   autoRemplacable?(filId: string): Promise<boolean>;
   annulerAuto?(filId: string): Promise<boolean>;
   reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
+  lierFiche?(id: number, ficheId: number): Promise<boolean>; // REMBOURSER-ET-PREVENIR-1225 : écrit avant le brouillon ; faux ou en échec : aucune réponse
   lier(id: number, brouillonId: string): Promise<boolean>;
   echecCreation(id: number, detail: string): Promise<void>;
   ligne(id: number): Promise<{ filId: string; dossierId: number | null; statut: string } | null>;
@@ -125,6 +126,7 @@ export interface DemandeEnvoiManuel {
   origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee' | 'ia_telle_quelle' | 'ia_modifiee'; // ia_* : réponse préparée par le passage (REPONSE-PRETE-1216)
   documents?: DocumentJoint[]; // FACTURES-1219 : documents de la commande joints au message
   attestations?: CleAttestation[]; // attestations vierges jointes au message (lib/attestations.ts)
+  ficheId?: number; // REMBOURSER-ET-PREVENIR-1225 : la réponse attend que le remboursement de cette fiche soit fait et relu
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
@@ -234,6 +236,11 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
     messageId: nouveauMessageId(o.boite), campagneId: q.campagneId ?? null, origine: q.origine ?? 'humain', apresMessage: apres?.id ?? null,
   });
   if (id === null) return refus('deja_en_attente');
+  // Le lien d'abord : une réponse planifiée sans lui partirait avant le remboursement qu'elle annonce.
+  if (q.ficheId !== undefined && !(await d.lierFiche?.(id, q.ficheId).catch(() => false))) {
+    await d.echecCreation(id, 'refus:remboursement_non_lie');
+    return refus('ligne_changee');
+  }
   let brouillonId: string;
   let rendu: { id: string; threadId: string | null };
   try {
@@ -314,6 +321,9 @@ export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
     async reserver(l) {
       const [r] = await requeteReserverEnvoiManuel(db, l);
       return r?.id ?? null;
+    },
+    async lierFiche(id, ficheId) {
+      return (await requeteLierFiche(db, id, ficheId)).length > 0;
     },
     async lier(id, brouillonId) {
       return (await requeteLierBrouillonManuel(db, id, brouillonId)).length > 0;

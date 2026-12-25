@@ -19,12 +19,14 @@ registerHooks({ resolve: (specifier, context, next) => specifier === 'server-onl
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
 const { ouvrir, hacherDemandeur } = await import('../store/db.ts');
-const { decoderFil } = await import('../connectors/gmail.ts');
+const { decoderFil, decoderMessage } = await import('../connectors/gmail.ts');
 const { ErreurFuturlog } = await import('../connectors/futurlog.ts');
 const { ErreurAuthShopify } = await import('../connectors/shopify.ts');
-const { creerEcriture, depotReel, depotGestesReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
+const { creerEcriture, depotReel, depotGestesReel, depotManuelReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
+const { LIGNE_MANUEL, empreinteTexte } = await import('../connectors/gmail-brouillons.ts');
+const { requeteLierBrouillonManuel, requeteLierFiche, requeteReserverEnvoiManuel } = await import('../store/envois-manuels.ts');
 const { creerGeste, confirmerGeste, noterRenvoiMain, preparerRenvoiReel } = await import('../store/gestes.ts');
-const { validerFiche, lireFiche, creerFicheEquipe } = await import('../store/remboursements.ts');
+const { annulerValidation, validerFiche, lireFiche, creerFicheEquipe, marquerFaite } = await import('../store/remboursements.ts');
 const { reglerReclamation } = await import('../store/suivi-reclamation.ts');
 const { modesDesFiches } = await import('../application/lib/gestes-page.ts');
 const { entreeReprise } = await import('../core/banc-reprise.ts');
@@ -86,6 +88,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let commandes: Record<string, any>;
   let suivis: Record<string, any>;
   let fil2: any;
+  let brouillons: Record<string, any>; // REMBOURSER-ET-PREVENIR-1225 : réponses de l'équipe préparées au clic
 
   before(async () => {
     base = ouvrir(URL_BASE!);
@@ -115,6 +118,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     tvaIssue = async () => { throw new Error('poserTva non attendu'); };
     commandes = {};
     suivis = {};
+    brouillons = {};
     const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
     passageId = p!.id as number;
     await base.sql`insert into fils (id, etat, dernier_message) values (${FIL}, 'AUTO', 'm1')`;
@@ -142,6 +146,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   function ecriture(mode: 'ombre' | 'brouillon' | 'envoi' = 'ombre', db: any = base.db) {
     return creerEcriture({
       depot: depotReel(db, passageId, 'v'), boite: BOITE, plafond: plafondEnvois, passageMode: mode, journal: () => {},
+      manuel: { depot: depotManuelReel(db, passageId, 'v'), outils: { async lireBrouillon(id: string) { return brouillons[id] ?? null; }, async supprimerBrouillon() { return 'supprime' as const; } } },
       gestes: {
         depot: depotGestesReel(db, passageId, 'v'), passageId,
         outils: {
@@ -819,6 +824,71 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     for (let i = 0; i < 2; i++) await ecriture('ombre').traiterGestes();
     assert.equal(nbRembourser(), 1, 'jamais deux remboursements');
     assert.deepEqual(await exceptionsH13(), []);
+  });
+
+  // REMBOURSER-ET-PREVENIR-1225 : la réponse vue au clic « Je valide » attend le remboursement, puis part seule, une fois.
+  const TEXTE = 'Bonjour,\n\nNous avons effectué votre remboursement de 12,50 €.\n\nL’équipe';
+  async function reponseLiee(ficheId: number): Promise<number> {
+    const [m] = await requeteReserverEnvoiManuel(base.db, { filId: FIL, dossierId, auteur: MYRIAM, messageGmail: 'm1', demandeurHache: H, empreinte: empreinteTexte(TEXTE), messageId: `<rep-${ficheId}@boite.test>`, creeLe: HORLOGE });
+    await requeteLierFiche(base.db, m!.id, ficheId);
+    await requeteLierBrouillonManuel(base.db, m!.id, `b${ficheId}`);
+    brouillons[`b${ficheId}`] = { ...decoderMessage({ id: `b${ficheId}`, labelIds: ['DRAFT'], internalDate: String(HORLOGE.getTime()),
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Re: Commande 15432' }], body: { data: b64(`${LIGNE_MANUEL}\n${TEXTE}`) } } } as any), threadId: FIL };
+    return m!.id;
+  }
+  const manuel = async (id: number) => { const [l] = await base.sql`select statut, detail from envois_manuels where id = ${id}`; return `${l!.statut}:${l!.detail ?? '-'}`; };
+  const exceptionsManuel = async () => (await base.sql`select motif from decisions where message_gmail like 'manuel:%' order by id`).map((x) => x.motif as string);
+
+  it('REMBOURSER-ET-PREVENIR-1225 : le service rembourse, relit, PUIS envoie la réponse vue au clic, dans le même passage ; une seule fois', async () => {
+    const id = await decorEquipe();
+    const m = await reponseLiee(id);
+    await ecriture('ombre').traiterManuels();
+    assert.equal(await manuel(m), 'planifie:-', 'avant le remboursement, elle attend');
+    assert.equal(messages.length, 0);
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await ficheEquipe(id), 'faite:1250:1250:true:gid://shopify/Refund/78:-');
+    assert.equal(await manuel(m), 'envoye:-');
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0]!.destinataire, CLIENTE);
+    assert.ok(appels.indexOf('rembourser') < appels.indexOf('envoyer'), 'jamais l\'e-mail avant l\'argent');
+    for (let i = 0; i < 2; i++) { await ecriture('ombre').traiterManuels(); await ecriture('ombre').traiterGestes(); }
+    assert.equal(messages.length, 1);
+    assert.equal(nbRembourser(), 1);
+  });
+
+  it('REMBOURSER-ET-PREVENIR-1225 : remboursé à la main, relu au même montant : elle part ; somme différente, non relue ou validation annulée : elle ne part pas, l\'équipe relit', async () => {
+    const main = { geste_remboursement: 'coupe', envoi_manuel_actif: 'oui' };
+    for (const [nom, faire, attendu, exception] of [
+      ['même montant', (id: number) => marquerFaite(base.db, { id, auteur: MYRIAM, le: HORLOGE, relu: 1250 }), 'envoye:-', null],
+      ['montant différent', (id: number) => marquerFaite(base.db, { id, auteur: MYRIAM, le: HORLOGE, relu: 900 }), 'annule:remboursement_different', 'manuel_remboursement_different'],
+      ['non relu', (id: number) => marquerFaite(base.db, { id, auteur: MYRIAM, le: HORLOGE, relu: null }), 'annule:remboursement_non_relu', 'manuel_remboursement_non_relu'],
+      ['validation annulée', (id: number) => annulerValidation(base.db, { id, auteur: MYRIAM, le: HORLOGE }), 'annule:remboursement_abandonne', 'manuel_remboursement_abandonne'],
+    ] as const) {
+      await base.sql`truncate fiches_remboursement, parametres, envois_manuels restart identity cascade`;
+      await base.sql`delete from decisions where message_gmail like 'manuel:%'`;
+      appels = []; messages = []; brouillons = {};
+      const id = await decorEquipe({ reglages: main });
+      const m = await reponseLiee(id);
+      await ecriture('ombre').traiterManuels();
+      await ecriture('ombre').traiterGestes();
+      assert.equal(await manuel(m), 'planifie:-', `${nom} : attend`);
+      assert.equal((await faire(id)).ok, true, nom);
+      await ecriture('ombre').traiterManuels();
+      assert.equal(await manuel(m), attendu, nom);
+      assert.equal(messages.length, attendu === 'envoye:-' ? 1 : 0, nom);
+      assert.deepEqual(await exceptionsManuel(), exception === null ? [] : [exception], nom);
+      assert.equal(nbRembourser(), 0, nom);
+    }
+  });
+
+  it('REMBOURSER-ET-PREVENIR-1225 : la cliente écrit avant le remboursement : il est fait, la réponse ne part pas (l\'équipe relit)', async () => {
+    const id = await decorEquipe();
+    const m = await reponseLiee(id);
+    fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Bonjour.'), msgClient('m2', '2026-11-19T12:30:00Z', 'Finalement, je préfère un échange.')] });
+    await ecriture('ombre').traiterGestes();
+    assert.match(await ficheEquipe(id), /^faite:1250:1250/);
+    assert.equal(await manuel(m), 'annule:nouveau_message');
+    assert.equal(messages.length, 0);
   });
 
   it('demande de l\'équipe sans clic, ou en automatique même cliquée et plafonds posés : aucun appel, la fiche attend', async () => {

@@ -86,7 +86,7 @@ partir en exceptions. Brow.X ne prévoit pas de relance du client qui n'envoie r
 
 ## 5. Contraintes techniques
 
-- **Pièces jointes Futurlog** : `CreateSupportRequest` accepte 3 fichiers de 5 Mo au plus ; `ReplySupportRequest` n'en accepte pas.
+- **Pièces jointes Futurlog** : `CreateSupportRequest` et `ReplySupportRequest` acceptent 10 fichiers de 10 Mo, 50 Mo en tout (documentation relue le 2026-12-25 ; elle disait 3 fichiers de 5 Mo, sans pièce en réponse) ; la fiche de validation en propose 3 de 5 Mo.
   Jusqu'à 5 pièces sont demandées (6 avec les deux attestations de T4 depuis le 2026-11-30) : elles sont regroupées à la création (par exemple photos et attestations dans un seul PDF) ; le service ne joint aujourd'hui que 3 photos au plus.
 - **Message du client** recopié dans le ticket : `Message` limité à 10 000 caractères, tronqué avec mention si besoin.
 - **Dédoublonnage** : clé (n° de commande, motif), pas le seul n° de commande, car une commande peut avoir un ticket « où est le colis »

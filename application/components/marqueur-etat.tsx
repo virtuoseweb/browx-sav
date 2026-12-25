@@ -23,6 +23,7 @@ export const MarqueurFuturlog = () => <Marqueur famille={FAMILLE_GROUPE.attente}
 // Légende repliable, sous les onglets de la liste : chaque étiquette telle qu'elle apparaît, puis sa phrase. Fermée par défaut (« moins, c'est plus »).
 const LIGNES: { cle: string; marqueur: ReactNode; sens: string }[] = [
   { cle: 'aVous', marqueur: <MarqueurEtat groupe="aVous" prise={false} />, sens: SENS_ETATS.aVous },
+  { cle: 'aConfirmer', marqueur: <MarqueurEtat groupe="aConfirmer" prise={false} />, sens: SENS_ETATS.aConfirmer },
   { cle: 'prise', marqueur: <MarqueurEtat groupe="attente" prise />, sens: SENS_ETATS.prise },
   { cle: 'urgente', marqueur: <MarqueurUrgente />, sens: SENS_ETATS.urgente },
   { cle: 'attente', marqueur: <MarqueurEtat groupe="attente" prise={false} />, sens: SENS_ETATS.attente },

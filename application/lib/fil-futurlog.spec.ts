@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { TicketDuDossier } from '../../store/messages-portail.ts';
 import type { TicketManuelLu } from '../../store/tickets-manuels.ts';
-import { MENTION_IMAGE_FUTURLOG, intercaler, messagesFuturlogDuFil, nouveauxTickets, sansImagesFuturlog } from './fil-futurlog.ts';
+import { MENTION_IMAGE_FUTURLOG, intercaler, messagesFuturlogDuFil, nouveauxTickets, sansImagesFuturlog, texteFuturlog } from './fil-futurlog.ts';
 
 const h = (n: number): Date => new Date(Date.UTC(2026, 11, 1, n));
 const ticket = (p: Partial<TicketDuDossier> = {}): TicketDuDossier => ({
@@ -63,6 +63,13 @@ describe('branchement dans la page', () => {
     assert.match(page, /<Suspense fallback=\{<ListeDuFil lignes=\{lignes\} futurlog=\{\[\]\}/);
     assert.equal((page.match(/lireEchangesFuturlog\(/g) ?? []).length, 1);
     assert.equal((echanges.match(/ticketsDuDossier\(/g) ?? []).length, 1);
+  });
+});
+
+describe('texteFuturlog : le gras de ses gabarits ne s’affiche plus en étoiles', () => {
+  it('gras retiré, le reste inchangé', () => {
+    assert.equal(texteFuturlog('**Bonjour, **\n**Si votre client a reçu :**\n- une photo'), 'Bonjour,\nSi votre client a reçu :\n- une photo');
+    assert.equal(texteFuturlog('2 ** 3 et 5*4'), '2 ** 3 et 5*4');
   });
 });
 

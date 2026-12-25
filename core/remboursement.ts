@@ -396,6 +396,18 @@ function permisEquipe(r: EntreeRemboursement['relu'], garde: number | null, mont
   return { permis: true, centimes: montant, gateway: t.gateway, parentId: t.parentId };
 }
 
+// REMBOURSER-ET-PREVENIR-1225 (Simon, 2026-12-25 : « valider la demande de remboursement comme c'est le cas sur Shopify, et le faire devrait entraîner un e-mail automatique »).
+// La réponse que la personne a vue au clic « Je valide » ne part qu'APRÈS le remboursement, relu dans Shopify et égal au montant qu'elle annonce : jamais une promesse
+// avant l'argent. Fiche annulée, refusée ou close, somme non relue ou différente : elle ne part pas, l'équipe relit.
+export type SuiteReponse = 'envoyer' | 'attendre' | 'remboursement_abandonne' | 'remboursement_non_relu' | 'remboursement_different';
+export function suiteReponse(f: { etat: string; montant: number | null; difference: number | null }): SuiteReponse {
+  if (f.etat === 'faite') {
+    if (f.difference === null) return 'remboursement_non_relu';
+    return f.montant !== null && f.difference === f.montant ? 'envoyer' : 'remboursement_different';
+  }
+  return f.etat === 'a_faire_shopify' || f.etat === 'rembourse_en_cours' || f.etat === 'ambigu' ? 'attendre' : 'remboursement_abandonne';
+}
+
 // Montant saisi par une personne pour une demande de l'équipe (« 12,50 », « 12.50 » ou « 12 », en euros) : centimes entiers, strictement positif, au
 // plus ce qui reste à rembourser relu dans Shopify (`restant`, centimes). Restant inconnu : refus (aucune fiche sans borne relue).
 export type MontantEquipe = { ok: true; centimes: number } | { ok: false; code: 'montant_invalide' | 'depasse_le_reste' | 'restant_inconnu' };

@@ -49,7 +49,9 @@ import { nombreAValider } from '../../store/remboursements.ts';
 import { attendLaCliente } from '../lib/remboursements-attente.ts';
 import { envoisEnEchec } from '../../store/emails-auto.ts';
 import { nombreAConfirmer } from '../../store/gestes.ts';
+import { LienDemandesAConfirmer } from './demandes-a-confirmer.tsx';
 import { LienGestes } from './fiche-geste.tsx';
+import { nombreDemandesAConfirmer } from '../lib/a-confirmer.ts';
 import { LienRemboursements } from './fiche-remboursement.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
 import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
@@ -480,6 +482,12 @@ async function LienGestesAujourdhui() {
   return <LienGestes n={n} />;
 }
 
+// Demandes déjà répondues où il reste un geste (A-CONFIRMER-1225) : elles ne sont plus dans la liste « À vous de répondre » ci-dessous.
+async function LienDemandesAujourdhui() {
+  const n = await nombreDemandesAConfirmer(base().db, new Date()).catch(() => null);
+  return <LienDemandesAConfirmer n={n} />;
+}
+
 // --- Ce qui n'a pas pu être fait (REPRISES-API-1215) : prestataire en panne malgré les réessais, nombre d'essais et prochain essai ; dernier passage
 // planifié en échec. Rien quand tout va bien ; lecture en échec : rien non plus (la barre d'état dit déjà une base illisible).
 // Conversations Gmail en échec ou supprimées : nommées avec leur demande (« Elodie G. · Ouvrir la demande »), pour que l'équipe sache de qui il s'agit.
@@ -594,6 +602,9 @@ export function Aujourdhui({ role, prenom, maintenant, recents = false, reglages
         <h2 id="titre-a-vous" className="display-sm">{AUJOURDHUI.titreAVous}</h2>
         <Suspense fallback={null}>
           <LienGestesAujourdhui />
+        </Suspense>
+        <Suspense fallback={null}>
+          <LienDemandesAujourdhui />
         </Suspense>
         <Suspense fallback={null}>
           <LienRemboursementsAujourdhui />

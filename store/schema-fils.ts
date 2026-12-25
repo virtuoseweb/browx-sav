@@ -1,7 +1,7 @@
 // Fils Gmail gardés en base, en clair (migration 0082, store/fils-gardes.ts). Fichier à part de store/schema.ts : ni le routeur ni un envoi ne lisent
 // cette table (store/schema.ts entre dans la version du routeur, celui-ci non).
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 const instant = (colonne: string) => timestamp(colonne, { withTimezone: true, mode: 'date' });
 
@@ -152,6 +152,27 @@ export const ticketsManuels = pgTable('tickets_manuels', {
   index('tickets_manuels_statut').on(t.statut),
   // Migration 0099 : jamais deux nouveaux tickets sans dossier pour la même commande (double clic, deux équipières).
   uniqueIndex('tickets_manuels_commande_sans_dossier').on(t.commande).where(sql`${t.dossierId} is null and ${t.ticketCible} is null and ${t.statut} in ('planifie', 'en_cours', 'envoye', 'ambigu')`),
+]);
+
+// REMBOURSER-ET-PREVENIR-1225 (migration 0107) : réponse de l'équipe préparée au clic « Je valide », qui attend que le remboursement de la fiche soit fait et relu.
+export const envoisManuelsRemboursement = pgTable('envois_manuels_remboursement', {
+  envoiManuelId: integer('envoi_manuel_id').primaryKey(),
+  ficheId: integer('fiche_id').notNull(),
+}, (t) => [index('envois_manuels_remboursement_fiche').on(t.ficheId)]);
+
+// PIECES-FUTURLOG-1225 (migration 0106) : pièces à joindre à un message pour Futurlog. Où les relire dans Gmail à l'envoi, jamais leur nom ni leurs octets.
+export const ticketsManuelsPieces = pgTable('tickets_manuels_pieces', {
+  ticketManuelId: integer('ticket_manuel_id').notNull().references(() => ticketsManuels.id, { onDelete: 'cascade' }),
+  rang: integer('rang').notNull(),
+  filId: text('fil_id').notNull(),
+  messageGmail: text('message_gmail').notNull(),
+  partie: text('partie').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.ticketManuelId, t.rang] }),
+  check('tickets_manuels_pieces_rang', sql`${t.rang} between 1 and 10`),
+  check('tickets_manuels_pieces_fil', sql`${t.filId} ~ '^[A-Za-z0-9_-]{1,100}$'`),
+  check('tickets_manuels_pieces_message', sql`${t.messageGmail} ~ '^[A-Za-z0-9_-]{1,100}$'`),
+  check('tickets_manuels_pieces_partie', sql`${t.partie} ~ '^(r|[0-9]{1,4}([.][0-9]{1,4}){0,9})$'`),
 ]);
 
 // Réponses types Futurlog de l'équipe (migration 0101, réunion du 21/12) : application/lib/modeles-futurlog-equipe.ts. `sujet` null : réponse dans un ticket.

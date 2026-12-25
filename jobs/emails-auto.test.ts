@@ -238,6 +238,20 @@ describe('envoi, sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     assert.match(x.partis[0]!.texte, /5,00/);
     assert.deepEqual(await etats(), ['#101 r1 envoye', '#101 r2 envoye']);
   });
+  it('REMBOURSER-ET-PREVENIR-1225 : remboursement déjà annoncé par la réponse de l’équipe : aucun second e-mail ; une autre somme, si', async () => {
+    await creer({ evenement: 'commande_remboursee', contenu: 'Remboursé : {montant_rembourse}' });
+    await base.sql`truncate fiches_remboursement, envois_manuels restart identity cascade`;
+    await base.sql`insert into fils (id, etat) values ('fil-remb', 'AUTO') on conflict do nothing`;
+    const [d] = await base.sql`insert into dossiers (commande, etat, maj_le) values ('#15101', 'AUTO', now()) returning id`;
+    const [f] = await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, etat, montant_propose_centimes, deja_rembourse_centimes, difference_relue_centimes, validee_par, validee_le, faite_par, faite_le, demandee_par, motif_demande)
+      values (${d!.id}, '#15101', 'demande_equipe', false, 'faite', 1000, 0, 1000, 'equipe@exemple.test', now(), 'equipe@exemple.test', now(), 'equipe@exemple.test', 'Produit cassé') returning id`;
+    const [m] = await base.sql`insert into envois_manuels (fil_id, dossier_id, auteur, message_gmail, demandeur_hache, empreinte, message_id, statut) values ('fil-remb', ${d!.id}, 'equipe@exemple.test', 'm1', 'h', 'e', '<remb@boite.test>', 'planifie') returning id`;
+    await base.sql`insert into envois_manuels_remboursement (envoi_manuel_id, fiche_id) values (${m!.id}, ${f!.id})`;
+    const x = deps([cde('#15101', { remboursements: [{ le: LE, total: 1000 }, { le: LE, total: 500 }] })]);
+    assert.equal((await envoyerEmailsAuto(base.db, x.d)).envoyes, 1);
+    assert.match(x.partis[0]!.texte, /5,00/);
+    assert.deepEqual(await etats(), ['#15101 r1 sans_objet deja_annonce', '#15101 r2 envoye']);
+  });
   it('lien de suivi pas encore connu, ou commande annulée entre-temps : rien ne part, rien n’est gardé', async () => {
     await creer({ contenu: '{lien_suivi}' });
     const x = deps([cde('#101', { expeditions: [colis({ suivi: null })] })]);

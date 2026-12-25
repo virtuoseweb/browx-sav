@@ -50,7 +50,7 @@ export async function rattraperDates(db: Db, sources: SourcesDates, p: Parametre
   const bilan: Bilan = {
     mode: p.ecrire ? 'ecrire' : 'a_blanc', cibles: 0, examinees: 0, fil_illisible: 0, sans_date: 0, erreurs: 0,
     auteurs: Object.fromEntries(AUTEURS_MESSAGE.map((a) => [a, 0])) as Record<AuteurMessage, number>, datees: 0, ecrites: 0, sortiraient_de_a_vous: 0,
-    onglets_avant: { aVous: 0, futurlog: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 }, onglets_apres: null,
+    onglets_avant: { aVous: 0, aConfirmer: 0, futurlog: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 }, onglets_apres: null,
   };
   const { aVousDeRepondreEnBase, compterDemandes } = await import('../application/lib/demandes-base.ts');
   bilan.onglets_avant = await compterDemandes(db, null, maintenant);

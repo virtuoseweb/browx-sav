@@ -9,6 +9,7 @@ import { TableDossiers } from './crm.tsx';
 import Link from 'next/link';
 import { SourceIndisponible } from '../lib/affichage.tsx';
 import { MarqueurEtat, MarqueurFuturlog, MarqueurNonLu, MarqueurUrgente } from './marqueur-etat.tsx';
+import { attendLEquipe } from '../lib/demandes-etat.ts';
 import { dateAffichee, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
 import type { LigneDemande, TraitementLu } from '../lib/demandes-base.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
@@ -78,7 +79,7 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}{commande !== null && <strong className="dm-ligne-commande" data-ligne-commande>{commande}</strong>}</span>
               <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
-              <span className="dm-ligne-etat">{l.urgente === true && l.groupe === 'aVous' && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && l.groupe !== 'futurlog' && <MarqueurFuturlog />}{l.nonLu === true && <MarqueurNonLu />}</span>
+              <span className="dm-ligne-etat">{l.urgente === true && attendLEquipe(l.groupe) && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && l.groupe !== 'futurlog' && <MarqueurFuturlog />}{l.nonLu === true && <MarqueurNonLu />}</span>
               {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
             </Link>
           </li>

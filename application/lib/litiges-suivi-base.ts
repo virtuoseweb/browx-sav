@@ -27,7 +27,7 @@ const colonnes = {
 };
 
 // La plus ouverte d'abord : une cliente à qui répondre n'est jamais masquée par une ancienne demande réglée de la même commande.
-const RANG: Record<GroupeDemandes, number> = { aVous: 0, attente: 1, traitees: 1, futurlog: 1, autre: 2, reglees: 3 };
+const RANG: Record<GroupeDemandes, number> = { aVous: 0, aConfirmer: 1, attente: 1, traitees: 1, futurlog: 1, autre: 2, reglees: 3 };
 
 // Le côté cliente : la classification sans Futurlog ; une demande où seul Futurlog reste attendu (liste : « À Futurlog de répondre ») n'est pas « rien ».
 const coteCliente = (seule: GroupeDemandes, liste: GroupeDemandes): GroupeDemandes => (seule === 'autre' && liste === 'futurlog' ? 'futurlog' : seule);
