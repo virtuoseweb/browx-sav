@@ -4,6 +4,7 @@ import { base } from '../lib/base.ts';
 import { compteurRemboursements } from '../lib/etat-service.ts';
 import { nombreAValider } from '../../store/remboursements.ts';
 import { nombreAConfirmer } from '../../store/gestes.ts';
+import { nombreDemandesAConfirmer } from '../lib/a-confirmer.ts';
 import { attendLaCliente } from '../lib/remboursements-attente.ts';
 import { PastilleCompteur } from './pastille-compteur.tsx';
 
@@ -11,6 +12,7 @@ import { PastilleCompteur } from './pastille-compteur.tsx';
 const lu = (lire: () => Promise<number>): Promise<number | null> => Promise.resolve().then(lire).catch(() => null);
 
 export async function CompteurRemboursements() {
-  const [n, g] = await Promise.all([lu(() => nombreAValider(base().db, attendLaCliente(new Date()))), lu(() => nombreAConfirmer(base().db))]);
-  return <PastilleCompteur c={compteurRemboursements(n, g)} donnee="remboursements" />;
+  const maintenant = new Date();
+  const [n, g, d] = await Promise.all([lu(() => nombreAValider(base().db, attendLaCliente(maintenant))), lu(() => nombreAConfirmer(base().db)), lu(() => nombreDemandesAConfirmer(base().db, maintenant))]);
+  return <PastilleCompteur c={compteurRemboursements(n, g, d)} donnee="remboursements" />;
 }

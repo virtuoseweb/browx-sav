@@ -6,7 +6,7 @@
 // vérifié » et « Ce que le service a fait ». Une seule action à l'encre : « Envoyer ». Les gestes (Envoyer, Annuler, Je m'en occupe, Le service
 // peut reprendre, C'est réglé, Pas réglé) postent les mêmes actions qu'avant, avec leurs contrôles de rôle et leurs garde-fous : rien n'est
 // assoupli ici. Aucun texte de la machine ne passe : refus et retours sont des listes fermées en mots (lib/demandes.ts, notificationDemande).
-import { familleEtat } from '../../../../lib/demandes-etat.ts';
+import { attendLEquipe, familleEtat } from '../../../../lib/demandes-etat.ts';
 import { sensEtat } from '../../../../components/marqueur-etat.tsx';
 import { EtiquettePerimetre } from '../../../../components/etiquette-perimetre.tsx';
 import { etiquetteSujet } from '../../../../lib/perimetre.ts';
@@ -738,7 +738,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   x: DonneesDemande; enqueteEnMots?: EnqueteEquipe | null; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
-  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
+  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, attendLEquipe(groupe));
   const bref = enBref(sujet);
   // HISTORIQUE-FUTURLOG-1222 : une seule lecture des tickets, pour la conversation et pour « Échanges avec Futurlog » ; ne rejette jamais.
   const commandesFuturlog = [...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])];
@@ -748,9 +748,9 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
   const decision = ouverte === undefined ? undefined : chronologie.find((e) => e.genre === 'decision' && e.id === ouverte.id);
   // Seulement quand la demande attend l'équipe : répondue (dans Gmail ou par le service), la raison du passage de main n'est plus vraie.
-  const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue, filDejaLu: filDejaLu(decision, chronologie.flatMap((e) => (e.genre === 'decision' ? [e] : []))) }) : null;
+  const raison = attendLEquipe(groupe) && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue, filDejaLu: filDejaLu(decision, chronologie.flatMap((e) => (e.genre === 'decision' ? [e] : []))) }) : null;
   // Pièce jointe non demandée : la pièce n'est jamais lue, le texte l'est ; la ligne dit le sujet quand les deux lectures s'accordent.
-  const texteParle = groupe === 'aVous' && decision?.genre === 'decision' ? texteParleDe(decision.motif, { a: decision.intentionA, b: decision.intentionB }) : null;
+  const texteParle = attendLEquipe(groupe) && decision?.genre === 'decision' ? texteParleDe(decision.motif, { a: decision.intentionA, b: decision.intentionB }) : null;
   const resume = resumeDemande({ groupe, sujet, demande: bref, raison, texteParle, enquete: enqueteEnMots, maintenant });
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
   const tousHumains = x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
@@ -789,7 +789,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>
           {/* Relecture du tour 2 : l'étiquette « Urgente » de la liste et d'Aujourd'hui se retrouve ici, tant que la demande attend l'équipe. */}
-          {groupe === 'aVous' && chronologie.some((e) => e.genre === 'decision' && e.urgente) && <MarqueurUrgente />}
+          {attendLEquipe(groupe) && chronologie.some((e) => e.genre === 'decision' && e.urgente) && <MarqueurUrgente />}
           <GestesMain dossierId={d.id} mains={x.mains} />
           <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} clienteAttend={x.clienteAttend === true} traiter={traiter} rouvrir={rouvrir} />
           {/* NOTIFICATIONS-1215 : sans exception du jour à marquer, « C'est réglé » clôt la demande elle-même ; réglée, « Rouvrir ». */}

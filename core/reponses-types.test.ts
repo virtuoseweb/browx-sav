@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CODES_NOUVEAUX, MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import { RELANCE_DE } from './conversation.ts';
-import { indexerModeles, modelesProches } from './modeles-proches.ts';
+import { indexerModeles, MODELES_ACTION_FAITE, modelesProches } from './modeles-proches.ts';
 import { CODES_MODELE, estCodeNouveau, estCodeTicket, fichierDuModele, lireMd } from './modeles.ts';
 import { CATALOGUE, FICHES_NON_ADMISSIBLES } from './route/catalogue.ts';
 import { GRAPHE } from './route/graphe.ts';
@@ -16,7 +16,7 @@ describe('REPONSES-TYPES-1223 : aucun chemin automatique', () => {
     const graphe = JSON.stringify(GRAPHE);
     const relances = [...Object.keys(RELANCE_DE), ...Object.values(RELANCE_DE)];
     const nonAdmissibles = new Set(FICHES_NON_ADMISSIBLES.map((f) => f.code));
-    for (const c of NEUFS) {
+    for (const c of [...NEUFS, ...MODELES_ACTION_FAITE]) {
       assert.ok((CODES_NOUVEAUX as readonly string[]).includes(c) && estCodeNouveau(c), c);
       assert.ok(!Object.hasOwn(MODELES, c), c);
       assert.ok(!CATALOGUE.some((f) => f.code === c), c);
@@ -37,5 +37,10 @@ describe('REPONSES-TYPES-1223 : aucun chemin automatique', () => {
       T194: 'Je choisis le remboursement, quel montant pour les produits concernés ?',
     };
     for (const c of NEUFS) assert.ok(modelesProches(index, messages[c]!).some((p) => p.code === c), c);
+  });
+  it('REPONSES-GESTES-1225 : une réponse qui dit une action faite n’est jamais remise à l’IA', () => {
+    const index = indexerModeles(CODES_MODELE.filter((c) => !estCodeTicket(c)).map((c) => ({ code: c, md: lireMd(fichierDuModele(c)) })));
+    assert.ok(!index.modeles.some((m) => MODELES_ACTION_FAITE.includes(m.code)));
+    assert.equal(MODELES_ACTION_FAITE.length, 4);
   });
 });

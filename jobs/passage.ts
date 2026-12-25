@@ -99,7 +99,7 @@ import type { PositionEtiquette } from '../core/etiquettes.ts';
 import { consigneLue, pieceLueAccusable } from '../core/exclusions-dures.ts';
 import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
-import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
+import type { DepsPieces, AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture, REGLE_LECTURE_RECOURS } from '../core/route/pieces.ts';
 import type { CodesPiece, LecturePieces } from '../core/route/pieces.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
@@ -113,6 +113,7 @@ import type { ReglagesMailFuturlog } from '../core/futurlog-mail.ts';
 import { depotEnqueteReel, lireReglagesFuturlog, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
 import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
+import { garderAvis } from '../store/avis-pieces.ts';
 import { ajouterComptesAuPassage, depotPropositionReel, propositionActive } from '../store/propositions.ts';
 import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
@@ -643,7 +644,7 @@ export interface ParametresPassage {
   // exécution, jamais par simulation). Absent : un budget neuf par passage.
   // `plafond`, `budgetMs` (PIECES-RECOURS-OUVERTES) : plafond d'appels du budget et durée depuis son premier appel ; absents : PIECES_MAX_PAR_PASSAGE et
   // BUDGET_PASSAGE_MS (core/lecture-pieces.ts), ceux de main. L'ombre pose les siens (jobs/ombre-humain.ts), son budget valant pour toute l'exécution.
-  lecturePieces?: { active: boolean; ecrireAppel?: (a: AppelPiece) => Promise<boolean>; cache?: Map<string, CodesPiece>; budget?: BudgetPieces; plafond?: number; budgetMs?: number };
+  lecturePieces?: { active: boolean; ecrireAppel?: (a: AppelPiece) => Promise<boolean>; cache?: Map<string, CodesPiece>; avis?: DepsPieces['avis']; budget?: BudgetPieces; plafond?: number; budgetMs?: number };
   // Lot L5 (L5-PASSAGE-STOCKE) : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement` (core/gestes-positions.ts), lus une fois par passage
   // par main, transmis au routeur (route du jour de T66 et de la clôture sur remerciement). Absents : coupés (routeur d'avant).
   reglagesReponses?: { reponseReclamation: boolean; clotureFormule: boolean };
@@ -1030,6 +1031,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const lecturePiecesDeps: DepsLecturePassage = {
     budget: budgetPieces, compter, ...(sources.lirePiece ? { lireOctets: sources.lirePiece } : {}), ...(sources.clientPieces ? { client: sources.clientPieces } : {}),
     ...(p.lecturePieces?.ecrireAppel ? { ecrireAppel: p.lecturePieces.ecrireAppel } : {}), ...(p.lecturePieces?.cache ? { cache: p.lecturePieces.cache } : {}),
+    ...(p.lecturePieces?.avis ? { avis: p.lecturePieces.avis } : {}),
     ...(p.lecturePieces?.plafond === undefined ? {} : { plafond: p.lecturePieces.plafond }), ...(p.lecturePieces?.budgetMs === undefined ? {} : { budgetMs: p.lecturePieces.budgetMs }),
   };
   // Lectures de pièces non demandées faites pendant la préparation (G4) : une à la fois, pour que le plafond et le budget du passage (lus puis
@@ -2189,6 +2191,7 @@ export interface DepsLecturePassage {
   client?: ClientPieces;
   ecrireAppel?(a: AppelPiece): Promise<boolean>;
   cache?: Map<string, CodesPiece>;
+  avis?: DepsPieces['avis'];
   plafond?: number;
   budgetMs?: number;
 }
@@ -2212,7 +2215,7 @@ export async function routerAvecPieces(
     const ecrire = d.ecrireAppel;
     // PIECES-SANS-OBJET : lecture demandée pour le recours (ombre seule) : Haiku ; toute autre lecture : le modèle d'avant.
     const r = await lirePiecesDuFil(aLire, ctx, d.budget, {
-      lireOctets: d.lireOctets, client: d.client, compter: d.compter, ...(d.cache ? { cache: d.cache } : {}),
+      lireOctets: d.lireOctets, client: d.client, compter: d.compter, ...(d.cache ? { cache: d.cache } : {}), ...(d.avis ? { avis: d.avis } : {}),
       ...(pourRecours ? { modele: MODELE_PIECES_RECOURS } : {}),
       ...(d.plafond === undefined ? {} : { plafondPassage: d.plafond }), ...(d.budgetMs === undefined ? {} : { budgetMs: d.budgetMs }),
       ecrireAppel: async (a) => (ecrire ? ecrire(a) : false),
@@ -3033,7 +3036,9 @@ export async function main(argv: string[], env: Record<string, string | undefine
           complementDocument: voieC === undefined ? undefined : (c) => deposerComplement(base.db, { ...c, passageId }),
           suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
-          lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
+          lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }),
+            // AVIS-PIECES-1225 : ce que l'IA a relevé (codes), pour l'écran de l'équipe, jamais en ombre ni en rejeu.
+            ...(rejeu === null && mode !== 'ombre' ? { avis: (piece, codes) => garderAvis(base.db, piece, { codes }) } : {}) },
           portail: () => releverPortail(base.db, (d.portail ?? configPortailDeEnv)(env), new Date(), console.log, filCible === null ? BORNES_PORTAIL : BORNES_PORTAIL_FIL),
           etape: (e) => noterEtape(base.db, passageId, e),
           fils: ciblesCampagne, enquetes,

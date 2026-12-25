@@ -29,7 +29,7 @@ export function nouveauxTickets(tickets: readonly TicketDuDossier[] | null, manu
 }
 
 const duManuel = (m: TicketManuelLu): MessageFuturlogDuFil => ({
-  cle: `m${m.id}`, le: m.envoyeLe ?? m.creeLe, sens: 'aFuturlog', ticket: m.ticketCible ?? m.ticketFuturlog, commande: m.commande, sujet: m.sujet, texte: m.texte, pieces: 0, statut: m.statut,
+  cle: `m${m.id}`, le: m.envoyeLe ?? m.creeLe, sens: 'aFuturlog', ticket: m.ticketCible ?? m.ticketFuturlog, commande: m.commande, sujet: m.sujet, texte: m.texte, pieces: m.pieces, statut: m.statut,
 });
 
 // Tous les messages échangés avec Futurlog, du plus ancien au plus récent, chacun une fois. Un message retiré ou refusé n'est jamais parti : il n'est
@@ -54,6 +54,8 @@ export function messagesFuturlogDuFil({ tickets, manuels }: EchangesLus): Messag
 const IMAGE_FUTURLOG = /!\[[^\]\n]*\]\(\s*https?:\/\/futurlog\.zendesk\.com\/attachments\/(?:[^()\n]|\([^()\n]*\))*\)/gi;
 export const MENTION_IMAGE_FUTURLOG = '[image jointe dans le ticket]';
 export const sansImagesFuturlog = (texte: string): string => texte.replace(IMAGE_FUTURLOG, MENTION_IMAGE_FUTURLOG);
+// Ses gabarits arrivent en Markdown : le gras (`**…**`, sur une ligne) s'affichait en étoiles. Texte seul, rien n'est interprété.
+export const texteFuturlog = (texte: string): string => sansImagesFuturlog(texte).replace(/\*\*([^*\n]*)\*\*/g, (_, x: string) => x.trim());
 
 export type Intercale<A, B> = { de: 'conversation'; x: A } | { de: 'futurlog'; x: B };
 

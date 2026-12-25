@@ -4,6 +4,7 @@
 import { enBref, sujetAffiche } from './demandes.ts';
 import { minusculeInitiale } from './libelles.ts';
 import { MODELE_EQUIPE, RECLAMATION_EQUIPE } from './vocabulaire-equipe.ts';
+import { attendLEquipe } from './demandes-etat.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 import { A_DECIDER, SYNTHESE } from './vocabulaire-synthese.ts';
 import type { Nature } from './vocabulaire-synthese.ts';
@@ -78,10 +79,10 @@ export function composerSynthese(lues: readonly DemandeLue[]): SyntheseComposee 
     nature: d.fiche ? 'remboursement' : d.cle !== null && Object.hasOwn(A_DECIDER, d.cle) ? A_DECIDER[d.cle]!.nature : null,
     reponse: d.reponse === null ? null : { texte: texteDuGabarit(d.reponse.gabarit), type: MODELE_EQUIPE[d.reponse.code] ?? null },
     envoi: d.envoi, ticket: d.ticket === null ? null : { nom: RECLAMATION_EQUIPE[d.ticket.code] ?? null, incertain: d.ticket.incertain },
-    action: d.groupe === 'aVous' ? actionDe(d) : null,
+    action: attendLEquipe(d.groupe) ? actionDe(d) : null,
   });
-  const aVous = lues.filter((d) => d.groupe === 'aVous').map(ligne).sort((a, b) => rang(a) - rang(b) || a.dossier - b.dossier);
-  const autres = lues.filter((d) => d.groupe !== 'aVous');
+  const aVous = lues.filter((d) => attendLEquipe(d.groupe)).map(ligne).sort((a, b) => rang(a) - rang(b) || a.dossier - b.dossier);
+  const autres = lues.filter((d) => !attendLEquipe(d.groupe));
   const agi = (d: DemandeLue): boolean => d.reponse !== null || d.envoi !== null || d.ticket !== null;
   const sansSuite = autres.filter((d) => d.ignoree && !agi(d));
   return {

@@ -1580,7 +1580,7 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   l'exception `reponse_attente_suite_equipe`, la demande revient dans « À vous de répondre », et l'équipe peut répondre derrière. Les réponses parties avant la mise en production ne sont pas reprises.
 - `RESUME-REPONSE-IA-1222` (« il annonce ne pas avoir répondu alors que je vois que si ») : la décision est écrite avant l'envoi ; le résumé d'une demande lit maintenant aussi la réponse de l'IA
   partie ou prévue, et ne dit plus « la demande vous attend ».
-- Couleurs : nos messages à Futurlog sont en vert, en retrait ; ceux de Futurlog en orange. Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
+- Couleurs : ceux de Futurlog en orange ; nos messages à Futurlog en retrait, en vert jusqu'au 2026-12-25, en encre sur carte blanche depuis (`PIECES-FUTURLOG-1225`). Une image collée dans un ticket est dite « [image jointe dans le ticket] ».
 - `LIVRAISON-APRES-REPONSE-1222` (« il se sert pas des informations qu'il obtient lors de ses passages ») : le service avait répondu à une question de suivi, le transporteur livre ensuite : au passage
   qui le voit, la cliente reçoit un court message, « indiqué comme livré », avec le lien de suivi (`store/livraison-annoncee.ts`). Texte fixe sans IA, une fois par réponse suivie, état relu à l'envoi.
   Jamais si l'équipe a répondu ou repris la conversation, si la cliente a réécrit, si sa demande n'est pas une question de suivi, ni pour une livraison vue il y a plus de trois jours.
@@ -1940,3 +1940,63 @@ Trouvé en relisant les demandes laissées à l'équipe par le passage réel du 
   fermée : la remarque, l'avis, la suggestion ou le ressenti est le seul objet de la phrase, nu ou portant sur les prix. Une demande, une adresse, un retour, un « avis de passage », un autre sujet (« sur l'article manquant ») ou un
   verbe d'action, seuls ou à côté de l'avis, restent à l'équipe.
 - `SUFFIXE_REPRISE` passe à `+reprise6` : les demandes éligibles encore sans réponse sont relues une fois après la mise en production.
+
+## Pièces de la cliente jointes aux messages pour Futurlog (893, 2026-12-25)
+
+Simon : « je vois pas la possibilité d'envoyer une pièce jointe à futurlog […] la cliente envoie ses preuves, le service devrait être capable de se servir de ses preuves pour les échanger avec futurlog ».
+
+- **Cause** : l'API les acceptait, notre code non. La documentation de Futurlog, relue ce jour, admet `Attachments` à l'ouverture d'un ticket et dans une réponse (10 fichiers de 10 Mo, 50 Mo en tout) ; le
+  dépôt gardait l'ancienne règle (3 fichiers de 5 Mo, aucune pièce en réponse), et la file des messages de l'équipe n'en transmettait aucune.
+- `PIECES-FUTURLOG-1225` : les deux formulaires Futurlog d'une demande listent les pièces de **toutes** les conversations de la cliente (60 jours), chacune avec « Ouvrir ». Une vidéo, un HEIC ou une pièce de plus de 10 Mo
+  reste listée avec sa raison. Quand le ticket attend notre réponse et que le dernier message de Futurlog demande des preuves (`core/preuves-futurlog.ts`, liste fermée : 25 messages sur 685), ses photos sont cochées d'office
+  (conversations sur la commande du ticket ou sans commande citée) et le texte est prérempli. Pour une attestation, rien n'est coché : une pièce d'identité peut s'y trouver. Rien ne part sans le clic « Envoyer à Futurlog ».
+- **Sûreté** : la page ne poste que des empreintes, retrouvées côté serveur parmi les pièces de cette cliente. La base ne garde que l'endroit où relire la pièce dans Gmail (migration 0106), jamais son nom ni ses octets. Au
+  passage, chaque pièce est relue et vérifiée avant l'appel ; une seule absente, illisible ou refusée arrête le message (« rien n'est parti »), jamais un « ci-joint » incomplet. Issue incertaine : jamais rejouée.
+- Non mesuré en réel : aucun appel avec `Attachments` n'a encore été fait. Le premier envoi de l'équipe sera ce premier appel.
+- Couleur : Brow.X à Futurlog en encre sur carte blanche, l'équipe à la cliente en vert. Le gras des gabarits de Futurlog (`**…**`) ne s'affiche plus en étoiles.
+
+## « À vous de répondre » seulement quand la cliente attend ; le reste dans « À confirmer » (`A-CONFIRMER-1225`, 2026-12-25)
+
+Simon : « certains fils où c'est traité par le service ne s'affichent pas comme traités […] parfois à vous de répondre indique quelque chose alors qu'il n'y a rien à répondre […] dans à confirmer devrait se retrouver les
+choses que le système n'a pas pu faire ».
+
+- **Mesure** (production, 37 « À vous de répondre ») : la cliente avait écrit en dernier dans 19, le service avait déjà répondu dans 14, l'équipe dans 4. Dans les 19, 3 n'étaient qu'un merci.
+- « À vous de répondre » : la cliente attend une réponse. « À confirmer » (nouveau groupe `aConfirmer`, SQL et fonction) : elle l'a, et il reste un geste annoncé par le service, ou une réponse à donner à Futurlog. Remplace
+  « la demande revient à l'équipe avec l'envoi » d'`ATTENTE-IA-1222` pour l'affichage seul : l'exception est toujours écrite avec l'envoi, elle se lit dans « À confirmer ». Résultat : 16 et 18, une réglée d'elle-même.
+- Un merci solde les questions d'avant **dans sa conversation** (il ne naît que si tout ce qu'elle a écrit depuis notre réponse est un merci) ; jamais une question restée dans une autre conversation. Affichage seul :
+  `cloture_sur_remerciement` ne change pas.
+- `REPONDUE-AVANT-LECTURE-1225` (861) : l'équipe avait répondu depuis l'application avant que le passage lise le message ; la réponse précédait donc la décision et ne comptait pas. Elle compte quand le dernier message de la
+  conversation est cet envoi.
+- La page « À confirmer » montre une carte par demande : ce qu'elle a écrit, ce que le service a répondu, le geste à faire (conseil gardé par le passage, sinon le sujet), « Répondre à la cliente » (l'action de la page d'une
+  demande, avec ses relectures et ses documents), « C'est fait ». Une demande qui a une fiche ouverte n'est pas répétée. Compteur du menu, lien d'Aujourd'hui et rappel après deux jours suivent la même lecture.
+
+## Rembourser et prévenir la cliente, réponses types des gestes (`REMBOURSER-ET-PREVENIR-1225`, `REPONSES-GESTES-1225`, 2026-12-25)
+
+Simon : « on devrait pouvoir valider la demande de remboursement comme c'est le cas sur Shopify, et le faire devrait entraîner un e-mail automatique de réponse à la personne […] construis les réponses types et associe les
+actions prises depuis à confirmer à des tickets ou à des réponses clients ». Remplace « aucun texte à la cliente » de `REMBOURSEMENT-EQUIPE-1219`.
+
+- **Constat** : le service savait déjà rembourser au clic (position « à confirmer », aucun réglage à changer), mais rien n'était dit à la cliente ; les deux fiches réelles, sans montant, ne pouvaient pas être remboursées par
+  lui ; et après un passage d'essai, l'écran disait « faites-le dans Shopify » (`VERSION-API-LUE-1225` : la version d'API est lue sur le dernier passage qui l'a écrite).
+- **Un clic** : une fiche sans montant porte le formulaire (reste à rembourser relu, somme, motif, case qui nomme la somme). Le même clic crée la fiche, la valide et lance un passage. Position, relecture, un seul appel, jamais deux
+  remboursements : inchangés (H13). « Je valide » sur une fiche déjà chiffrée lance aussi le passage.
+- **L'e-mail** : texte de Brow.X « Remboursement effectué » (T41), montré et modifiable avant le clic. Préparé comme toute réponse de l'équipe, il est lié à la fiche (migration 0107) et **attend** : il ne part qu'une fois le
+  remboursement relu dans Shopify à la somme annoncée, fait par le service ou par une personne. Somme différente ou non relue, fiche annulée, refusée ou close, cliente qui écrit entre-temps : il ne part pas, la demande revient à
+  l'équipe avec la raison. Jamais préparé quand le service envoie déjà T53 ou T63. L'e-mail automatique « commande remboursée », s'il est ouvert, se tait pour ce remboursement.
+- **Jamais deux fois** : la fiche sans montant est reprise, pas doublée ; pendant l'appel ou une issue inconnue, la carte s'efface ; une fois remboursé, elle ne propose plus « Rembourser » et porte l'e-mail à envoyer ; une page restée
+  ouverte est refusée, car le reste à rembourser qu'elle affichait n'est plus celui de Shopify.
+- **Autres gestes** : dans « À confirmer », « Répondre à la cliente » porte la réponse type du geste conseillé : facture (T197, facture cochée d'office), renvoi (T196, texte de l'équipe Brow.X), adresse (T198), annulation (T199),
+  réclamation (T2). Envoi au clic d'une personne seulement. T196 à T199 disent une action faite : jamais remises à l'IA comme exemples (`core/modeles-proches.ts`). À relire par Brow.X.
+- Non mesuré en réel : aucun remboursement par le service ni aucun de ces e-mails n'a encore eu lieu. Le premier clic de l'équipe sera le premier appel.
+
+## Avis du service sur les pièces jointes (`AVIS-PIECES-1225`, 2026-12-25)
+
+Simon : « j'ai l'impression que les pièces ne sont pas lues ou contrôlées par l'agent IA, il ne donne aucun avis en général sur le contenu des pièces jointes ».
+
+- **Constat** : le passage lisait une pièce seulement si le routeur la demandait, s'arrêtait à la première qu'il ne savait pas ouvrir, et ne gardait ni ne montrait rien. Sur 30 jours, 160 messages de clientes ou de partenaires
+  portent des pièces : 176 lisibles, 77 fichiers Excel ou Word, 10 vidéos, 3 de plus de 5 Mo, 2 HEIC. Aucune image entre 5 et 7,4 Mo : relever la limite de taille n'aiderait pas.
+- **Lecture** : après chaque passage, la collecte lit chaque photo ou PDF lisible d'une demande qui n'a pas encore d'avis (30 jours, 25 au plus par collecte, plafond de dépense respecté), même modèle et même consigne neutre
+  qu'avant. Un avis vient aussi de la lecture faite pendant le passage réel, plus précise (n° et prénom attendus) ; jamais d'une ombre ni d'un rejeu.
+- **Gardé** : des codes fermés seulement (type, défaut, étiquette, attestation remplie, signée, datée, n° et nom concordants) ou la raison de l'échec, 30 jours, dans `lectures_gardees`. Jamais le contenu, le nom du fichier, un nom ni un
+  numéro.
+- **Montré** : sous chaque pièce de la conversation, dans le choix des pièces pour Futurlog et sur la carte « À confirmer ». Une vidéo, une photo HEIC ou de plus de 5 Mo dit pourquoi elle n'est pas lue. L'avis ne décide rien : le routeur
+  ne le lit pas.

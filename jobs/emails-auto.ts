@@ -20,7 +20,7 @@ import { dessinerDocument } from '../core/facture-pdf.ts';
 import { envoiPermis } from '../core/route/calendrier.ts';
 import { erreurCourte, exigerTables, lireInterrupteur, ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
-import { cleEnvoi, demandeOuverte, emailsOuverts, envoisDejaTraites, lireEmail, noterEnvoi, perimerEnvois, rendreEnvoi, reserverEnvoi } from '../store/emails-auto.ts';
+import { cleEnvoi, demandeOuverte, remboursementAnnonce, emailsOuverts, envoisDejaTraites, lireEmail, noterEnvoi, perimerEnvois, rendreEnvoi, reserverEnvoi } from '../store/emails-auto.ts';
 import type { CleEnvoi } from '../store/emails-auto.ts';
 import { modeFactures } from '../store/factures.ts';
 import { estAdresseBrowX } from './entree.ts';
@@ -98,6 +98,7 @@ export async function envoyerEmailsAuto(db: Db, d: DependancesEmails): Promise<B
           if (relue.email === null) { await sansObjet('sans_adresse'); continue; }
           if (estAdresseBrowX(relue.email, d.boite)) { await sansObjet('adresse_brow_x'); continue; }
           if (email.evenement === 'commande_livree' && await demandeOuverte(db, c.numero, debut)) { await sansObjet('demande_en_cours'); continue; }
+          if (email.evenement === 'commande_remboursee' && actuelle.rembourse !== null && await remboursementAnnonce(db, c.numero, actuelle.rembourse)) { await sansObjet('deja_annonce'); continue; }
           const v = valeursDe(relue.commande, actuelle, relue.prenom);
           const sujet = rendreEmail(email.sujet, v);
           const texte = rendreEmail(email.contenu, v);

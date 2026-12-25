@@ -79,11 +79,13 @@ export async function repondre(f: FormData): Promise<void> {
   // Demande acceptée : un passage est lancé tout de suite ; sans jeton, la ligne attend le prochain passage planifié.
   const jeton = jetonDeclencheur(process.env);
   const depart = `&depart=${issue.departAu}`;
-  if (jeton === null) redirect(`${retour}?manuel=attente_planifie${depart}`);
+  // A-CONFIRMER-1225 : une réponse écrite depuis « À confirmer » y revient ; un refus mène toujours à la demande, qui dit sa cause.
+  const partie = (etat: string): string => (champ(f, 'retour') === 'a-confirmer' ? `/remboursements?envoi=${etat}` : `${retour}?manuel=${etat}${depart}`);
+  if (jeton === null) redirect(partie('attente_planifie'));
   const id = await journaliserLancementManuel(db, { auteur });
   const lancement = await lancerPassage(jeton, 'manuels');
   await noterIssueLancement(db, id, lancement);
-  redirect(`${retour}?manuel=${lancement === 'accepte' ? 'planifie' : 'attente_planifie'}${depart}`); // hors de tout try : redirect lève NEXT_REDIRECT
+  redirect(partie(lancement === 'accepte' ? 'planifie' : 'attente_planifie')); // hors de tout try : redirect lève NEXT_REDIRECT
 }
 
 export async function annuler(f: FormData): Promise<void> {

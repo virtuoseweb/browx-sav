@@ -48,22 +48,25 @@ export function compteurAffiche(c: Compteurs, de: 'urgentes' | 'alertes'): { tex
 // lecture que le lien d'Aujourd'hui, store/remboursements.ts nombreAValider) et actions réelles à confirmer (store/gestes.ts nombreAConfirmer, D7).
 // `gestes` absent : remboursements seuls. Une lecture en échec (null ou illisible) ne ressemble jamais à « rien à confirmer » : « ? » en famille
 // échec, précédé du compte connu quand l'autre lecture a réussi, avec une phrase en mots (comme compteurConnaissance). Tout est lu : zéro, rien.
-const PARTIE_ILLISIBLE = { remboursements: 'les remboursements à valider n’ont pas pu être comptés', gestes: 'les actions à confirmer n’ont pas pu être comptées' };
-export function compteurRemboursements(n: number | null, gestes: number | null = 0): { texte: string; libelle: string; famille: Famille } | null {
+const PARTIE_ILLISIBLE = { remboursements: 'les remboursements à valider n’ont pas pu être comptés', gestes: 'les actions à confirmer n’ont pas pu être comptées', demandes: 'les gestes à faire n’ont pas pu être comptés' };
+// `demandes` (A-CONFIRMER-1225, lib/a-confirmer.ts) : demandes déjà répondues où il reste un geste, sans fiche.
+export function compteurRemboursements(n: number | null, gestes: number | null = 0, demandes: number | null = 0): { texte: string; libelle: string; famille: Famille } | null {
   const lu = (v: number | null): number | null => (v !== null && Number.isFinite(v) ? Math.max(0, v) : null);
   const r = lu(n);
   const g = lu(gestes);
+  const d = lu(demandes);
   const parties = [
     ...(r !== null && r > 0 ? [`${r} remboursement${r > 1 ? 's' : ''} à valider`] : []),
     ...(g !== null && g > 0 ? [`${g} action${g > 1 ? 's' : ''} à confirmer`] : []),
+    ...(d !== null && d > 0 ? [`${d} geste${d > 1 ? 's' : ''} à faire`] : []),
   ];
-  const connu = (r ?? 0) + (g ?? 0);
-  if (r === null || g === null) {
+  const connu = (r ?? 0) + (g ?? 0) + (d ?? 0);
+  if (r === null || g === null || d === null) {
     if (connu <= 0) return { texte: '?', libelle: 'Le nombre de choses à confirmer n’a pas pu être affiché', famille: 'etat-echec' };
-    return { texte: `${connu} ?`, libelle: `${parties.join(' et ')} ; ${r === null ? PARTIE_ILLISIBLE.remboursements : PARTIE_ILLISIBLE.gestes}`, famille: 'etat-echec' };
+    return { texte: `${connu} ?`, libelle: `${parties.join(', ')} ; ${r === null ? PARTIE_ILLISIBLE.remboursements : g === null ? PARTIE_ILLISIBLE.gestes : PARTIE_ILLISIBLE.demandes}`, famille: 'etat-echec' };
   }
   if (connu <= 0) return null;
-  return { texte: String(connu), libelle: parties.join(' et '), famille: 'etat-attention' };
+  return { texte: String(connu), libelle: parties.length > 2 ? `${parties.slice(0, -1).join(', ')} et ${parties.at(-1)!}` : parties.join(' et '), famille: 'etat-attention' };
 }
 
 // Base de connaissance (lot K5) : informations À vérifier ; absent à zéro, « ? » si la lecture échoue (docs/design.md §7, Menu latéral).

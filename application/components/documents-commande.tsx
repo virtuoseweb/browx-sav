@@ -14,11 +14,11 @@ type Coche = Type | (typeof ATTESTATIONS)[number];
 
 const REPOS: EtatFactureIa = { statut: 'repos', correction: {}, version: 0 };
 
-export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false, pro = false }: { dossierId: number; commandes: string[]; tvaLue: string | null; ouvert?: boolean; pro?: boolean }) {
+export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false, pro = false, dejaCoches = [] }: { dejaCoches?: readonly Type[]; dossierId: number; commandes: string[]; tvaLue: string | null; ouvert?: boolean; pro?: boolean }) {
   const id = useId();
   const racine = useRef<HTMLDetailsElement>(null);
   const [commande, setCommande] = useState(commandes[0] ?? '');
-  const [coches, setCoches] = useState<Set<Coche>>(new Set());
+  const [coches, setCoches] = useState<Set<Coche>>(new Set(dejaCoches));
   const [corr, setCorr] = useState({ nom: '', societe: '', adresse: '', tva: tvaLue ?? '', remarque: '' });
   const corrige = [corr.nom, corr.societe, corr.adresse, corr.tva].some((v) => v.trim() !== '');
   const [ia, lancerIa, iaEnCours] = useActionState(remplirFactureIa, REPOS);

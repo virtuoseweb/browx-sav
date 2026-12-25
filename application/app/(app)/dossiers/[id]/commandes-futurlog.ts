@@ -9,7 +9,8 @@ import { base } from '../../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 import { resteACompleter } from '../../../../../core/a-completer.ts';
-import { annulerTicketManuel, demanderTicketManuel } from '../../../../../store/tickets-manuels.ts';
+import { annulerTicketManuel, demanderTicketManuel, tablePiecesPresente } from '../../../../../store/tickets-manuels.ts';
+import { choisirPieces, lirePiecesDeLaCliente } from '../../../../lib/pieces-futurlog.ts';
 import { generaliserProduits } from '../../../../lib/modeles-futurlog.ts';
 import { creerModeleFuturlogEquipe, generaliser, titreDe } from '../../../../../store/modeles-futurlog-equipe.ts';
 
@@ -33,9 +34,14 @@ export async function ecrireAFuturlog(f: FormData): Promise<void> {
   const { db } = base();
   const cible = champ(f, 'ticket');
   if (resteACompleter(champ(f, 'texte')) || resteACompleter(champ(f, 'sujet'))) redirect(`${retour}?futurlog=a_completer#futurlog`);
+  // PIECES-FUTURLOG-1225 : les cases postent des empreintes, retrouvées ici parmi les pièces de la cliente ; une seule inconnue, rien ne part.
+  const postees = f.getAll('piece').filter((x): x is string => typeof x === 'string');
+  const choix = choisirPieces(postees, postees.length === 0 ? [] : await lirePiecesDeLaCliente(db, dossierId, process.env));
+  if (!choix.ok) redirect(`${retour}?futurlog=${choix.code}#futurlog`);
+  if (choix.pieces.length > 0 && !(await tablePiecesPresente(db))) redirect(`${retour}?futurlog=pieces_pas_encore#futurlog`);
   const issue = await demanderTicketManuel(db, cible !== ''
-    ? { dossierId, auteur, texte: champ(f, 'texte'), ticketCible: cible }
-    : { dossierId, auteur, texte: champ(f, 'texte'), commande: champ(f, 'commande'), sujet: champ(f, 'sujet') });
+    ? { dossierId, auteur, texte: champ(f, 'texte'), pieces: choix.pieces, ticketCible: cible }
+    : { dossierId, auteur, texte: champ(f, 'texte'), pieces: choix.pieces, commande: champ(f, 'commande'), sujet: champ(f, 'sujet') });
   if (!issue.ok) redirect(`${retour}?futurlog=${issue.code}#futurlog`);
   // Réunion du 21/12 : case « Garder comme réponse type Futurlog » : le message parti (n° de commande et de ticket remplacés par des variables) est
   // proposé ensuite dans « Réponses types Futurlog ». Un échec d'enregistrement ne retient jamais le message : il est dit dans la note.
