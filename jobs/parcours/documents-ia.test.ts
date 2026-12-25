@@ -45,13 +45,13 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
   after(async () => { await h?.fermer(); });
 
   // Une conversation : la demande, puis chaque réponse de la cliente (texte, codes de la pièce jointe), un passage après chacune.
-  async function ouvrir(o: { premier?: string; corps?: string; faits?: string[]; sortie?: ReturnType<typeof classement> } = {}) {
+  async function ouvrir(o: { premier?: string; corps?: string; faits?: string[]; sortie?: ReturnType<typeof classement>; reglages?: Record<string, string> } = {}) {
     const premier = o.premier ?? PREMIER;
     n += 1;
     await h.sql.unsafe(`truncate ${TABLES} restart identity cascade`);
     const t = new Date();
     await h.horloge.aller(new Date(Math.max(Date.parse('2027-02-01T06:00:00Z'), Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 1, 6))));
-    assert.deepEqual((await regler(h, PRODUCTION)).manquantes, []);
+    assert.deepEqual((await regler(h, { ...PRODUCTION, ...o.reglages })).manquantes, []);
     const fil = `d0c0de000000${String(n).padStart(2, '0')}00`;
     const cliente = `document-ia-${n}@exemple.test`;
     let piece: Record<string, unknown> = CAPTURE;
@@ -280,6 +280,36 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
   });
 
   // QUESTION-EN-PLUS-1223 (demande 861) : les règles envoient T7, et le message pose une question à laquelle T7 ne répond pas.
+  // JUSTIFICATIFS-SUITE-1225 (853, 888) : le service a déjà répondu à autre chose, puis elle signale un article manquant.
+  const MANQUE = 'Bonjour, je viens de recevoir ma commande 28817 : il manque un produit dans mon colis. Merci de me le renvoyer.';
+  it('Q. article manquant signalé après une réponse du service : les justificatifs sont demandés tout de suite, une seule fois', async () => {
+    const c = await ouvrir({ premier: 'Bonjour, où puis-je trouver le mode d\'emploi de vos produits ?', corps: 'Merci pour votre message, nous en prenons bien note.', faits: [], reglages: { suite_envoi: 'envoi' }, sortie: classement({ intention: 'autre_sav', passages: ['le mode d\'emploi de vos produits'] }) });
+    await c.passage(11);
+    assert.equal(c.m.envoyes.length, 1);
+    c.repondre(MANQUE, null);
+    c.m.classements.at(-1)!.sortie = classement({ intention: 'erreur_preparation', numero: '28817', passages: ['il manque un produit dans mon colis'] });
+    const p2 = await c.passage(19);
+    assert.equal(c.m.envoyes.length, 2, JSON.stringify([p2, await c.motifs()]));
+    assert.match(c.m.envoyes[1]!.texte, /merci de nous transmettre, en réponse à cet e-mail/);
+    assert.match(c.m.envoyes[1]!.texte, /les deux attestations sur l’honneur jointes/);
+    assert.equal(c.m.envoyes[1]!.pieces?.length, 2);
+    assert.equal((await h.sql`select attente_de, modele_attendu from conversations`).map((x) => `${x.attente_de}:${x.modele_attendu}`).join(), 'cliente:T4');
+    c.repondre('Bonjour, avez-vous des nouvelles ? Il manque toujours un produit dans mon colis.', null);
+    c.m.classements.at(-1)!.sortie = classement({ intention: 'erreur_preparation', numero: '28817', passages: ['Il manque toujours un produit'] });
+    await c.passage(11);
+    assert.equal(c.m.envoyes.filter((x) => (x.pieces?.length ?? 0) > 0).length, 1, 'jamais demandés deux fois');
+  });
+
+  it('Q bis. l\'équipe a écrit dans la conversation : aucun document demandé par le service', async () => {
+    const c = await ouvrir({ premier: 'Bonjour, où puis-je trouver le mode d\'emploi de vos produits ?', corps: 'Merci pour votre message, nous en prenons bien note.', faits: [], reglages: { suite_envoi: 'envoi' }, sortie: classement({ intention: 'autre_sav', passages: ['le mode d\'emploi de vos produits'] }) });
+    await c.passage(11);
+    c.m.ecrireMessage(c.fil, { ...message({ id: `${c.fil}e9`, de: BOITE, date: new Date(), texte: 'Bonjour, le voici sur notre site. Myriam', objet: 'Re: Colis' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: c.cliente }] });
+    c.repondre(MANQUE, null);
+    c.m.classements.at(-1)!.sortie = classement({ intention: 'erreur_preparation', numero: '28817', passages: ['il manque un produit dans mon colis'] });
+    await c.passage(19);
+    assert.equal(c.m.envoyes.filter((x) => (x.pieces?.length ?? 0) > 0).length, 0);
+  });
+
   it('O. T7 et une question en plus : l\'attestation part, l\'équipe voit la question ; la pièce revenue ouvre toujours la réclamation', async () => {
     const c = await ouvrir({ premier: 'Bonjour, ma commande 28817 est indiquée livrée mais je n\'ai rien reçu. Si je fais une nouvelle commande, est-ce que j\'aurai les produits en double ?' });
     const p1 = await c.passage(11);

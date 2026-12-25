@@ -2058,3 +2058,16 @@ besoin d'accord, l'objectif est un système sav autonome ».
 - **Textes creux** : une seconde attente de suite, sans fait, question ni geste nouveau, ne part plus (`ATTENTE-REPETEE-1225`) ; une phrase de notre message précédent est retirée (`DEJA-DIT-1225`) ; une démarche chez le logisticien n'est
   écrite que si le ticket part (`ticket_non_ouvert`).
 - **Routine** (`REPONSES-RELUES-1225`) : le relevé montre aussi les réponses envoyées qui annoncent une suite sans rien derrière.
+
+## Erreur de produit signalée en cours de conversation (`JUSTIFICATIFS-SUITE-1225`, 2026-12-25)
+
+Demandé par Simon : que le service avance seul sur les erreurs de préparation (« Oui, commence »).
+
+- **Mesure** (45 jours) : pour une erreur de préparation, l'équipe renvoie 31 fois et ouvre 12 tickets. Sa première réponse est souvent la demande de photos et d'attestation. Le service ne l'a jamais envoyée depuis le lancement ; deux
+  demandes (853, 888) l'ont manquée parce qu'il avait déjà écrit dans la conversation.
+- **Règle** (`core/redaction.ts suiteDuService`) : une conversation où seul le service a répondu n'est pas gelée ; les justificatifs (ou l'attestation de non-réception) partent avec la réponse, avec toutes les conditions de
+  `documentAJoindre`. Une seule fois ; jamais si l'équipe ou le logisticien y a écrit, ni si les échanges viennent d'une autre conversation.
+- **Fiche de renvoi** : jamais pour une commande déjà renvoyée (« BIS »). Une nouvelle commande créée à la main dans Shopify n'est pas reconnue : la personne qui valide la vérifie.
+- **Écarté, mesure à l'appui : renvoi ou ticket sur la seule parole de la cliente.** Sur 20 cas réels, deux essais, l'IA à qui l'on donne les lignes de la commande se dit sûre 4 à 5 fois et se trompe une fois sur deux : article
+  non compris dans le kit (678, 80), un flacon pris pour le kit entier (139). Et les quatre « manques prouvés » par les colis de Futurlog portent la même référence, en rupture : ce ne sont pas des erreurs du logisticien, un ticket
+  l'accuserait à tort.
