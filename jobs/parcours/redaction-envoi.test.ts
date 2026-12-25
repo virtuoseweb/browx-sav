@@ -444,12 +444,34 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
 
   it('16. dossier 746, colis en route : l\'état et le lien de suivi sont ajoutés par le code, une seule fois', async () => {
     const i = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: colis(60) });
-    assert.deepEqual([...await h.sql`select motif from decisions order by id`].map((x) => x.motif), ['veto_livreNonRecu', 'reponse_attente_suite_equipe'], JSON.stringify(i.comptes));
+    assert.deepEqual([...await h.sql`select motif from decisions order by id`].map((x) => x.motif), ['veto_livreNonRecu'], JSON.stringify(i.comptes)); // l'état répond : rien ne revient à l'équipe
     assert.match(faitsDonnes(i), /nous ajoutons nous-mêmes l'état du colis/);
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes[0]!.texte, `Bonjour,\n\nNous comprenons votre inquiétude pour votre commande #28746.\n\nVotre colis est en cours d’acheminement. Vous pouvez suivre son évolution ici : ${LIEN}\n\n${SIGNATURE_CODE}`);
     assert.deepEqual([...await h.sql`select faits_cites from redactions`][0]!.faits_cites, ['commande_identifiee', 'commande_expediee', 'suivi_joint']);
     assert.deepEqual([...await h.sql`select etat from modeles_appris`].map((x) => x.etat), ['appris'], 'jamais réemployé tel quel par le moteur');
+  });
+
+  // ETAT-SANS-NUMERO-1225 (dossiers 823 et 852) : aucun n° écrit, une seule commande à l'adresse authentifiée.
+  const SANS_NUMERO = {
+    textes: ['Bonjour, je n\'ai aucune nouvelle de mon colis, savez-vous quand il sera livré ? Merci beaucoup.'], sortie: { intention: 'suivi_colis' as const, numero: null, passages: ['aucune nouvelle de mon colis'] },
+    redaction: redige('Nous comprenons votre impatience. Nous vérifions l\'avancement de votre commande.', { faits_cites: ['commande_connue'] }),
+  };
+  it('16 bis. question de suivi sans n°, une seule commande à l\'adresse : son état et son lien, commande nommée ; deux commandes ou commande ancienne : comme avant', async () => {
+    const i = await jouer({ ...SANS_NUMERO, reglages: LEVEES, prefixe: colis(60) });
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.equal(i.m.envoyes[0]!.texte, `Bonjour,\n\nNous comprenons votre impatience.\n\nVoici où en est votre commande #28746.\n\nVotre colis est en cours d’acheminement. Vous pouvez suivre son évolution ici : ${LIEN}\n\nSi votre message concerne une autre commande, répondez-nous avec son numéro.\n\n${SIGNATURE_CODE}`);
+    assert.deepEqual([...await h.sql`select faits_cites from redactions`][0]!.faits_cites, ['commande_connue', 'suivi_joint', 'commande_seule']);
+    assert.doesNotMatch(faitsDonnes(i), /28746|commande_identifiee/, 'le rédacteur ne sait rien d\'elle');
+    assert.equal((await h.sql`select numero_retenu from decisions order by id limit 1`)[0]!.numero_retenu, null, 'la décision ne la retient pas');
+    assert.equal((await h.sql`select count(*)::int as n from tickets`)[0]!.n, 0);
+    for (const prefixe of [
+      (m: Monde, fil: string, cliente: string): void => { colis(60)(m, fil, cliente); m.commandes.set('#28700', commande('#28700', cliente)); },
+      (m: Monde, fil: string, cliente: string): void => { colis(60)(m, fil, cliente); m.commandes.set('#28746', commande('#28746', cliente, { creeeLe: new Date(Date.now() - 80 * 86_400_000).toISOString() })); },
+    ]) {
+      const autre = await jouer({ ...SANS_NUMERO, reglages: LEVEES, prefixe });
+      assert.doesNotMatch(autre.m.envoyes[0]?.texte ?? '', /28746|colisprive/, JSON.stringify(autre.comptes));
+    }
   });
 
   it('17. livré entre la rédaction et l\'envoi : la réponse dit « livré », jamais l\'état du matin', async () => {

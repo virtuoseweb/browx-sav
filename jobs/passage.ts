@@ -32,6 +32,8 @@
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, créneau déjà réussi, interrupteur, verrou tenu pour `manuels` et les lancements
 // manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
+import { numeroDeLaCommandeSeule } from '../core/commande-seule.ts';
+import type { CommandeSeule } from '../core/commande-seule.ts';
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { BORNES_PORTAIL, BORNES_PORTAIL_FIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
 import { depotLogistiqueReel, exceptionColisRevenu, lecteursReels, releverRetoursEtStocks } from './retours-stocks.ts';
@@ -601,7 +603,7 @@ export interface ParametresPassage {
   // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
-  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; echanges?: string; numerosAvant?: string[]; filsRelus?: string[] }) => Promise<RedactionRetenue | null>;
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule; echanges?: string; numerosAvant?: string[]; filsRelus?: string[] }) => Promise<RedactionRetenue | null>;
   // DOCUMENTS-IA-1223 : attestation demandée, revenue incomplète (core/documents-ia.ts complementADemander) : dépose la nouvelle demande à texte fixe, une par
   // conversation (store/complement-document.ts) ; null : déjà faite, l'équipe reprend. Mêmes conditions que `redactionEnvoi`.
   complementDocument?: (c: { filId: string; faits: string[] }) => Promise<number | null>;
@@ -1011,6 +1013,20 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const cites = new Set([...numeros, ...(deja?.cites ?? [])]);
     const autres = historique.filter((c) => !cites.has(c.numero)).map((c) => autreCommande(c, entrees(c.numero), maintenant));
     return { commandes, autres, historique, autresLues, cites: [...cites] };
+  }
+
+  // ETAT-SANS-NUMERO-1225 : la seule commande de l'adresse, relue pour l'état seul ; ni la décision ni les faits de la rédaction ne la voient. Shopify en panne : rédigé sans elle.
+  async function commandeSeuleRelue(f: FilAnalyse, e: Entree, lectures: Lectures): Promise<CommandeSeule | null> {
+    const numero = numeroDeLaCommandeSeule(e);
+    if (numero === null) return null;
+    try {
+      const commande = (await lire(f, [numero], lectures)).commandes[numero];
+      return commande === undefined ? null : { numero, commande };
+    } catch (err) {
+      if (estArret(err)) throw err;
+      compter('redaction_commande_seule_en_echec');
+      return null;
+    }
   }
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
@@ -1962,8 +1978,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
               compter('redaction_commande_avant_en_echec');
             }
           }
+          const seule = ecrits.length === 0 ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
           redactionRetenue = await p.redactionEnvoi({
-            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue),
+            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(seule === null ? {} : { commandeSeule: seule }),
             message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [],
           });
           compter(redactionRetenue === null ? 'redaction_reprise_escalade' : 'redaction_reprise_retenue');
@@ -1976,7 +1993,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const avecConstat = { ...entree, constatRecours: true } as Entree;
           const constat = avantRecours.diagnostic.etape?.startsWith('moteur_') === true ? null : router(avecConstat);
           const avant = constat !== null && constat.route === 'exception' && constat.motif === avantRecours.motif ? constat : avantRecours;
+          const seule = numerosDeLaDemande(x.f.objet, texteUnite(x.f), []).numeros.length === 0 ? await commandeSeuleRelue(x.f, entree, x.lectures) : null;
           redactionRetenue = await p.redactionEnvoi({
+            ...(seule === null ? {} : { commandeSeule: seule }),
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
             entree: structuredClone(avant === avantRecours ? entree : avecConstat), message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter,
           });
@@ -2853,7 +2872,7 @@ export async function redactionEnvoiDuPassage(
     const ancre: { commande?: string } = {};
     await traiterRedaction(depot, v.client, {
       ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
-      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true,
+      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true, ...(c.commandeSeule === undefined ? {} : { commandeSeule: c.commandeSeule }),
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
       commandeAncree: (n) => { ancre.commande = n; },

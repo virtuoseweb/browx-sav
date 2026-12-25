@@ -20,8 +20,10 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
+import { FAITS_DOCUMENT, codeDuDocument, documentAJoindre } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
+import { FAIT_COMMANDE_SEULE, etatSansNumero } from './commande-seule.ts';
+import type { CommandeSeule } from './commande-seule.ts';
 import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
@@ -246,6 +248,9 @@ export function suiviJoignable(entree: Readonly<Entree>, f: Readonly<FaitsRepris
   if (c === undefined) return false;
   // LIVREE-APRES-1225 : « je n'ai rien reçu » écrit avant la livraison : c'est une question de suivi, la réponse est l'état d'aujourd'hui.
   if (![f.intention, deuxieme].some((x) => x !== undefined && (INTENTIONS_SUIVI.has(x) || (x === 'livre_non_recu' && ecritAvantLivraison(entree, c))))) return false;
+  return etatRendable(c);
+}
+function etatRendable(c: Readonly<CommandeLue>): boolean {
   const lien = lienSuiviConforme(c.colisSuivi);
   return lien.ok && paragrapheSuivi([c.etat, ...c.etatsColis], lien.lien) !== null;
 }
@@ -1517,6 +1522,7 @@ export interface DemandeTraitement {
   envoi?: boolean; // ESCALIER-REDACTION-1222 : passage réel, le texte peut partir seul (DemandeRedaction.envoi)
   echanges?: string; // ESCALIER-REDACTION-1222 : conversation reprise par l'équipe, messages d'avant (DemandeRedaction.echanges)
   numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
+  commandeSeule?: CommandeSeule; // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts)
   // ESCALIER-REDACTION-1222 : texte propre à une conversation (il lit ce que l'équipe a écrit) : jamais appris comme modèle réutilisable.
   sansApprentissage?: boolean;
 }
@@ -1764,9 +1770,16 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
     compter(`redaction_document_${document.code}`);
   }
-  const suivi = document === null && !annulee && suiviJoignable(d.entree, f, deuxieme);
+  // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
+  const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && commandeConnue(d.entree, f)
+    && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande) ? d.commandeSeule : null;
+  if (seule !== null) {
+    o.commandeAncree?.(seule.numero); // n° de la ligne d'envoi : état et lien relus à l'envoi
+    compter('redaction_commande_seule');
+  }
+  const suivi = seule !== null || (document === null && !annulee && suiviJoignable(d.entree, f, deuxieme));
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
+  const poses = [...(suivi ? ['suivi_joint'] : []), ...(seule !== null ? [FAIT_COMMANDE_SEULE] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),
@@ -1883,7 +1896,7 @@ const promesseDeSuite = (gabarit: string): boolean => {
   return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
 };
 export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>): boolean =>
-  l.gabarit !== null && (promesseDeSuite(l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
+  l.gabarit !== null && (promesseDeSuite(suiviAJoindre(l) || codeDuDocument(l.faitsCites) !== null ? sansEtatDuColis(l.gabarit) : l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
 // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « même si avant pendant le dossier un agent humain c'est occupé d'une partie du cas on traite auto la
 // suite ») : rédaction d'une conversation reprise par l'équipe où la cliente attend une réponse, clé de simulation `reprise-passage-<id>`. Seule une telle

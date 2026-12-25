@@ -57,6 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
+import { FAIT_COMMANDE_SEULE, paragrapheCommandeSeule } from '../core/commande-seule.ts';
 import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
@@ -1485,6 +1486,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const livre = s !== null && s.etats.length > 1 && s.etats.slice(1).every((e) => e === 90);
       suivi = s === null || !lien.ok || (estAnnonceLivraison(r) && !livre) ? null : paragrapheSuivi(s.etats, lien.lien);
       if (suivi === null) return 'suivi';
+      if (r.faitsCites?.includes(FAIT_COMMANDE_SEULE) === true) suivi = paragrapheCommandeSeule(l.commande, suivi); // ETAT-SANS-NUMERO-1225
       compter('redaction_suivi_joint');
     }
     // DOCUMENTS-IA-1223 : le document choisi par le code part avec la réponse, faits relus à cet instant : tous les colis livrés, commande non traitée dans Shopify,

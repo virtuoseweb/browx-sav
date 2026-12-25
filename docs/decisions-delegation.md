@@ -2038,3 +2038,22 @@ Défaut vu au contrôle du passage de 11 h 05 (dossier 868) : la cliente écrit 
 - **Texte** : au-dessus de « indiqué comme livré », une phrase « votre commande n'est toujours pas arrivée » est retirée.
 - **Réponse tardive sans commande retrouvée** (852, 865) sur une question de livraison : « Si vous avez reçu votre commande depuis, ne tenez pas compte de ce message. » (`RECUE_DEPUIS`).
 - Règle fermante : elle retire un envoi, n'en ajoute aucun.
+
+## État du colis sans numéro écrit (`ETAT-SANS-NUMERO-1225`, 2026-12-25)
+
+Question posée à Simon : donner l'état et le lien de suivi quand la cliente n'écrit pas son numéro, si son adresse est authentifiée et n'a qu'une commande ? Réponse : « Oui, pour l'état seul ». Amende l'arbitrage 9 (2026-11-06)
+pour ce seul cas.
+
+- **Règle** (`core/commande-seule.ts`) : question de suivi ou de point relais, aucun numéro écrit dans le message, l'objet ni la conversation, une seule commande non annulée passée avant son message. Le code écrit sous la réponse
+  « Voici où en est votre commande #… », l'état et le lien relus à l'envoi, puis « Si votre message concerne une autre commande, répondez-nous avec son numéro. »
+- **Au moindre doute, rien** : expéditrice non authentifiée, réponse vers une autre adresse, deux commandes, un autre numéro connu d'elle, commande de plus de 45 jours, remboursée, retournée ou renvoyée, livrée depuis plus de
+  sept jours quand elle écrit (elle parle sans doute d'une autre commande), lien non conforme.
+- **Jamais une action** : la commande n'entre ni dans la décision (`numero_retenu`), ni dans les faits donnés à l'IA ; aucune réclamation, aucun document, remboursement ni modification ne peut en naître.
+- **Suite** : « nous vérifions l'avancement de votre commande », retiré à l'envoi quand l'état est joint, ne laisse plus la demande dans « À confirmer » (867). Une autre promesse dans le même texte, si.
+- **Mesure** (30 jours, lecture seule) : 97 questions de suivi, 22 sans numéro, dont 15 d'une adresse à une seule commande récente.
+
+## Renvoi et changement d'adresse « À confirmer » (`GESTES-OUVERTS-1225`, 2026-12-25)
+
+Simon : « Oui, les deux ». `geste_renvoi` et `geste_adresse` passent de « Coupé » à « À confirmer » en production le 2026-12-25 à 20 h 25 (journal des réglages 1423 et 1424). Rien ne part sans le clic d'une personne ; le premier renvoi
+créé par le service sera le premier appel réel. Limite connue : la fiche d'adresse ne naît que pour une commande pas encore colisée dont le numéro est connu ; aucune n'est née en 30 jours de simulation, et un changement de point
+relais n'en fait pas partie.
