@@ -13,6 +13,7 @@ import { ETATS_TENANT_LA_COMMANDE } from '../../core/remboursement.ts';
 import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { redactions } from '../../store/schema-redaction.ts';
 import { conditionSegment, dateDemandeEnBase, futurlogARepondu, gesteEnAttenteEnBase, sujetEnBase } from './demandes-base.ts';
+import { etiquettesDesDemandes } from './etiquettes.ts';
 import { texteDuGabarit } from './synthese.ts';
 import { MODELE_EQUIPE } from './vocabulaire-equipe.ts';
 import { A_DECIDER } from './vocabulaire-synthese.ts';
@@ -38,6 +39,7 @@ export interface DemandeAConfirmer {
   quoi: 'geste' | 'futurlog'; // `geste` : le service a annoncé une suite ; `futurlog` : Futurlog attend une réponse, la cliente n'attend rien
   preuve: PreuveDemandee | null; ticket: string | null; // Futurlog demande des preuves dans ce ticket
   rembourse: { le: Date; centimes: number | null } | null; // remboursement fait depuis son message : plus jamais proposé, il reste à le lui dire
+  etiquettes: readonly string[]; // tout ce dont la cliente parle (lib/etiquettes.ts)
   gestes: string[]; // gestes conseillés gardés par le passage (codes, reponses_pretes)
   question: string | null; // début de son dernier message, sans la citation (conversation gardée) ; montré à l'équipe, jamais écrit ailleurs
   reponse: { texte: string | null; type: string | null; le: Date } | null; // ce que le service a répondu
@@ -62,7 +64,8 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
   }).from(dossiers).where(condition(maintenant)).orderBy(asc(dateDemandeEnBase), asc(dossiers.id)).limit(LIMITE_A_CONFIRMER);
   const ids = lignes.map((l) => l.id);
   if (ids.length === 0) return [];
-  const [faites, partis, conversations, conseils, tickets] = await Promise.all([
+  const [etiquettes, faites, partis, conversations, conseils, tickets] = await Promise.all([
+    etiquettesDesDemandes(db, lignes, boite),
     db.select({ dossier: fichesRemboursement.dossierId, le: fichesRemboursement.faiteLe, centimes: fichesRemboursement.differenceRelueCentimes }).from(fichesRemboursement)
       .where(and(inArray(fichesRemboursement.dossierId, ids), eq(fichesRemboursement.simulee, false), eq(fichesRemboursement.etat, 'faite'))).orderBy(asc(fichesRemboursement.id)),
     db.select({ dossier: envois.dossierId, code: envois.codeMessage, le: envois.envoyeLe, gabarit: redactions.gabarit }).from(envois).leftJoin(redactions, eq(redactions.id, envois.redactionId))
@@ -83,7 +86,7 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
     const fait = faites.filter((x) => x.dossier === l.id && x.le !== null && x.le.getTime() > l.recuLe.getTime()).at(-1);
     return {
       id: l.id, client: l.client, commande: l.commande, sujet: l.sujet, recuLe: l.recuLe, quoi: l.geste ? 'geste' : 'futurlog', preuve: t?.texte == null ? null : preuveDemandee(t.texte), ticket: t?.ticket ?? null,
-      rembourse: fait === undefined ? null : { le: fait.le!, centimes: fait.centimes }, gestes: (conseil.get(l.id) ?? []).filter((g) => fait === undefined || g !== 'remboursement'), question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
+      rembourse: fait === undefined ? null : { le: fait.le!, centimes: fait.centimes }, etiquettes: etiquettes.get(l.id) ?? [], gestes: (conseil.get(l.id) ?? []).filter((g) => fait === undefined || g !== 'remboursement'), question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
       reponse: r === undefined || r.le === null ? null : { texte: majuscule(texteDuGabarit(l.commande === null ? r.gabarit : r.gabarit?.replace(/\{commande\}/g, l.commande) ?? null)), type: MODELE_EQUIPE[r.code] ?? null, le: r.le },
       filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null,
     };

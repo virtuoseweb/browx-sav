@@ -6,7 +6,8 @@ import { Suspense } from 'react';
 import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
 import { aFaire } from '../lib/a-confirmer.ts';
 import type { DemandeAConfirmer } from '../lib/a-confirmer.ts';
-import { nomCourt, quand, sujetAffiche } from '../lib/demandes.ts';
+import { nomCourt, quand } from '../lib/demandes.ts';
+import { Etiquettes } from './etiquettes.tsx';
 import { valeurFil } from '../lib/demandes-base.ts';
 import { TEXTE_PREREMPLI } from '../lib/libelles.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
@@ -64,7 +65,7 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
       <article className="carte dm-fiche" aria-labelledby={titre} data-a-confirmer={d.id} data-quoi={d.quoi}>
         <div className="dm-entete-gestes">
           <h3 id={titre} className="display-sm marge-nulle">{nom ?? <span className="squelette dm-squelette-nom" aria-label={A_CONFIRMER.nomEnCours} />}{d.commande !== null && <strong className="dm-ligne-commande">{d.commande}</strong>}</h3>
-          <Marqueur famille="etat-ombre">{sujetAffiche(d.sujet)}</Marqueur>
+          <Etiquettes cles={d.etiquettes} />
         </div>
         <p className="marge-nulle" data-a-faire><span className="fort">{A_CONFIRMER.aFaire}</span> {d.rembourse === null ? aFaire(d) : A_CONFIRMER.dejaRembourse(d.rembourse.centimes === null ? null : euros(d.rembourse.centimes), quand(d.rembourse.le, maintenant))}</p>
         {d.question !== null && <p className="marge-nulle" data-question><span className="secondaire">{A_CONFIRMER.elleEcrit}</span> « {d.question} »</p>}

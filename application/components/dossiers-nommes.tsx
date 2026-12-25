@@ -10,6 +10,8 @@ import Link from 'next/link';
 import { SourceIndisponible } from '../lib/affichage.tsx';
 import { MarqueurEtat, MarqueurFuturlog, MarqueurNonLu, MarqueurUrgente } from './marqueur-etat.tsx';
 import { attendLEquipe } from '../lib/demandes-etat.ts';
+import { SujetDeLigne } from './etiquettes.tsx';
+import type { EtiquettesLues } from './etiquettes.tsx';
 import { dateAffichee, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
 import type { LigneDemande, TraitementLu } from '../lib/demandes-base.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
@@ -63,7 +65,7 @@ function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | nu
   return nomCourt(lu?.nom) ?? nomAffiche(noms, l.client, 'equipe');
 }
 
-function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traitements, cites }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu>; cites?: Map<number, string[]> }) {
+function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traitements, cites, etiquettes }: { etiquettes?: EtiquettesLues; lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu>; cites?: Map<number, string[]> }) {
   // UI-1219 : quand toutes les lignes ont le même état (une vue « À vous de répondre », « Réglées »…), l'onglet le dit déjà : le marqueur répété
   // sur chaque ligne n'apporte rien et n'est pas affiché (le marqueur Futurlog, propre à la ligne, reste).
   const uniforme = lignes.length > 1 && lignes.every((l) => l.groupe === lignes[0]!.groupe && l.prise === lignes[0]!.prise);
@@ -77,7 +79,7 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
           <li key={l.id} className="dm-ligne" data-demande={l.id} data-groupe-demande={l.groupe}>
             <Link href={`/dossiers/${l.id}`}>
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}{commande !== null && <strong className="dm-ligne-commande" data-ligne-commande>{commande}</strong>}</span>
-              <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
+              <span className="dm-ligne-sujet"><SujetDeLigne lues={etiquettes} id={l.id} sujet={l.sujet} libelle={sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)} /><EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
               <span className="dm-ligne-etat">{l.urgente === true && attendLEquipe(l.groupe) && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && l.groupe !== 'futurlog' && <MarqueurFuturlog />}{l.nonLu === true && <MarqueurNonLu />}</span>
               {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
@@ -99,22 +101,22 @@ export async function lireNomsDesDemandes(lignes: readonly Pick<LigneDemande, 'i
   return { noms, panne };
 }
 
-type PropsListe = { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu> };
+type PropsListe = { etiquettes?: EtiquettesLues; lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu> };
 
-async function LignesNommees({ lignes, cites, maintenant, legende, traitements }: PropsListe) {
+async function LignesNommees({ lignes, cites, maintenant, legende, traitements, etiquettes }: PropsListe) {
   const { noms, panne } = await lireNomsDesDemandes(lignes, cites);
   return (
     <>
       {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
-      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} traitements={traitements} cites={cites} />
+      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} traitements={traitements} cites={cites} etiquettes={etiquettes} />
     </>
   );
 }
 
-export function ListeDemandesNommees({ lignes, cites, maintenant, legende, traitements }: PropsListe) {
+export function ListeDemandesNommees({ lignes, cites, maintenant, legende, traitements, etiquettes }: PropsListe) {
   return (
-    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} traitements={traitements} cites={cites} />}>
-      <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} traitements={traitements} />
+    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} traitements={traitements} cites={cites} etiquettes={etiquettes} />}>
+      <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} traitements={traitements} etiquettes={etiquettes} />
     </Suspense>
   );
 }
