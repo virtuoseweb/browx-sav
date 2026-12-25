@@ -1982,6 +1982,8 @@ actions prises depuis à confirmer à des tickets ou à des réponses clients »
 - **L'e-mail** : texte de Brow.X « Remboursement effectué » (T41), montré et modifiable avant le clic. Préparé comme toute réponse de l'équipe, il est lié à la fiche (migration 0107) et **attend** : il ne part qu'une fois le
   remboursement relu dans Shopify à la somme annoncée, fait par le service ou par une personne. Somme différente ou non relue, fiche annulée, refusée ou close, cliente qui écrit entre-temps : il ne part pas, la demande revient à
   l'équipe avec la raison. Jamais préparé quand le service envoie déjà T53 ou T63. L'e-mail automatique « commande remboursée », s'il est ouvert, se tait pour ce remboursement.
+- **Jamais deux fois** : la fiche sans montant est reprise, pas doublée ; pendant l'appel ou une issue inconnue, la carte s'efface ; une fois remboursé, elle ne propose plus « Rembourser » et porte l'e-mail à envoyer ; une page restée
+  ouverte est refusée, car le reste à rembourser qu'elle affichait n'est plus celui de Shopify.
 - **Autres gestes** : dans « À confirmer », « Répondre à la cliente » porte la réponse type du geste conseillé : facture (T197, facture cochée d'office), renvoi (T196, texte de l'équipe Brow.X), adresse (T198), annulation (T199),
   réclamation (T2). Envoi au clic d'une personne seulement. T196 à T199 disent une action faite : jamais remises à l'IA comme exemples (`core/modeles-proches.ts`). À relire par Brow.X.
 - Non mesuré en réel : aucun remboursement par le service ni aucun de ces e-mails n'a encore eu lieu. Le premier clic de l'équipe sera le premier appel.

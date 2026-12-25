@@ -530,6 +530,20 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal(await nombreDemandesAConfirmer(db, MAINTENANT), 1);
     const [carte] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
     assert.deepEqual([carte?.id, carte?.quoi, carte?.filId, carte?.reponse?.le.toISOString()], [d!.id, 'geste', 'fil-attente', h(2.5).toISOString()]);
+    // REMBOURSER-ET-PREVENIR-1225 : fiche en cours (le service appelle Shopify, ou issue inconnue) : la fiche porte le geste, pas de carte en double. Remboursement fait depuis son
+    // message : la carte revient sans jamais reproposer « Rembourser », pour le lui dire. Un remboursement d'avant son message ne compte pas.
+    await db.execute(sql`insert into reponses_pretes (dossier_id, fil_id, empreinte, version, gestes, gabarit, passage_id) values (${d!.id}, 'fil-attente', ${'a'.repeat(64)}, 'v', array['remboursement','renvoi']::text[], 'Bonjour', ${p!.id})`);
+    assert.deepEqual((await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test')).map((x) => x.gestes), [['remboursement', 'renvoi']], 'avant : proposé');
+    const fiche = async (etat: string, faiteLe: Date | null) => {
+      await db.execute(sql`delete from fiches_remboursement`);
+      await db.execute(sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, etat, montant_propose_centimes, deja_rembourse_centimes, difference_relue_centimes, demandee_par, motif_demande, validee_par, validee_le, faite_par, faite_le, faite_par_service, cle_idempotence, rembourse_le)
+        values (${d!.id}, '#15432', 'demande_equipe', false, ${etat}, 1250, 0, ${faiteLe === null ? null : 1250}, 'equipe@example.test', 'Produit cassé', 'equipe@example.test', now(), null, ${faiteLe === null ? null : faiteLe.toISOString()}::timestamptz, true, gen_random_uuid(), now())`);
+      return (await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test')).map((x) => [x.id, x.rembourse?.centimes ?? null, x.gestes.includes('remboursement')]);
+    };
+    for (const etat of ['rembourse_en_cours', 'ambigu']) assert.deepEqual(await fiche(etat, null), [], etat);
+    assert.deepEqual(await fiche('faite', h(2)), [[d!.id, 1250, false]]);
+    assert.deepEqual((await fiche('faite', h(90))).map((x) => [x[0], x[1]]), [[d!.id, null]]);
+    await db.execute(sql`delete from fiches_remboursement`);
     assert.deepEqual(await gestesAnciens(db, MAINTENANT, h(1)).then((g) => g?.n), 1);
     assert.equal(await gestesAnciens(db, MAINTENANT, h(48)), null, 'trop récente pour un rappel');
     await db.insert(s.envoisManuels).values({

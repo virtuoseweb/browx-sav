@@ -33,6 +33,7 @@ export function FormulaireRembourser({ action, dossierId, commande, restantCenti
     <form action={action} className="formulaire" data-rembourser={commande}>
       <input type="hidden" name="dossier" value={dossierId} />
       <input type="hidden" name="commande" value={commande} />
+      {restantCentimes !== null && <input type="hidden" name="restant" value={restantCentimes} />}
       {direct !== null && <input type="hidden" name="retour" value={direct.retour} />}
       <p className="marge-nulle"><span className="dm-etiquette">{REMBOURSER_EQUIPE.commande} : </span><span className="fort">{commande}</span></p>
       <label className="champ-etiquete" htmlFor={`${id}-montant`}><span className="dm-etiquette">{REMBOURSER_EQUIPE.montant}</span></label>

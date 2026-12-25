@@ -68,7 +68,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   const [reponses, modeles, textes] = await Promise.all([
     reelles === null ? new Map() : reponsesDeRemboursement(db, reelles, boite, new Set(t53.keys())).catch(() => new Map()),
     lireReponsesGestes(db).catch(() => new Map<string, string>()),
-    Promise.all((demandes ?? []).filter((d) => d.commande !== null && d.gestes.includes('remboursement')).map(async (d) => [d.id, await texteRemboursement(db, d.commande!, null)] as const))
+    Promise.all((demandes ?? []).filter((d) => d.commande !== null && (d.rembourse !== null || d.gestes.includes('remboursement'))).map(async (d) => [d.id, d.rembourse !== null && d.rembourse.centimes === null ? null : await texteRemboursement(db, d.commande!, d.rembourse?.centimes ?? null)] as const))
       .then((l) => new Map(l.filter((x): x is readonly [number, string] => x[1] !== null))),
   ]);
   const rembourse = typeof r.rembourser === 'string' ? retourRembourser(r.rembourser) : null;

@@ -16,6 +16,7 @@ import { repondre } from '../app/(app)/dossiers/[id]/commandes-envoi-manuel.ts';
 import { regler } from '../app/(app)/notifications/commandes-notifications.ts';
 import { BoutonAction, ChampReponse } from './conversation-client.tsx';
 import { DocumentsCommande } from './documents-commande.tsx';
+import { euros } from '../../core/remboursement.ts';
 import { lireNomsDesDemandes } from './dossiers-nommes.tsx';
 import { ChoixReponseType } from './choix-reponse-type.tsx';
 import { REPONSE_DU_GESTE, gesteADire, reponsesProposees } from '../lib/reponses-gestes.ts';
@@ -42,7 +43,7 @@ function Repondre({ d, envoi }: { d: DemandeAConfirmer; envoi: EnvoiEquipe }) {
         {d.vuFil !== null && <input type="hidden" name="vu_fil" value={d.vuFil} />}
         <ChoixReponseType champ={`ac-texte-${d.id}`} modeles={types} defaut={pose?.code ?? null} libre={TEXTE_PREREMPLI} etiquette={A_CONFIRMER.reponseTypeChoix} vide={A_CONFIRMER.reponseLibre} />
         {/* Même brouillon gardé que sur la page de la demande : un envoi refusé y mène, avec le texte écrit ici. */}
-        <ChampReponse cle={`reponse-demande-${d.id}`} id={`ac-texte-${d.id}`} nom="texte" etiquette={DEMANDE.champ} defaut={pose?.texte ?? TEXTE_PREREMPLI} max={5000} decrit={`ac-aide-${d.id}`} />
+        <ChampReponse cle={`reponse-demande-${d.id}`} id={`ac-texte-${d.id}`} nom="texte" etiquette={DEMANDE.champ} defaut={(d.rembourse === null ? undefined : envoi.textes.get(d.id)) ?? pose?.texte ?? TEXTE_PREREMPLI} max={5000} decrit={`ac-aide-${d.id}`} />
         <DocumentsCommande dossierId={d.id} commandes={d.commande === null ? [] : [d.commande]} tvaLue={null} ouvert={facture} dejaCoches={facture ? ['facture'] : []} pro={envoi.pro} />
         <p id={`ac-aide-${d.id}`} className="caption secondaire marge-nulle">{A_CONFIRMER.aideRepondre}</p>
         <BoutonAction className="bouton bouton-principal" disabled={!envoi.ouvert} decrit={envoi.coupure === null ? undefined : raison} attributs={{ 'data-envoyer-ici': String(d.id) }}>{A_CONFIRMER.envoyer}</BoutonAction>
@@ -65,7 +66,7 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
           <h3 id={titre} className="display-sm marge-nulle">{nom ?? <span className="squelette dm-squelette-nom" aria-label={A_CONFIRMER.nomEnCours} />}{d.commande !== null && <strong className="dm-ligne-commande">{d.commande}</strong>}</h3>
           <Marqueur famille="etat-ombre">{sujetAffiche(d.sujet)}</Marqueur>
         </div>
-        <p className="marge-nulle" data-a-faire><span className="fort">{A_CONFIRMER.aFaire}</span> {aFaire(d)}</p>
+        <p className="marge-nulle" data-a-faire><span className="fort">{A_CONFIRMER.aFaire}</span> {d.rembourse === null ? aFaire(d) : A_CONFIRMER.dejaRembourse(d.rembourse.centimes === null ? null : euros(d.rembourse.centimes), quand(d.rembourse.le, maintenant))}</p>
         {d.question !== null && <p className="marge-nulle" data-question><span className="secondaire">{A_CONFIRMER.elleEcrit}</span> « {d.question} »</p>}
         {d.reponse !== null && (
           <p className="marge-nulle secondaire" data-reponse-service>

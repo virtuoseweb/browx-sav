@@ -29,6 +29,9 @@ export async function preparerFicheEquipe(ouvrir: () => Db, f: FormData, auteur:
   if (lu.etat !== 'ok' || lu.valeur === null) return non('restant_inconnu');
   const r = restantDemandeEquipe(lu.valeur);
   if (r.restant === null) return non(r.raison === 'non_lu' ? 'restant_inconnu' : r.raison);
+  // Page restée ouverte pendant qu'un remboursement partait (REMBOURSER-ET-PREVENIR-1225) : le reste affiché n'est plus le vrai, rien ne se crée ; jamais un second remboursement par mégarde.
+  const vu = champ(f, 'restant');
+  if (vu !== '' && vu !== String(r.restant)) return non('restant_change');
   const m = montantDemandeEquipe(saisi, r.restant);
   if (!m.ok) return non(m.code);
   const issue = await creerFicheEquipe(db, { dossierId, commande, centimes: m.centimes, dejaRembourseCentimes: r.dejaRembourse, totalPayeCentimes: r.totalPaye, auteur, motif });
