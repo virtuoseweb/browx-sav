@@ -350,7 +350,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     assert.match(texte, /- Remboursements refusés par l’équipe : 1\./);
     assert.match(texte, /- Fiches de remboursement en essai \(rien n’est demandé à l’équipe\) : 1\./);
     assert.doesNotMatch(texte, /1543|motif interne|50,00|44,10|exemple\.test/);
-    await base.sql`truncate fiches_remboursement restart identity`;
+    await base.sql`truncate envois_manuels_remboursement, fiches_remboursement restart identity`;
   });
 
   // H12 b, lot G : gestes par le vrai chemin (vrai magasin, lireJournal, construireRapportQuotidien) : à confirmer par type en tête avec l'ancienneté,
