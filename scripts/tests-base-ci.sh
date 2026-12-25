@@ -93,6 +93,7 @@ plancher_de() {
     store/fils-gardes.test.ts) echo 9 ;;
     store/lectures-gardees.test.ts) echo 3 ;;
     store/regler-demandes.test.ts) echo 4 ;;
+    store/relance-portail.test.ts) echo 2 ;; # RELANCE-PORTAIL-1225
     application/lib/aujourdhui.spec.ts) echo 27 ;;
     application/lib/chiffres-sav-lecture.spec.ts) echo 23 ;;
     application/lib/contrats-chiffres.spec.ts) echo 54 ;;
