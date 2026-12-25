@@ -30,10 +30,10 @@ describe('preuveDemandee', () => {
 
 describe('texteDesPreuves', () => {
   it('ce qui est joint, la vidéo restée de côté, jamais « complet »', () => {
-    assert.match(texteDesPreuves({ commande: '#15400', pieces: 3, video: true }), /les 3 pièces transmises par la cliente pour la commande #15400\.\nElle nous a aussi envoyé une vidéo/);
-    const seule = texteDesPreuves({ commande: null, pieces: 1, video: false });
-    assert.match(seule, /la pièce transmise par la cliente\./);
-    assert.doesNotMatch(seule, /vidéo|complet|toutes/);
+    assert.match(texteDesPreuves({ commande: '#15400', video: true }), /les preuves transmises par la cliente pour la commande #15400\.\nElle nous a aussi envoyé une vidéo/);
+    const seule = texteDesPreuves({ commande: null, video: false });
+    assert.match(seule, /les preuves transmises par la cliente\./);
+    assert.doesNotMatch(seule, /vidéo|complet|toutes|\d/);
   });
 });
 

@@ -20,12 +20,12 @@ export function preuveDemandee(texte: string): PreuveDemandee | null {
   return lues.some((x) => PHOTOS.test(x)) ? 'photos' : null;
 }
 
-// Message qui accompagne les preuves. Il dit ce qui est joint, jamais que le dossier est complet ni ce que les photos montrent : Futurlog juge.
-export function texteDesPreuves(d: { commande: string | null; pieces: number; video: boolean }): string {
+// Message qui accompagne les preuves. Ni leur nombre (une case se décoche après coup), ni ce qu'elles montrent, ni que le dossier est complet : Futurlog juge.
+export function texteDesPreuves(d: { commande: string | null; video: boolean }): string {
   const commande = d.commande === null ? '' : ` pour la commande ${d.commande}`;
   return [
     'Bonjour,', '',
-    d.pieces === 1 ? `Vous trouverez ci-joint la pièce transmise par la cliente${commande}.` : `Vous trouverez ci-joint les ${d.pieces} pièces transmises par la cliente${commande}.`,
+    `Vous trouverez ci-joint les preuves transmises par la cliente${commande}.`,
     ...(d.video ? ['Elle nous a aussi envoyé une vidéo, que nous ne pouvons pas joindre ici.'] : []),
     'S’il vous manque un élément, dites-nous lequel et nous le lui demanderons.', '', 'Merci d’avance.',
   ].join('\n');

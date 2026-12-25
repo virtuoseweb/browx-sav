@@ -1948,8 +1948,8 @@ Simon : « je vois pas la possibilité d'envoyer une pièce jointe à futurlog [
 - **Cause** : l'API les acceptait, notre code non. La documentation de Futurlog, relue ce jour, admet `Attachments` à l'ouverture d'un ticket et dans une réponse (10 fichiers de 10 Mo, 50 Mo en tout) ; le
   dépôt gardait l'ancienne règle (3 fichiers de 5 Mo, aucune pièce en réponse), et la file des messages de l'équipe n'en transmettait aucune.
 - `PIECES-FUTURLOG-1225` : les deux formulaires Futurlog d'une demande listent les pièces de **toutes** les conversations de la cliente (60 jours), chacune avec « Ouvrir ». Une vidéo, un HEIC ou une pièce de plus de 10 Mo
-  reste listée avec sa raison. Quand le ticket attend notre réponse et que le dernier message de Futurlog demande des preuves (`core/preuves-futurlog.ts`, liste fermée : 25 messages sur 685), elles sont cochées d'office et le
-  texte est prérempli ; rien ne part sans le clic « Envoyer à Futurlog ».
+  reste listée avec sa raison. Quand le ticket attend notre réponse et que le dernier message de Futurlog demande des preuves (`core/preuves-futurlog.ts`, liste fermée : 25 messages sur 685), ses photos sont cochées d'office
+  (conversations sur la commande du ticket ou sans commande citée) et le texte est prérempli. Pour une attestation, rien n'est coché : une pièce d'identité peut s'y trouver. Rien ne part sans le clic « Envoyer à Futurlog ».
 - **Sûreté** : la page ne poste que des empreintes, retrouvées côté serveur parmi les pièces de cette cliente. La base ne garde que l'endroit où relire la pièce dans Gmail (migration 0106), jamais son nom ni ses octets. Au
   passage, chaque pièce est relue et vérifiée avant l'appel ; une seule absente, illisible ou refusée arrête le message (« rien n'est parti »), jamais un « ci-joint » incomplet. Issue incertaine : jamais rejouée.
 - Non mesuré en réel : aucun appel avec `Attachments` n'a encore été fait. Le premier envoi de l'équipe sera ce premier appel.

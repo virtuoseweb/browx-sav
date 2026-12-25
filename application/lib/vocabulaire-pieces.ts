@@ -16,6 +16,8 @@ export const PIECES_FUTURLOG = {
   liste: 'Pièces envoyées par la cliente',
   aide: 'Cochez celles à envoyer à Futurlog : 10 au plus, photos ou PDF de 10 Mo au plus.',
   demandees: 'Futurlog demande des preuves : les pièces de la cliente sont cochées. Ouvrez-les et décochez celles qui ne servent pas.',
+  demandeesAChoisir: 'Futurlog demande des preuves : ouvrez les pièces de la cliente et cochez celles qui conviennent.',
+  demandeesAttestation: 'Futurlog demande l’attestation signée et la pièce d’identité : ouvrez les pièces de la cliente et cochez celles qui conviennent. Pour Chronopost, un dépôt de plainte remplace la pièce d’identité.',
   demandeesSansPiece: 'Futurlog demande des preuves, mais la cliente n’a encore envoyé aucune pièce : demandez-les-lui dans « Répondre ».',
   illisibles: 'Les pièces de la cliente n’ont pas pu être lues. Réessayez dans un instant.',
   dejaEnvoyee: 'déjà envoyée dans ce ticket',

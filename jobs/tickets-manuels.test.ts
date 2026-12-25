@@ -152,7 +152,7 @@ describe('messages de l’équipe à Futurlog, sur base jetable', { skip: URL_BA
     for (const f of ['fa', 'fb', 'fc', 'fd'])
       await base.sql`insert into fils (id, dernier_message_le) values (${f}, ${new Date(Date.now() - (f === 'fd' ? 90 * 24 : f === 'fa' ? 1 : 2) * 3_600_000).toISOString()})`;
     for (const [d, f] of [[dossier, 'fa'], [autre!.id, 'fa'], [autre!.id, 'fb'], [autre!.id, 'fd'], [etrangere!.id, 'fc']] as const) await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d}, ${f})`;
-    assert.deepEqual(await filsDeLaCliente(base.db, dossier), [{ dossierId: dossier, filId: 'fa' }, { dossierId: autre!.id, filId: 'fb' }]);
+    assert.deepEqual(await filsDeLaCliente(base.db, dossier), [{ dossierId: dossier, filId: 'fa', commande: '#15400' }, { dossierId: autre!.id, filId: 'fb', commande: null }]);
     assert.equal(await tablePiecesPresente(base.db), true);
   });
 

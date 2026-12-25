@@ -36,11 +36,14 @@ describe('choisirPieces', () => {
     assert.deepEqual(choisirPieces(liste.slice(0, 11).map((p) => p.valeur), liste), { ok: false, code: 'trop_de_pieces' });
     const lourdes = piecesDeLaCliente([{ dossierId: 1, fil: fil('f', [message('m', 'c@exemple.test', 1, ['1', '2', '3', '4', '5'].map((cle) => ({ cle, taille: 9_000_000 })))]) }], BOITE);
     assert.deepEqual(choisirPieces(lourdes.map((p) => p.valeur), lourdes), { ok: false, code: 'pieces_trop_lourdes' });
-    assert.equal(piecesACocher(lourdes, new Set()).size, 4, 'cochées d’office : jamais plus que ce qu’un message porte');
+    assert.equal(piecesACocher(lourdes, new Set(), null).size, 4, 'cochées d’office : jamais plus que ce qu’un message porte');
   });
   it('cochées d’office : ni refusée, ni déjà envoyée dans ce ticket, dix au plus', () => {
-    const c = piecesACocher(liste, new Set(['m1/1']));
+    const c = piecesACocher(liste, new Set(['m1/1']), '#15400');
     assert.equal(c.size, 10);
     assert.ok(!c.has(liste[0]!.valeur) && !c.has(liste[11]!.valeur));
+    const deux = piecesDeLaCliente([{ dossierId: 1, commande: '#15400', fil: fil('f1', [message('m1', 'c@exemple.test', 1, [{ cle: '1' }])]) }, { dossierId: 2, commande: '#15999', fil: fil('f2', [message('m2', 'c@exemple.test', 2, [{ cle: '1' }])]) },
+      { dossierId: 3, commande: null, fil: fil('f3', [message('m3', 'c@exemple.test', 3, [{ cle: '1' }])]) }], BOITE);
+    assert.deepEqual([...piecesACocher(deux, new Set(), '#15400')], [deux[0]!.valeur, deux[2]!.valeur], 'une autre commande : listée, jamais cochée');
   });
 });

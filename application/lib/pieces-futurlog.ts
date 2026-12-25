@@ -16,16 +16,17 @@ export interface PiecePourFuturlog {
   valeur: string; // « <empreinte du message>/<partie> », seule valeur postée
   choix: PieceChoisie; // jamais rendu dans la page
   nom: string; type: string; taille: number | null; le: number; href: string; raison: RaisonPieceFuturlog | null;
+  commande: string | null; // celle de la demande qui porte la conversation ; null : aucune citée
 }
 
 // Pièces des messages de la cliente, de la plus ancienne à la plus récente. Une image collée de moins de 30 Ko est un logo de signature : absente. Une pièce que Futurlog
 // refuse reste listée avec sa raison. Un même fil rattaché à deux demandes, ou la même pièce lue deux fois, n'apparaît qu'une fois.
-export function piecesDeLaCliente(fils: readonly { dossierId: number; fil: Pick<FilGmail, 'id' | 'messages'> }[], boite: string): PiecePourFuturlog[] {
+export function piecesDeLaCliente(fils: readonly { dossierId: number; commande?: string | null; fil: Pick<FilGmail, 'id' | 'messages'> }[], boite: string): PiecePourFuturlog[] {
   const vues = new Set<string>();
-  return fils.flatMap(({ dossierId, fil }) => fil.messages
+  return fils.flatMap(({ dossierId, commande = null, fil }) => fil.messages
     .filter((m) => !m.labelIds.includes('DRAFT') && !m.labelIds.includes('SENT') && !estAdresseBrowX(auteurAffiche(m).adresse.trim(), boite))
     .flatMap((m) => (m.pieces ?? []).filter((p) => !(p.enLigne && p.taille !== null && p.taille <= PIECE_MIN_KO * 1000)).map((p): PiecePourFuturlog => ({
-      valeur: `${valeurEmpreinte(m.id)}/${p.cle}`, choix: { filId: fil.id, messageGmail: m.id, partie: p.cle }, nom: p.nom, type: p.type, taille: p.taille, le: m.date,
+      valeur: `${valeurEmpreinte(m.id)}/${p.cle}`, choix: { filId: fil.id, messageGmail: m.id, partie: p.cle }, commande, nom: p.nom, type: p.type, taille: p.taille, le: m.date,
       href: hrefPiece({ dossierId, filId: fil.id, messageId: m.id, cle: p.cle }),
       raison: raisonPieceFuturlog({ type: p.type, taille: p.taille, telechargeable: p.attachmentId !== null, emailJoint: p.emailJoint }),
     }))))
@@ -39,7 +40,7 @@ export async function lirePiecesDeLaCliente(db: Pick<Db, 'select' | 'execute'>, 
     if (boite === null) return null; // sans l'adresse du SAV, nos propres pièces passeraient pour celles de la cliente
     const siens = await filsDeLaCliente(db, dossierId);
     const gardes = await lireFilsGardes(db, siens.map((f) => f.filId));
-    return piecesDeLaCliente(siens.flatMap((f) => { const g = gardes.get(f.filId); return g === undefined ? [] : [{ dossierId: f.dossierId, fil: g.fil }]; }), boite);
+    return piecesDeLaCliente(siens.flatMap((f) => { const g = gardes.get(f.filId); return g === undefined ? [] : [{ dossierId: f.dossierId, commande: f.commande, fil: g.fil }]; }), boite);
   } catch {
     return null;
   }
@@ -57,12 +58,13 @@ export function choisirPieces(postees: readonly string[], liste: readonly PieceP
   return { ok: true, pieces: trouvees.map((p) => p.choix) };
 }
 
-// Cochées d'office quand Futurlog demande des preuves : celles qu'il accepte, pas encore envoyées dans ce ticket, sous les bornes d'un message.
-export function piecesACocher(liste: readonly PiecePourFuturlog[], envoyees: ReadonlySet<string>): Set<string> {
+// Cochées d'office quand Futurlog demande des photos : celles qu'il accepte, d'une conversation sur la commande du ticket ou sans commande citée, pas encore envoyées dans
+// ce ticket, sous les bornes d'un message. Pour une attestation, rien n'est coché : une pièce d'identité peut s'y trouver, une personne choisit.
+export function piecesACocher(liste: readonly PiecePourFuturlog[], envoyees: ReadonlySet<string>, commande: string | null): Set<string> {
   const cochees = new Set<string>();
   let total = 0;
   for (const p of liste) {
-    if (p.raison !== null || envoyees.has(cleChoix(p.choix)) || cochees.size >= PIECES_FUTURLOG_MAX || total + (p.taille ?? 0) > PIECES_FUTURLOG_TOTAL_OCTETS) continue;
+    if (p.raison !== null || (p.commande !== null && p.commande !== commande) || envoyees.has(cleChoix(p.choix)) || cochees.size >= PIECES_FUTURLOG_MAX || total + (p.taille ?? 0) > PIECES_FUTURLOG_TOTAL_OCTETS) continue;
     cochees.add(p.valeur);
     total += p.taille ?? 0;
   }

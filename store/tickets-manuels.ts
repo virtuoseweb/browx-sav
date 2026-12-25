@@ -125,15 +125,16 @@ export async function issueTicketManuel(
 // PIECES-FUTURLOG-1225 : toutes les conversations de la cliente d'une demande (ses autres demandes comprises : elle envoie souvent ses photos à part), chacune une fois,
 // avec une demande qui la porte (celle qu'on lit d'abord), écrites depuis moins de `JOURS_PIECES` jours ; les vingt plus récentes.
 const JOURS_PIECES = 60;
-export async function filsDeLaCliente(db: Pick<Db, 'execute'>, dossierId: number): Promise<{ dossierId: number; filId: string }[]> {
+// `commande` : celle de cette demande (null : aucune citée), pour ne cocher d'office que les pièces de la commande du ticket.
+export async function filsDeLaCliente(db: Pick<Db, 'execute'>, dossierId: number): Promise<{ dossierId: number; filId: string; commande: string | null }[]> {
   const l = await db.execute(sql`
-    select x.fil_id as "filId", x.dossier_id as "dossierId" from (
-      select distinct on (df.fil_id) df.fil_id, df.dossier_id, f.dernier_message_le as le
+    select x.fil_id as "filId", x.dossier_id as "dossierId", x.commande from (
+      select distinct on (df.fil_id) df.fil_id, df.dossier_id, d.commande, f.dernier_message_le as le
       from dossiers_fils df join dossiers d on d.id = df.dossier_id join fils f on f.id = df.fil_id
       where d.id = ${dossierId} or (d.demandeur_hache = (select demandeur_hache from dossiers where id = ${dossierId}) and f.dernier_message_le > now() - ${JOURS_PIECES} * interval '1 day')
       order by df.fil_id, (d.id = ${dossierId}) desc, d.id desc) x
     order by x.le desc nulls last limit 20`);
-  return (l as unknown as { filId: string; dossierId: number }[]).map((x) => ({ filId: x.filId, dossierId: Number(x.dossierId) }));
+  return (l as unknown as { filId: string; dossierId: number; commande: string | null }[]).map((x) => ({ filId: x.filId, dossierId: Number(x.dossierId), commande: x.commande }));
 }
 
 // Pièces déjà parties par ticket (« message/partie ») ; table de la migration 0106 absente : aucune.

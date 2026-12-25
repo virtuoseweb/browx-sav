@@ -137,9 +137,9 @@ export function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, val
   t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande>;
   produits?: Record<string, Promise<ProduitsLus>>; pieces?: readonly PiecePourFuturlog[] | null; envoyees?: ReadonlySet<string>;
 }) {
-  // Futurlog attend notre réponse et son dernier message demande des preuves (core/preuves-futurlog.ts) : les pièces de la cliente sont cochées d'office.
-  const demandees = t.statut === 'attente_nous' && preuveDemandee([...t.messages].reverse().find((m) => m.auteur === 'futurlog')?.texte ?? '') !== null;
-  const aEnvoyer = piecesACocher(pieces ?? [], envoyees).size;
+  // Futurlog attend notre réponse et son dernier message demande des preuves (core/preuves-futurlog.ts) : ses photos sont cochées d'office, une attestation se choisit.
+  const demandee = t.statut === 'attente_nous' ? preuveDemandee([...t.messages].reverse().find((m) => m.auteur === 'futurlog')?.texte ?? '') : null;
+  const cochees = demandee === 'photos' ? piecesACocher(pieces ?? [], envoyees, t.commande) : new Set<string>();
   const statut = STATUT_TICKET_PORTAIL[t.statut as keyof typeof STATUT_TICKET_PORTAIL] ?? STATUT_TICKET_PORTAIL.autre;
   const aAjouter = pasEncoreReleves(t, manuels);
   const releves = t.messages.length === 0 ? null : (
@@ -162,10 +162,10 @@ export function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, val
         ticket={{ numero: t.ticket, commande: t.commande, datePremiere: t.creeLe === null ? null : t.creeLe.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) }} />
       <label className="champ-etiquete">
         <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
-        <textarea name="texte" className="champ" rows={demandees && aEnvoyer > 0 ? 6 : 3} maxLength={5000} required defaultValue={demandees && aEnvoyer > 0 ? texteDesPreuves({ commande: t.commande, pieces: aEnvoyer, video: (pieces ?? []).some((p) => p.type.startsWith('video/')) }) : undefined} />
+        <textarea name="texte" className="champ" rows={cochees.size > 0 ? 6 : 3} maxLength={5000} required defaultValue={cochees.size > 0 ? texteDesPreuves({ commande: t.commande, video: (pieces ?? []).some((p) => p.type.startsWith('video/')) }) : undefined} />
       </label>
       <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
-      <PiecesPourFuturlog pieces={pieces} demandees={demandees} envoyees={envoyees} maintenant={maintenant} />
+      <PiecesPourFuturlog pieces={pieces} demandee={demandee} cochees={cochees} envoyees={envoyees} maintenant={maintenant} />
       {t.commande !== null && <input type="hidden" name="commande_ticket" value={t.commande} />}
       <GarderModele />
       <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
@@ -268,7 +268,7 @@ export async function EchangesFuturlog({ dossierId, commandes, lus, recherche, m
               <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
             </label>
             <AideFuturlog dossierId={dossierId} />
-            <PiecesPourFuturlog pieces={pieces} demandees={false} envoyees={new Set()} maintenant={maintenant} />
+            <PiecesPourFuturlog pieces={pieces} demandee={null} cochees={new Set()} envoyees={new Set()} maintenant={maintenant} />
             <GarderModele />
             <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
           </form>
