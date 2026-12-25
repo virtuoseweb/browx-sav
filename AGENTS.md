@@ -22,7 +22,7 @@ Next dans `application/` (non déployée tant que Simon n'a pas créé le projet
 ## Cible : autonomie de bout en bout (décision de Simon, 2026-10-24)
 
 Le service final traite les cas courants sans validation humaine : ticket Futurlog par API, réponse client,
-une relance unique de la cliente (H7) ; relance des réclamations Futurlog tous les 4 jours sans réponse (décision de Brow.X du 2026-11-30, qui remplace H10 c). La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
+une relance unique de la cliente (H7) ; relance de TOUS les tickets Futurlog sans nouvelle depuis 5 jours, délai réglable par l'équipe (Simon, 2026-12-25, `RELANCE-PORTAIL-1225` ; avant : 4 jours et tickets du service seuls). La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
 modèles fixes, seuil de confiance, limites de débit, interrupteur d'arrêt, journal, file d'exceptions pour les cas hors périmètre.
 Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant), pas par relecture de chaque action.
 

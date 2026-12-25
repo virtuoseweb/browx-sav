@@ -108,6 +108,9 @@ import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
+import { RELANCES_PORTAIL_PAR_PASSAGE, relancePortail } from '../core/relance-portail.ts';
+import { demanderRelancePortail, ticketsEnAttente } from '../store/relance-portail.ts';
+import { PROPOSITION_CHOIX } from '../core/choix-cliente.ts';
 import { promessesARelire } from '../store/promesses.ts';
 import { demanderTicketManuel } from '../store/tickets-manuels.ts';
 import { AUTEUR_TICKET_SERVICE, ETATS_PARTIS, texteTicketService, ticketDuService } from '../core/ticket-service.ts';
@@ -1301,6 +1304,13 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     compter('envoi_planifie_redaction');
   }
 
+  async function ticketDePreuvePour(filId: string): Promise<boolean> {
+    if (o.ticketsManuels === undefined) return false;
+    const l = await o.ticketsManuels.execute(sql`select 1 from tickets_manuels t join dossiers_fils df on df.dossier_id = t.dossier_id where df.fil_id = ${filId} and t.auteur = ${AUTEUR_TICKET_SERVICE}
+      and t.ticket_cible is null and (t.sujet like '%Erreur de préparation' or t.sujet like '%Produit endommagé à la réception') limit 1`);
+    return (l as unknown as unknown[]).length > 0;
+  }
+
   function preuveDesJustificatifs(c: ContexteDecision): TicketService | null {
     const e = c.entree;
     return e == null ? null : ticketDuService({ entree: e, numero: c.sortie.diagnostic.numeroRetenu, intentions: [e.A?.intention, e.B?.intention], maintenant: o.outils.horloge() });
@@ -1584,6 +1594,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (document === null) return 'document';
       compter(`redaction_document_joint_${code}`);
     }
+    if (document === null && (r.faitsCites ?? []).includes('choix_propose')) { document = PROPOSITION_CHOIX; compter('redaction_choix_propose'); } // CHOIX-CLIENTE-1225
     const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document,
       !estAnnonceLivraison(r) && !estComplement(r) && !estSuiteFuturlog(r) && reponseTardive(r, l.commande, o.outils.horloge().getTime() - message.date));
     if (corps === null) return 'rendu';
@@ -1798,6 +1809,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
+      // CHOIX-CLIENTE-1225 : T5 après un ticket ouvert par le service : la même proposition, juste avant la formule de fin.
+      if (code === 'T5' && geste === undefined && await ticketDePreuvePour(l.filId)) {
+        const fin = rendu.corps.search(/\n+Bien cordialement/);
+        if (fin > 0) { rendu = { ...rendu, corps: `${rendu.corps.slice(0, fin)}\n\n${PROPOSITION_CHOIX}${rendu.corps.slice(fin)}` }; compter('t5_choix_propose'); }
+      }
       // Texte actif relu à l'instant : un marqueur « à personnaliser » remis depuis la planification n'est jamais envoyé (rendu:a_personnaliser).
       refuserAPersonnaliser(rendu);
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
@@ -3428,7 +3444,25 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (re.arret) return 'arret';
     return o.passageMode === 'envoi' && reglagesOuverts(re) ? 'reelle' : 'simulee';
   }
+  // RELANCE-PORTAIL-1225 : tous les tickets que Futurlog doit faire avancer, relevés à ce passage. Mêmes réglages que la relance des réclamations du service.
+  async function relancerPortail(depuis: Date): Promise<void> {
+    const db = o.ticketsManuels;
+    if (db === undefined || o.outils.repondreTicket === undefined) return;
+    const manuel = await reglagesEnvoiManuel(db);
+    if (manuel.arret || !manuel.actif || !reglagesOuverts(await o.depot.reglages('flux_1'))) return void compter('relances_portail_coupees');
+    const reglages = await lireReglagesRelance(db);
+    let n = 0;
+    for (const t of await ticketsEnAttente(db, depuis)) {
+      const v = relancePortail(t, reglages, o.outils.horloge());
+      if (!v.relancer) { compter(`relances_portail_${v.motif}`); continue; }
+      if (n >= RELANCES_PORTAIL_PAR_PASSAGE) { compter('relances_portail_reportees'); continue; }
+      if (await demanderRelancePortail(db, t)) { n += 1; compter('relances_portail'); }
+    }
+    if (n > 0) await traiterTicketsManuels();
+  }
+
   async function relancerFuturlog(x: { mailsLus: boolean; depuis: Date }): Promise<void> {
+    await relancerPortail(x.depuis).catch((e: unknown) => { if (arretFuturlog(e)) throw e; compter('relances_portail_en_echec'); });
     const r = o.relances;
     if (r === undefined) return;
     // Relances `prevu` d'un passage mort : `ambigu`, jamais rejouées, exception urgente (l'équipe vérifie dans MyFuturLog).

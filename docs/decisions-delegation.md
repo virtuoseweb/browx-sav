@@ -2123,3 +2123,26 @@ photo + les bons documents à compléter ». Remplace « F2 garde le clic de l'�
 - **Mesure** (27 demandes réelles avec photos, vraie lecture des pièces, rien écrit) : ticket pour 893, 731, 579, 480, 760, 759, 574, 448, 381, 393, 280 ; rien pour 842, 597 (santé), 832, 645, 479, 438 (qualité), 817, 768.
   Réserve : 280 était une erreur de la cliente (le lot contenait bien cinq pièces), Futurlog l'aurait écarté.
 - **Reste à une personne** : renvoi ou remboursement, attestation demandée par Futurlog avec pièce d'identité, photo de plus de 5 Mo (non lue). Ces tickets ne sont pas encore relancés tous les quatre jours.
+
+## Tous les tickets Futurlog sont relancés (`RELANCE-PORTAIL-1225`, 2026-12-25)
+
+Simon : « on fait en sorte que tous les tickets soient relancés automatiquement sur futurlog si on a pas de réponse sous 5 jours (configurable dans les options) ». Avant : 4 jours, et seulement les tickets F1 à F3 du
+service ; aucune relance n'était jamais partie.
+
+- **Règle** (`core/relance-portail.ts`) : ticket `en_cours` ou `attente_futurlog` au relevé de ce passage, rien de nouveau depuis cinq jours calendaires, même si Futurlog a écrit « je vous tiens informé ». Ouvert par l'équipe
+  comme par le service. Au plus dix relances par passage et dix par ticket sans nouvelle.
+- **Jamais** : litige validé ou avoir annoncé, question de Futurlog (l'équipe répond), message de notre côté en attente ou récent, plus de soixante jours, samedi.
+- **Délai** : `delai_relance_futurlog_jours`, réglable par toute l'équipe, de 1 à 30. La coupure et le plafond restent à l'administration.
+- La relance n'est pas rattachée à la demande : elle ne la fait pas sortir de « À confirmer ».
+- **Première vague**, simulée le 25/12 : 25 tickets, six exclus car réglés.
+
+## La cliente choisit, Brow.X confirme (`CHOIX-CLIENTE-1225`, 2026-12-25)
+
+Simon : « le choix appartient au client, on propose et il choisit, puis grâce à la réponse on agit et on laisse l'exécution finale dans à confirmer pour browx ».
+
+- **Proposer** : quand le service transmet une preuve à Futurlog, sa réponse (ou T5) finit par une phrase fixe, renvoi du produit ou remboursement, et demande le nom du produit. Pas de question si elle a déjà dit ce qu'elle veut et
+  quel produit.
+- **Lire** (`core/choix-cliente.ts`) : une seule solution nommée, sans négation, question ni reproche. Vaut aussi après une question de l'équipe. Sinon, une personne lit.
+- **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
+  demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
+- **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.

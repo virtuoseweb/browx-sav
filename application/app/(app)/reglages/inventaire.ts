@@ -326,6 +326,10 @@ const LIMITES: Entree[] = [
 const TEXTES: Entree[] = [
   { cle: 'relance_delai_jours_ouvres', ancre: 'relance', section: 'textes', libelle: REGLAGES_EQUIPE.relance, genre: 'nombre', equipeVoit: true, bornes: JOURS },
   {
+    cle: 'delai_relance_futurlog_jours', ancre: 'relances-futurlog-delai', section: 'textes', libelle: LIBELLES_RELANCE_FUTURLOG.delai_relance_futurlog_jours!, genre: 'nombre', equipeVoit: true,
+    bornes: { min: 1, max: 30 }, unite: ['jour', 'jours'], phrases: { '*': 'Sans nouvelle de Futurlog sur une demande depuis ce délai, le service le relance, y compris pour vos propres messages. Jamais le samedi, ni quand Futurlog attend votre réponse.' },
+  },
+  {
     cle: 'cloture_apres_relance_jours_ouvres', ancre: 'fin-de-l-attente', section: 'textes', libelle: 'Fin de l’attente après la relance', genre: 'nombre', equipeVoit: true, bornes: JOURS,
     phrases: { '*': 'Après la relance, la demande attend encore ce délai ; ensuite, la règle juste dessous s’applique. Aucun message ne part à cause de ce délai.' },
   },
@@ -512,9 +516,7 @@ const ADMINISTRATION: Entree[] = [
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : ouvertes par défaut (décision du client), délai et plafond ;
   // administration seule dans les deux sens. Rien ne part tant que les envois du service et le sujet ne sont pas en envoi : la relance est seulement simulée.
   interrupteurAdmin('relance_futurlog_active', 'relances-futurlog', GROUPE_FUTURLOG, LIBELLES_RELANCE_FUTURLOG.relance_futurlog_active!,
-    ouiNon('Tant que Futurlog n’a pas répondu à une réclamation ouverte par le service, le service la relance à intervalle régulier, avec la réponse type de relance.', 'Le service ne relance plus Futurlog ; les réclamations attendent, avec leur ancienneté.')),
-  { cle: 'delai_relance_futurlog_jours', ancre: 'relances-futurlog-delai', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: LIBELLES_RELANCE_FUTURLOG.delai_relance_futurlog_jours!, genre: 'nombre', equipeVoit: false,
-    bornes: { min: 1, max: 30 }, unite: ['jour', 'jours'], phrases: { '*': 'Jours entre la réclamation (ou la dernière relance) et la relance suivante, sans réponse de Futurlog. Valeur décidée par Brow.X : 4. Jamais le samedi.' } },
+    ouiNon('Tant que Futurlog n’a rien écrit de nouveau sur une demande en cours, le service le relance à intervalle régulier.', 'Le service ne relance plus Futurlog ; les réclamations attendent, avec leur ancienneté.')),
   { cle: 'relance_futurlog_max', ancre: 'relances-futurlog-plafond', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: LIBELLES_RELANCE_FUTURLOG.relance_futurlog_max!, genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 30 }, unite: 'au plus', phrases: { '*': 'Après ce nombre de relances sans réponse, le service s’arrête et la réclamation vous revient.' } },
   // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219, core/commandes-non-expediees.ts) : une lecture Shopify et une liste Futurlog par passage, aucun envoi ;
@@ -673,7 +675,7 @@ export type EcranReglage = typeof ECRANS_REGLAGES[number];
 export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]>> = {
   aujourdhui: ['envoi_actif', 'alertes_actives', 'plafond_envois_passage'],
   demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'spam_remonte', 'reponses_exemples_ia', 'agent_actif', 'agent_questions_jour',
-    'relance_cliente', 'relance_delai_jours_ouvres', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse'],
+    'relance_cliente', 'relance_delai_jours_ouvres', 'delai_relance_futurlog_jours', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse'],
   a_confirmer: ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_retour', 'geste_tva', 'geste_remboursement', 'disjoncteur_gestes',
     'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'],
   stocks: [],
@@ -681,7 +683,7 @@ export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]
   connaissance: ['geste_reponse_base', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'reponse_base_auto_max_jour', 'connaissance_fiches_actives',
     'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
   reponses_types: ['reponses_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour'],
-  campagnes: ['relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max'],
+  campagnes: ['relance_futurlog_active', 'relance_futurlog_max'],
   // Parcours (PARCOURS-MODIFIABLE-1215) : chaque sujet se règle là où on le lit (qui répond par sujet, et ce que le service fait de chaque sujet).
   parcours: INVENTAIRE.filter((e) => e.parent === undefined && (e.genre === 'etiquette' || e.genre === 'sujet')).map((e) => e.cle),
 };

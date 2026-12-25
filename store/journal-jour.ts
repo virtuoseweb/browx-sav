@@ -448,7 +448,7 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
 
   const attente: LigneJournal[] = [
     ...(j.attenteFuturlog.length === 0 ? ligne('À Futurlog de répondre : aucune.') : ligne(
-      `À Futurlog de répondre : ${nDemandes(j.attenteFuturlog.map((x) => x.dossierId))}, la plus ancienne depuis ${plusAncien(j.attenteFuturlog.map((x) => x.depuis))}. Sans réponse, le service relance Futurlog tous les 4 jours.`,
+      `À Futurlog de répondre : ${nDemandes(j.attenteFuturlog.map((x) => x.dossierId))}, la plus ancienne depuis ${plusAncien(j.attenteFuturlog.map((x) => x.depuis))}. Sans réponse, le service relance Futurlog tous les 5 jours.`,
       j.attenteFuturlog.map((x) => x.dossierId),
     )),
     ...(j.attenteCliente.length === 0 ? ligne('À la cliente de répondre : aucune.') : ligne(

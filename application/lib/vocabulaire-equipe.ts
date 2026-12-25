@@ -869,8 +869,8 @@ export const ATTENTES_CONVERSATION = {
   definition: (filtre: boolean) => (filtre
     ? '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet, sous le même filtre.'
     : '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet et le Journal du jour.'),
-  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : le service relance Futurlog tous les 4 jours sans réponse ; le détail est sur la page de la demande.
-  aide: 'Sans réponse de Futurlog, le service relance la réclamation tous les 4 jours : ces demandes restent ici jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : le service relance Futurlog tous les 5 jours sans réponse ; le détail est sur la page de la demande.
+  aide: 'Sans réponse de Futurlog, le service relance la réclamation tous les 5 jours : ces demandes restent ici jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
   nomEnCours: 'Recherche du nom',
   illisible: 'Les attentes du service n’ont pas pu être lues.',
   type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
