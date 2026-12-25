@@ -2107,3 +2107,19 @@ Signalé par Simon : « certains dossiers sont placés dans traité par le servi
 - **« Traitée par le service »** : seulement ce que le service a fait. Ni l'ombre, ni une réponse type que le routeur avait choisie quand c'est l'équipe qui a répondu.
 - **Promesses oubliées** (`store/promesses.ts`) : une réponse de l'IA déjà partie qui annonce une suite, sans retour à l'équipe (765, 826 : avant `ATTENTE-IA-1222`), revient dans « À confirmer » au passage suivant. Une fois
   par envoi, 14 jours, jamais si une autre réponse ou un ticket a suivi. Aucun e-mail.
+
+## Les preuves partent chez Futurlog sans clic (`PREUVES-FUTURLOG-1225`, 2026-12-25)
+
+Simon, sur les demandes 893 puis 826 : « quand il a une preuve, une pièce, il doit être capable de l'envoyer direct à futurlog, créer le ticket et suivre le dossier » ; « y'avait juste à demander les preuves par
+photo + les bons documents à compléter ». Remplace « F2 garde le clic de l'équipe » pour ces cas.
+
+- **Demander** : article manquant ou mauvais article, sans photo : photos et attestations demandées dès la première réponse, même si Futurlog dit encore « en route » (826 : reçue, relevée « en route » cinq jours après).
+  L'attestation de non-réception exige toujours « livré ».
+- **Ouvrir le ticket** (`core/ticket-service.ts`, motif `preuve`) : photo où le produit est visible, lue, et toutes les lectures d'accord sur l'erreur, ou une casse à la livraison dite dans le texte. Texte fixe, sans SKU ni quantité
+  devinés. De même quand les justificatifs demandés reviennent conformes : le ticket attendait une fiche de l'équipe et ne partait jamais.
+- **Répondre à Futurlog** (`jobs/preuves-futurlog.ts`) : il demande des photos dans un ticket, la cliente les a déjà envoyées, dans cette conversation ou une autre sur la même commande : transmises une fois.
+- **Jamais transmis** : pièce non lue, pièce d'identité, capture (relevé bancaire), facture, photo sans produit. **Jamais de ticket** : santé, qualité du produit (couleur, odeur, texture, bouchon qui fuit), erreur de commande de la
+  cliente, article en rupture connu des lignes Futurlog, commande déjà traitée, ticket existant, plus de 30 jours.
+- **Mesure** (27 demandes réelles avec photos, vraie lecture des pièces, rien écrit) : ticket pour 893, 731, 579, 480, 760, 759, 574, 448, 381, 393, 280 ; rien pour 842, 597 (santé), 832, 645, 479, 438 (qualité), 817, 768.
+  Réserve : 280 était une erreur de la cliente (le lot contenait bien cinq pièces), Futurlog l'aurait écarté.
+- **Reste à une personne** : renvoi ou remboursement, attestation demandée par Futurlog avec pièce d'identité, photo de plus de 5 Mo (non lue). Ces tickets ne sont pas encore relancés tous les quatre jours.

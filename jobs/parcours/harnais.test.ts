@@ -490,7 +490,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     async repondreTicket(ticket, message) {
       noter('repondreTicket', ticket);
       exiger('repondreTicket', ticket);
-      const l = await h.relecture`select r.id from relances_futurlog r join tickets t on t.id = r.ticket_id where t.ticket_futurlog = ${ticket} and r.statut = 'prevu'`;
+      const l = await h.relecture`select r.id from relances_futurlog r join tickets t on t.id = r.ticket_id where t.ticket_futurlog = ${ticket} and r.statut = 'prevu'
+        union all select m.id from tickets_manuels m where m.ticket_cible = ${ticket} and m.statut = 'en_cours'`; // message de l'équipe ou du service : pris avant l'appel
       if (l.length !== 1) violations.push(`relance_sans_reservation:${ticket}`);
       relancesFuturlog.push({ ticket, message });
       return { logId: relancesFuturlog.length };

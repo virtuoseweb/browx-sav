@@ -110,7 +110,7 @@ import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
 import { promessesARelire } from '../store/promesses.ts';
 import { demanderTicketManuel } from '../store/tickets-manuels.ts';
-import { AUTEUR_TICKET_SERVICE, texteTicketService } from '../core/ticket-service.ts';
+import { AUTEUR_TICKET_SERVICE, ETATS_PARTIS, texteTicketService, ticketDuService } from '../core/ticket-service.ts';
 import type { TicketService } from '../core/ticket-service.ts';
 import { AUTEUR_SERVICE, ecrireValidationDuService, nomGenere, validationDuFil, validationIntacteVerrouillee, validerPieces } from '../store/validations.ts';
 import type { LigneValidation, ValidationLue } from '../store/validations.ts';
@@ -1301,6 +1301,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     compter('envoi_planifie_redaction');
   }
 
+  function preuveDesJustificatifs(c: ContexteDecision): TicketService | null {
+    const e = c.entree;
+    return e == null ? null : ticketDuService({ entree: e, numero: c.sortie.diagnostic.numeroRetenu, intentions: [e.A?.intention, e.B?.intention], maintenant: o.outils.horloge() });
+  }
+
   async function ouvrirTicketService(c: ContexteDecision, t: TicketService): Promise<string> {
     const db = o.ticketsManuels;
     if (db === undefined) return 'absent';
@@ -1309,7 +1314,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Relu juste avant d'écrire : l'équipe a pu ouvrir un ticket pendant le passage.
     const etat = (await ticketsDesCommandes(db, [t.commande], o.outils.horloge()))[t.commande];
     if (etat !== 'aucun' && etat !== 'ancien') return 'deja_ouvert';
-    const pieces = t.motif !== 'relais' ? [] : [...(c.piecesDecrites ?? []), ...(c.piecesEnLigneDecrites ?? [])].filter((p) => p.attachmentId !== null && !p.emailJoint).map((p) => ({ filId: c.filId, messageGmail: p.messageId, partie: p.cle }));
+    const decrites = [...(c.piecesDecrites ?? []), ...(c.piecesEnLigneDecrites ?? [])];
+    // `preuve` : les seules pièces lues et reconnues, par leur rang dans la lecture (core/lecture-pieces.ts trierPieces, même ordre).
+    const choisies = t.motif === 'relais' ? decrites.filter((p) => p.attachmentId !== null && !p.emailJoint) : t.motif === 'preuve' ? (t.rangs ?? []).flatMap((r) => trierPieces(decrites).aLire[r - 1] ?? []) : [];
+    const pieces = choisies.map((p) => ({ filId: c.filId, messageGmail: p.messageId, partie: p.cle }));
+    if (t.motif === 'preuve' && (pieces.length === 0 || pieces.length !== t.rangs?.length)) return 'preuve_absente';
     if (t.motif === 'relais' && pieces.length !== 1) return 'capture_absente'; // le point choisi n'est que dans la capture
     const r = await demanderTicketManuel(db, { dossierId: d.dossierId, auteur: AUTEUR_TICKET_SERVICE, commande: t.commande, ...texteTicketService(t), pieces });
     return r.ok ? 'planifie' : r.code;
@@ -1373,8 +1382,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_annule_fil_repris', demandeurHache: c.demandeurHache });
       return;
     }
-    const ticket = codeTicket === null ? null : await ouvrirTicket(codeTicket, c, flux);
-    if (codeTicket !== null && ticket === null) return;
+    // PREUVES-FUTURLOG-1225 : justificatifs demandés, revenus et lus conformes, sans fiche de l'équipe : le service transmet lui-même les pièces (texte fixe, ni SKU ni
+    // quantité devinés), puis T5 l'annonce. Une fiche validée par l'équipe garde le modèle F2.
+    const preuve = codeTicket === 'F2' && (await o.depot.validation?.(c.filId) ?? null) === null ? preuveDesJustificatifs(c) : null;
+    if (preuve !== null) {
+      const issue = await ouvrirTicketService(c, preuve).catch(() => 'en_echec');
+      compter(`ticket_service_preuve_${issue}`);
+      if (issue !== 'planifie') return void await ticketSansEmail(c, 'ticket_service_impossible');
+    }
+    const ticket = codeTicket === null || preuve !== null ? null : await ouvrirTicket(codeTicket, c, flux);
+    if (codeTicket !== null && preuve === null && ticket === null) return;
     // F3 seul : le ticket est la seule écriture ; T8 attend la décision de Futurlog (store/db.ts requeteTicketsCreesSansEmail ne l'attend plus).
     if (code === null) return void compter('ticket_sans_message');
     let id: number | null;
@@ -1552,7 +1569,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         compter('envoi_document_tickets_non_relus'); // reste planifie
         return null;
       }
-      if (tickets !== 'aucun' || s === null || s.renvoi === true || !suiviPermis('T16', s).ok) return 'document';
+      // RECU-AVANT-LE-RELEVE-1225 : justificatifs d'une erreur (T4) : la cliente a ses produits en main, Futurlog peut encore dire « en route » (826).
+      const enMain = code === 'T4' ? s !== null && s.etats.length > 0 && s.etats.every((x) => ETATS_PARTIS.includes(x)) : suiviPermis('T16', s).ok;
+      if (tickets !== 'aucun' || s === null || s.renvoi === true || !enMain) return 'document';
       if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return 'document';
       const transporteurs = new Set(s.colis.map((x) => x.transporteur ?? null));
       try {
