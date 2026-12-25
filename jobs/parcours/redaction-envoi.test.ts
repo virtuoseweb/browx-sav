@@ -874,6 +874,9 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     await h.sql`update fils set dernier_auteur = 'equipe'`;
     assert.deepEqual(await promessesARelire(h.db), [], 'l\'équipe a répondu depuis');
     await h.sql`update fils set dernier_auteur = 'service'`;
+    await h.sql`update dossiers set clos_le = now()`;
+    assert.deepEqual(await promessesARelire(h.db), [], 'l\'équipe a cliqué « C\'est réglé »');
+    await h.sql`update dossiers set clos_le = null`;
     for (const attendu of [1, 0]) {
       await h.horloge.aller(creneauSuivant(new Date(), attendu === 1 ? 11 : 19));
       const p = await passer(h, i.m);
