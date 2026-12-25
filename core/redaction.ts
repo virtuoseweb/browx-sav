@@ -349,6 +349,15 @@ export function etatDesRetours(retours: readonly { etatCode: number | null; anno
 }
 const FAIT_DU_RETOUR: Record<EtatRetours, FaitRedaction> = { en_route: 'retour_en_route', arrive: 'retour_arrive', partiel: 'retours_partiels' };
 
+// JUSTIFICATIFS-SUITE-1225 (demandes 853, 888) : la conversation n'a que des réponses du service, aucune de l'équipe : elle n'est pas gelée, la pièce demandée sera lue à son
+// retour. Le document part donc comme à un premier message, une seule fois : rien si une réponse d'avant en demandait déjà, ou si les échanges viennent d'une autre conversation.
+const DOCUMENT_DEJA_DEMANDE = /\b(?:attestations?|justificatifs?|etiquette)\b/;
+export function suiteDuService(motif: string, echanges: string): boolean {
+  if ((motif !== 'reponse_apres_modele' && motif !== 'piece_jointe_inattendue') || echangesAilleurs(echanges)) return false;
+  const m = messagesDesEchanges(echanges);
+  return !m.some((x) => x.startsWith('Équipe : ') || x.startsWith('Logisticien : ')) && !m.some((x) => x.startsWith('Service : ') && DOCUMENT_DEJA_DEMANDE.test(plie(x)));
+}
+
 // CASSE-PROCEDURE-1223 : produit cassé ou défectueux lu par A ou B (jamais un mot seul : « mon téléphone est cassé », « le produit n'est pas abîmé »), photos jamais
 // demandées plus haut par l'équipe et aucune pièce déjà envoyée par la cliente.
 const PIECES_DEMANDEES = /\b(?:photos?|visuels?|images?|attestation)\b/;
@@ -1799,7 +1808,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde]
     .find((x): x is Intention => x != null && x !== f.intention);
   // DOCUMENTS-IA-1223 : colis indiqué livré mais non reçu, ou erreur sur les produits : le document attendu part avec la réponse (passage réel seulement).
-  const document = d.envoi === true && !annulee ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined, raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
+  const document = d.envoi === true && !annulee ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined && !suiteDuService(d.sortie.motif, d.echanges), raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
   if (document !== null) {
     faits.push(document.code === 'T7' ? 'attestation_jointe' : 'justificatifs_joints');
     // Le paragraphe du code demande le n° s'il manque : le rédacteur ne le demande pas une seconde fois.

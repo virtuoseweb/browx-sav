@@ -202,7 +202,7 @@ export function conclureRenvoiPropose(
   if (retenue === null) return { aucun: Object.keys(entree.commandes).length === 0 ? 'aucune_commande_lue' : 'commande_non_retenue' };
   const { numero, c } = retenue;
   if (!(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return { aucun: 'identite_voie' };
-  if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant) return { aucun: 'deja_traitee' };
+  if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant || c.renvoi === true) return { aucun: 'deja_traitee' }; // `renvoi` : déjà renvoyée (« BIS »)
   if (c.fulfillment === 'UNFULFILLED') return { aucun: 'non_expediee' };
   const texte = entree.messages.map((m) => m.texte).join('\n');
   if (renvoiContredit(texte)) return { aucun: 'argent_ou_refus' };

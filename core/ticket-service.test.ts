@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { gesteAConfirmerDeDecision } from './preparation.ts';
-import { attenteRepetee, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit } from './redaction.ts';
+import { EN_TETE_AILLEURS, attenteRepetee, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit, suiteDuService } from './redaction.ts';
 import type { FaitRedaction } from './redaction.ts';
 import { IMMOBILE_N_JO, NON_ENLEVE_N_JO } from './route.ts';
 import type { CommandeLue, Entree, FaitsReprise, Sortie } from './route/types.ts';
@@ -110,6 +110,16 @@ describe('réponses creuses', () => {
   });
 });
 
+describe('JUSTIFICATIFS-SUITE-1225', () => {
+  const S = 'Cliente : Une question.\n\nService : Merci, nous en prenons note.\n\nCliente : Merci.';
+  it('conversation tenue par le service seul : oui ; équipe, logisticien, document déjà demandé, autre conversation, fil repris : non', () => {
+    assert.equal(suiteDuService('reponse_apres_modele', S), true);
+    assert.equal(suiteDuService('piece_jointe_inattendue', S), true);
+    for (const x of [`${S}\n\nÉquipe : Bonjour, je regarde.`, `${S}\n\nLogisticien : Bonjour.`, `${S}\n\nService : Merci de nous envoyer l'attestation.`, `${EN_TETE_AILLEURS}\n\n${S}`]) assert.equal(suiteDuService('reponse_apres_modele', x), false, x);
+    for (const m of ['fil_humain', 'relance_dossier_suivi']) assert.equal(suiteDuService(m, S), false, m);
+  });
+});
+
 describe('GESTES-REELS-1225', () => {
   const s = (motif: string): Sortie => ({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif, regle: 'x', actions: [], diagnostic: { etape: 'x', numeroRetenu: N, numeroFaible: false, numerosStricts: [N] } }) as unknown as Sortie;
   const dire = (texte: string, c: Partial<CommandeLue> = {}): Entree => e(c, { messages: [{ texte, recuLe: '2026-11-13T09:00:00+01:00' }] as Entree['messages'] });
@@ -117,6 +127,7 @@ describe('GESTES-REELS-1225', () => {
     const livree = { etat: 90, etatsColis: [90], fulfillment: 'FULFILLED', expedieeIlYaJours: 5 } as Partial<CommandeLue>;
     const manque = { ...livree, manque: [{ sku: 'ABC-1', quantite: 1 }] } as Partial<CommandeLue>;
     assert.deepEqual(gesteAConfirmerDeDecision(dire('Il manque un produit dans mon colis.', manque), s('piece_jointe_inattendue'), 'erreur_preparation', 'erreur_preparation'), { type: 'renvoi', commande: N, lignes: [{ sku: 'ABC-1', quantite: 1 }] });
+    assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit dans mon colis.', { ...manque, renvoi: true }), s('piece_jointe_inattendue'), 'erreur_preparation', 'erreur_preparation'), null, 'déjà renvoyée');
     assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit dans mon colis.', livree), s('piece_jointe_inattendue'), 'erreur_preparation', 'erreur_preparation'), null);
     assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit, je veux être remboursée.', manque), s('fil_humain'), 'erreur_preparation', 'erreur_preparation'), null);
   });
