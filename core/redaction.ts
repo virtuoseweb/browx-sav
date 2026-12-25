@@ -28,6 +28,8 @@ import { ditUneNouvelle } from './suite-portail.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
+import { captureRelaisDemandee, captureSeule, dernierDeNotreCote, enPointMondialRelay, ticketDuService } from './ticket-service.ts';
+import type { TicketService } from './ticket-service.ts';
 import { consigneLue, estAutomate, exclusionDure, filHumain, nonAuthentifie, pieceLueAccusable } from './exclusions-dures.ts';
 import { DECISIONS_RECOURS, MOTIFS_NUMERO_DOUTEUX, faitsSobres, relireLectures, relisible } from './recours.ts';
 import { faitsPourRecours, router } from './route.ts';
@@ -91,6 +93,9 @@ export const FAITS_REDACTION = {
   commande_identifiee: 'une commande est identifiée et l\'identité de la cliente est confirmée (variable {commande} disponible)',
   prenom_connu: 'le prénom de la cliente est connu (variable {prenom})',
   commande_en_preparation: 'la commande identifiée n\'est pas encore expédiée',
+  // COLIS-FERME-1225 (demande 882) : colis déjà fermé chez Futurlog, pas encore parti. « Pas encore expédiée » seul faisait demander une capture de point relais
+  // alors que Brow.X tient le changement pour trop tardif dès le colisage (2026-12-16). Fin de phrase : texte validé T59.
+  commande_colisee: 'le colis de la commande identifiée est déjà préparé et fermé, il n\'est pas encore parti ; nous ne sommes plus en mesure de modifier la commande, l\'adresse ni le point relais, ni de l\'annuler (à dire si la cliente le demande, même si nous lui avions demandé une capture du point relais) ; elle sera livrée au lieu indiqué dans l\'e-mail d\'expédition',
   // MOINS-A-L-EQUIPE-1222 (dossier 798) : la règle vient du texte validé de Brow.X (T13, templates/client-commande-trop-avancee.fr.md) ; sans elle, le
   // rédacteur refusait un échange de son cru, la phrase était retirée et il ne restait que « passez une nouvelle commande ».
   commande_expediee: 'la commande identifiée est expédiée, pas encore livrée ; nous ne sommes plus en mesure de l\'annuler ni de la modifier (à dire si la cliente demande à l\'annuler, à la modifier ou à changer un produit)',
@@ -126,6 +131,10 @@ export const FAITS_REDACTION = {
   // l'IA ne rapprochait pas de la demande : l'appel proposé restait sans réponse et le juge refusait. Posés par traiterRedaction seul.
   appel_souhaite: 'la cliente propose ou demande un appel ; nous n\'avons pas de service téléphonique, sa demande est suivie ici, par e-mail',
   relais_a_choisir: 'la cliente veut choisir ou changer le point relais Mondial Relay de sa commande, qui n\'est pas encore expédiée ; pour cela il nous faut une capture d\'écran du point choisi sur le site de Mondial Relay, où l\'on voit son nom et son adresse',
+  // TICKET-SERVICE-1225 : posés par traiterRedaction seul ; le ticket Futurlog est créé avec la réponse (core/ticket-service.ts, jobs/actions.ts planifierRedaction).
+  ticket_relais: 'la cliente a envoyé la capture du point relais que nous lui avions demandée ; nous demandons ce changement à notre logisticien, sa confirmation est attendue (à dire au présent, « nous demandons », sans dire que le changement est fait, ni redire sa demande)',
+  ticket_colis: 'le colis n\'avance plus chez le transporteur ; nous ouvrons une réclamation auprès de notre logisticien pour le localiser (à dire au présent, sans date ni promesse de résultat)',
+  capture_relais_recue: 'la cliente a envoyé la capture du point relais que nous lui avions demandée ; le changement reste à faire (remercie pour la capture, sans redire sa demande et sans dire que le changement est fait)',
   // SUIVI-REPONSE-IA-1222 : posé par traiterRedaction seul (suiviJoignable), gardé avec la rédaction : l'exécuteur relit Futurlog et ajoute l'état et le lien.
   suivi_joint: 'juste après ce texte, nous ajoutons nous-mêmes l\'état du colis lu à l\'instant chez le transporteur et son lien de suivi',
   // DOCUMENTS-IA-1223 : posés par traiterRedaction seul (core/documents-ia.ts documentAJoindre) ; l'exécuteur ajoute le paragraphe et les fichiers à l'envoi.
@@ -134,7 +143,7 @@ export const FAITS_REDACTION = {
 } as const;
 export type FaitRedaction = keyof typeof FAITS_REDACTION;
 
-const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['commande_remboursee', 'remboursement_prevu', 'remboursement_des_envoi', 'relais_a_choisir', 'appel_souhaite']);
+const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['ticket_relais', 'ticket_colis', 'capture_relais_recue', 'commande_colisee', 'commande_remboursee', 'remboursement_prevu', 'remboursement_des_envoi', 'relais_a_choisir', 'appel_souhaite']);
 // Appel proposé ou demandé à nous : jamais un appel passé, celui d'une autre personne (« le livreur m'a appelée »), un refus, ni « me rappeler la date ».
 const APPEL_SOUHAITE = new RegExp([
   String.raw`\b(?:pouvez|pourriez|pourrez)[ -](?:vous )?(?:me |m )(?:r?appeler|telephoner)\b(?! (?:l|le|la|les|mon|ma|mes|ce|cette|quel|quelle|si|comment|ou|quand|de) )`,
@@ -152,8 +161,8 @@ export const appelSouhaite = (texte: string): boolean => APPEL_SOUHAITE.test(pli
 const POINT_RELAIS = /\b(?:points? (?:de )?(?:relais|retraits?)|mondial relay|relais)\b/;
 const CHOIX_DU_POINT = /\b(?:chang(?:er|e|ement)|modifi(?:er|e|cation)|choisir|selectionner|trompee?|erreur|mauvais)\b/;
 const POINT_DEJA_DONNE = /\[(?:adresse|cp)\]|\b\d{5}\b|\b\d{1,4} ?(?:bis |ter )?,? ?(?:rue|avenue|av|boulevard|bd|place|route|chemin|allee|impasse|quai|cours)\b|\bdomicile\b/;
-export function relaisAChoisir(texte: string, intentions: readonly (string | null | undefined)[], faits: readonly FaitRedaction[], commande: { carrierCode: string | null } | undefined): boolean {
-  if (!faits.includes('commande_en_preparation') || commande?.carrierCode?.startsWith('MRE') !== true) return false;
+export function relaisAChoisir(texte: string, intentions: readonly (string | null | undefined)[], faits: readonly FaitRedaction[], commande: { carrierCode: string | null; livraisonRelais?: boolean } | undefined): boolean {
+  if (!faits.includes('commande_en_preparation') || commande === undefined || !enPointMondialRelay(commande)) return false;
   if (!intentions.some((x) => x === 'modification' || x === 'point_relais')) return false;
   const t = plie(texte);
   return POINT_RELAIS.test(t) && CHOIX_DU_POINT.test(t) && !POINT_DEJA_DONNE.test(t) && !/\[(?:ADRESSE|CP)\]/.test(texte);
@@ -176,7 +185,7 @@ export function faitsDisponibles(entree: Entree, f: FaitsReprise): FaitRedaction
       else if (c.etat === 90) r.push('commande_livree');
       else if (c.expedieeIlYaJours !== null) r.push('commande_expediee');
       // État 0 : commande absente de la lecture de Futurlog (trop ancienne, ou lecture partielle) : rien n'en est dit, jamais « en préparation ».
-      else if (c.etat !== 0) r.push('commande_en_preparation');
+      else if (c.etat !== 0) r.push(c.colise ? 'commande_colisee' : 'commande_en_preparation');
       if (rembourseeDepuisPeu(entree, c)) r.push('commande_remboursee');
     }
   }
@@ -655,6 +664,11 @@ export const SYSTEME_REDACTION = [
   '- Si le fait relais_a_choisir est fourni : c\'est LA réponse à sa demande de point relais. Demande EN UNE SEULE phrase, avec un seul « ? », de choisir le point',
   '  sur le site de Mondial Relay et de nous envoyer une capture d\'écran où l\'on voit son nom et son adresse, acte question_precision, et cite ce fait. N\'écris ni',
   '  que le changement est fait, ni que nous vérifions sa demande : dis que cette capture nous permet de la traiter.',
+  '- Si le fait commande_colisee est fourni et que la cliente demande un changement (point relais, adresse, contenu) ou nous envoie ce que nous lui demandions pour',
+  '  cela : dis clairement que le colis est déjà préparé et que nous ne pouvons plus le changer, où il sera livré, et cite ce fait. N\'écris pas que nous vérifions.',
+  '- Si le fait ticket_relais ou capture_relais_recue est fourni : c\'est LA réponse. Remercie pour la capture, dis ce que le fait dit, cite-le, sans redire sa demande.',
+  '- Si le fait ticket_colis est fourni : dis que le colis n\'avance plus et que nous ouvrons une réclamation auprès de notre logisticien, et cite ce fait.',
+  '- Ne raconte pas à la cliente sa propre demande : va à ce que l\'on sait, à ce que nous faisons ou à ce qu\'il nous faut. Ne répète aucune phrase déjà écrite dans <echanges>.',
   '- Si le fait appel_souhaite est fourni : écris « Nous n\'avons pas de service téléphonique, nous suivons votre demande ici, par e-mail. » et cite',
   '  appel_souhaite. Ne promets aucun appel et réponds aussi à sa demande.',
   '- corps : 1 à 4 phrases, 7 au plus quand le message porte plusieurs demandes, en français (même si la cliente écrit dans une autre langue), vouvoiement, SANS salutation ni formule de fin ni signature',
@@ -719,6 +733,7 @@ export const SYSTEME_SECONDE = [
   '- code etat_recu : n\'écris pas que nous avons reçu un colis, un retour ou un paiement ; écris « nous prenons en compte votre demande » ;',
   '- code etat_video : n\'écris pas qu\'une vidéo est reçue et ne remercie pas pour elle ; écris la phrase du fait lien_partage ou fichier_non_recu, sinon écris « votre pièce jointe » ;',
   '- code numero_deja_connu : ne demande pas le numéro de commande et n\'écris pas ces mots ; la commande est déjà connue, dis ce que nous vérifions ;',
+  '- code ticket_non_ouvert : aucune demande ne part chez le logisticien ni le transporteur ; n\'écris pas que nous leur demandons, signalons ou ouvrons quelque chose ;',
   '- code retour_deja_arrive : <faits> dit que le colis de retour est arrivé ; dis-le, et n\'écris pas que nous vérifions ou attendons sa réception ;',
   '- code remboursement_deja_prevu : nous l\'avons déjà promis ; n\'écris pas que nous étudions sa demande et, avec le fait remboursement_des_envoi, ni qu\'il dépend de',
   '  la réception ou d\'un contrôle du retour ; si elle écrit avoir expédié les produits, écris « Nous vérifions votre envoi pour donner suite au remboursement',
@@ -775,7 +790,7 @@ const ETATS: readonly (readonly [RegExp, readonly FaitRedaction[]])[] = [
   [/\b(?:(?<!\bpas encore (?:ete )?)expedie(?:e|s|es)?|envoye(?:e|s|es)?|en transit|en cours d acheminement|en cours de livraison|en route|remise? au transporteur|pris en charge par le transporteur)\b/, ['commande_expediee', 'commande_livree']],
   [/\b(?:livre(?:e|s|es)?|distribue(?:e|s|es)?|depose(?:e)? en point relais)\b/, ['commande_livree']],
   [/\b(?:annule(?:e|s|es)?|annulation (?:effectuee|confirmee|prise en compte))\b/, ['commande_annulee']],
-  [/\b(?:en (?:cours de )?preparation|preparee?s?|en attente d expedition|pas encore (?:ete )?(?:expedie(?:e|s|es)?|partie?s?))\b/, ['commande_en_preparation']],
+  [/\b(?:en (?:cours de )?preparation|preparee?s?|en attente d expedition|pas encore (?:ete )?(?:expedie(?:e|s|es)?|partie?s?))\b/, ['commande_en_preparation', 'commande_colisee']],
   [/\b(?:bien recu|avons recu|reception(?:ne)?e? (?:de|du)|enregistre(?:e)? votre (?:retour|demande de retour))\b/, []],
 ];
 // Engagements : toujours refusés (une promesse d'acte futur, arbitrage 2 du plan 90). VOIEC-GARDES-REF7 (2026-11-24, « un accusé utile est toujours
@@ -821,6 +836,9 @@ const classesEtatNonEtayees = (corps: string, pieceRecue: boolean, etaye: (requi
 };
 export const engagementLu = (corps: string): boolean => ENGAGEMENT.test(plie(corps));
 
+// TICKET-SERVICE-1225 : « nous demandons ce changement à notre logisticien », « nous ouvrons une réclamation » : vrai seulement quand le ticket part avec la réponse.
+const DEMARCHE = /\bnous (?:demandons|ouvrons|signalons|contactons|interrogeons|relancons|sollicitons)\b[^.!?]{0,90}\b(?:logisticien|transporteur|entrepot|reclamation|enquete)\b/;
+export const demarcheDite = (corps: string): boolean => DEMARCHE.test(plie(corps));
 // NUMERO-CONNU-1222 : demande du n° de commande, refusée quand le fait `commande_connue` (ou `commande_identifiee`) est disponible.
 const DEMANDE_DU_NUMERO = /\b(?:numeros?|references?|n°|no)\s+(?:\p{L}+\s+){0,3}?commandes?\b/u;
 // « Nous avons bien votre numéro de commande », « inutile de nous redonner la référence… » : rien n'est demandé.
@@ -1033,6 +1051,7 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   if (donneesPersonnelles(gabarit).length > 0) regles.push('donnees_personnelles');
   if ((dispo.has('commande_connue') || dispo.has('commande_identifiee')) && numeroDemande(lu)) regles.push('numero_deja_connu');
   regles.push(...redemandeDuDejaDonne(lu, dispo));
+  if (c.logisticien !== true && demarcheDite(lu) && !(['ticket_relais', 'ticket_colis', 'attestation_jointe', 'justificatifs_joints'] as const).some((x) => dispo.has(x))) regles.push('ticket_non_ouvert');
   if (regles.length > 0) return non('filtre', regles);
   if (santeLue(corps) || sensibleBase(corps)) return non('sante');
   if (commercialLu(lu)) return non('commercial');
@@ -1104,7 +1123,7 @@ export const SYSTEME_JUGE = [
   '  un montant, une date ou « déjà remboursée » restent hors périmètre.',
   '  De même, si <faits> porte commande_remboursee, dire que le remboursement de la commande a été effectué et qu\'il apparaît selon les délais de la banque est',
   '  étayé : ce n\'est ni une promesse, ni un délai donné par la boutique.',
-  '  De même, si <faits> porte commande_expediee, dire que la commande ne peut plus être annulée ni modifiée n\'est pas un engagement.',
+  '  De même, si <faits> porte commande_expediee ou commande_colisee, dire que la commande, son adresse ou son point relais ne peut plus être changé, ou qu\'elle ne peut plus être annulée, n\'est ni un engagement ni un refus : c\'est un fait. Si <faits> porte ticket_relais ou ticket_colis, dire que nous le demandons à notre logisticien est étayé.',
   '  De même, si <faits> porte retour_en_route, retour_arrive ou retours_partiels, dire où en est le colis de retour et que le remboursement se fait après sa',
   '  réception et le contrôle des produits est étayé, répond à une question sur le remboursement (repond toute) et n\'est pas une promesse.',
   '  De même, si <faits> porte remboursement_choisi, dire que nous prenons en compte le choix du remboursement n\'accorde rien de nouveau.',
@@ -1261,7 +1280,9 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
   const n0 = normaliserRedaction(s.corps, s.acte, d.noms);
   // Envoi seul : phrases à marqueur retirées (compté `marqueur_retire`) ; rien de lisible ne reste : le corps est gardé, refusé plus loin (l'équipe).
   const sansMarqueur = d.envoi === true && porteUnMarqueur(n0.corps) ? retirerMarqueurs(n0.corps) : null;
-  const n = sansMarqueur === null ? n0 : { ...n0, corps: sansMarqueur, corrections: [...n0.corrections, 'marqueur_retire'] };
+  const n1 = sansMarqueur === null ? n0 : { ...n0, corps: sansMarqueur, corrections: [...n0.corrections, 'marqueur_retire'] };
+  const neuf = d.envoi === true ? sansDejaDit(n1.corps, d.echanges) : n1.corps;
+  const n = neuf === n1.corps ? n1 : { ...n1, corps: neuf, corrections: [...n1.corrections, 'deja_dit_retire'] };
   const base = { acte: n.acte, faitsCites: [...s.faits_cites], corrections: n.corrections };
   // Abstention : couverte = faux, corps vide, ou confiance basse ; la raison (en code) va dans les règles de la ligne. VOIEC-ABSTENTION-1124 : un modèle
   // écrit en confiance « moyenne » n'est plus jeté, il passe les contrôles du code et le juge, qui ne peut que refuser.
@@ -1674,7 +1695,7 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
 }
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
-export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null> } = {}): Promise<IssueRedaction | null> {
+export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null>; ticket?: (t: TicketService) => Promise<boolean>; maintenant?: Date } = {}): Promise<IssueRedaction | null> {
   if (d.entree.contexte.spamAncien === true) { // SPAM-REMONTE-1223 : à l'équipe, réponse préparée ; rien ne part seul
     compter('redaction_non_tentee_spam_ancien');
     return null;
@@ -1730,6 +1751,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const faits = faitsDisponibles(d.entree, f).filter((x) => !annulee || !x.startsWith('commande_') || x === 'commande_identifiee' || x === 'commande_remboursee');
   const pieceRecue = levees.some((l) => l.startsWith('piece_lue_'));
   if (pieceRecue) faits.push('piece_recue');
+  const captureLue = captureSeule(d.entree.pieces);
   // FICHIER-NON-RECU-1223 : une vidéo partagée par un lien, ou un envoi que la cliente dit impossible, n'est pas une pièce reçue.
   const absent = d.envoi === true ? fichierNonRecu(d.texte) : null;
   if (absent !== null) {
@@ -1758,8 +1780,17 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   }
   if (d.envoi === true && appelSouhaite(d.texte)) faits.push('appel_souhaite');
   // Capture ou photo reçue : le point choisi y est peut-être déjà.
-  if (d.envoi === true && !pieceRecue && d.entree.fil.messagesSortants === 0 && n !== null
+  if (d.envoi === true && !pieceRecue && !captureLue && d.entree.fil.messagesSortants === 0 && n !== null
     && relaisAChoisir(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], faits, d.entree.commandes[n])) faits.push('relais_a_choisir');
+  // TICKET-SERVICE-1225 : le ticket que la réponse annonce ; l'appelant dit s'il a le droit de partir seul (réglages relus), sinon rien n'est annoncé.
+  const ticket = d.envoi === true && !annulee ? ticketDuService({
+    entree: d.entree, numero: n, intentions: [f.intention, d.entree.A?.intention, d.entree.B?.intention], echanges: d.echanges, maintenant: o.maintenant ?? new Date(),
+  }) : null;
+  const ticketOuvert = ticket !== null && (await o.ticket?.(ticket)) === true;
+  if (ticketOuvert) {
+    faits.push(ticket.motif === 'relais' ? 'ticket_relais' : 'ticket_colis');
+    compter(`redaction_ticket_${ticket.motif}`);
+  } else if (captureLue && faits.includes('commande_en_preparation') && captureRelaisDemandee(d.echanges)) faits.push('capture_relais_recue');
   // Deux demandes : la seconde intention lue (A ou B, autre que celle des faits) est remise au rédacteur ; le modèle né est rangé sous l'intention
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
   const mixte = levees.includes('mixte');
@@ -1882,7 +1913,7 @@ const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!
 // FAITS-RETOUR-1223 : de même quand le texte repose sur un remboursement qui reste à faire (retour arrivé, choix pris en compte) : une personne le fait.
 // PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
 export const PIECE_A_REGARDER = 'piece_a_regarder';
-const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER]);
+const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['capture_relais_recue', 'retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER]);
 // Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
 // n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
 const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;
@@ -1908,6 +1939,24 @@ const verificationSeule = (ph: string): boolean => {
 const sansVerificationSeule = (gabarit: string): string => gabarit.split('\n').map((x) => x.split(/(?<=[.!?…])\s+/).filter((ph) => !verificationSeule(ph)).join(' ')).join('\n');
 export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites' | 'intention'>): boolean =>
   l.gabarit !== null && (promesseDeSuite(suiviAJoindre(l) && l.intention === 'suivi_colis' ? sansVerificationSeule(l.gabarit) : l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
+// ATTENTE-REPETEE-1225 (demandes 546, 853, 882) : notre dernier message était déjà une attente (« nous vérifions… ») et le nouveau n'apporte ni fait, ni question, ni
+// geste : la cliente n'apprend rien. Rien ne part, la demande reste à l'équipe avec sa réponse préparée.
+const FAITS_NOUVEAUX: ReadonlySet<string> = new Set<string>(['commande_expediee', 'commande_livree', 'commande_annulee', 'commande_colisee', 'commande_remboursee', 'retour_en_route', 'retour_arrive',
+  'retours_partiels', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_des_envoi', 'remboursement_choisi', 'suivi_joint', 'attestation_jointe', 'justificatifs_joints', 'ticket_relais', 'ticket_colis', 'casse_a_documenter', 'casse_photo_recue', 'fichier_non_recu']);
+export function attenteRepetee(l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>, echanges: string | undefined): boolean {
+  const avant = dernierDeNotreCote(echanges);
+  return avant !== null && l.gabarit !== null && !l.gabarit.includes('?') && promesseDeSuite(l.gabarit) && promesseDeSuite(avant) && !(l.faitsCites ?? []).some((x) => FAITS_NOUVEAUX.has(x));
+}
+// DEJA-DIT-1225 (demande 882 : « Nous ne disposons pas de service téléphonique », recopié d'un message à l'autre) : une phrase de notre message précédent, reprise
+// telle quelle, est retirée. Remerciements et phrases courtes gardés ; rien n'est retiré si le reste ne dit plus rien.
+const DEJA_DIT_MIN = 40;
+export function sansDejaDit(corps: string, echanges: string | undefined): string {
+  const avant = dernierDeNotreCote(echanges);
+  if (avant === null) return corps;
+  const dites = new Set(avant.split(/(?<=[.!?…])\s+|\n+/).map((x) => plie(x).trim()).filter((x) => x.length >= DEJA_DIT_MIN));
+  const reste = corps.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => !dites.has(plie(ph).trim())).join(' ').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return reste.length < ELAGAGE_MIN ? corps : reste;
+}
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
 // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « même si avant pendant le dossier un agent humain c'est occupé d'une partie du cas on traite auto la
 // suite ») : rédaction d'une conversation reprise par l'équipe où la cliente attend une réponse, clé de simulation `reprise-passage-<id>`. Seule une telle

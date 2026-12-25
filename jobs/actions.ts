@@ -68,7 +68,7 @@ import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } f
 import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondRemboursementDeValeur, preuveDeValeur, SANS_PLAFOND } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement, PlafondRemboursement } from '../core/gestes-positions.ts';
-import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
+import { gesteAConfirmerDeDecision, gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
 import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, REGLE_EQUIPE, remboursementPermis, suiteReponse } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
@@ -85,7 +85,7 @@ import { creerFiche, ficheDuGeste, ficheSansGesteDuFil, fichesARembourser, fiche
 import type { FicheAExecuter, IssueRattachement, IssueReservation, IssueService } from '../store/remboursements.ts';
 import { decisions, passages, tickets as tableTickets } from '../store/schema.ts';
 import { gestes as tableGestes } from '../store/schema-gestes.ts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { PieceJointe, Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { questionHorsT7 } from '../core/question-en-plus.ts';
@@ -108,6 +108,9 @@ import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
+import { demanderTicketManuel } from '../store/tickets-manuels.ts';
+import { AUTEUR_TICKET_SERVICE, texteTicketService } from '../core/ticket-service.ts';
+import type { TicketService } from '../core/ticket-service.ts';
 import { AUTEUR_SERVICE, ecrireValidationDuService, nomGenere, validationDuFil, validationIntacteVerrouillee, validerPieces } from '../store/validations.ts';
 import type { LigneValidation, ValidationLue } from '../store/validations.ts';
 import { clesSuivies, entreesSuivies } from '../core/renvoi.ts';
@@ -1253,7 +1256,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // REDACTION-ENVOI-1220 : gabarit de la voie C retenu par le passage réel pour une exception (c.redaction). Chaque refus est compté
   // `redaction_envoi_<raison>` et ne planifie rien : la décision reste l'exception, à l'équipe (escalade). Planifiée, la ligne retire l'exception de
   // « à traiter » (la ligne d'envoi vaut suite, lue par la vue de l'équipe) ; annulée plus tard, elle y revient, avec l'exception de l'annulation.
-  async function planifierRedaction(c: ContexteDecision, { id: redactionId, commande }: NonNullable<ContexteDecision['redaction']>): Promise<void> {
+  async function planifierRedaction(c: ContexteDecision, { id: redactionId, commande, ticket }: NonNullable<ContexteDecision['redaction']>): Promise<void> {
     const non = (raison: string): void => compter(`redaction_envoi_${raison}`);
     const rd = o.redaction;
     if (rd === undefined) return non('absent');
@@ -1274,6 +1277,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
       commande: numero, auPlusTot: o.outils.horloge(), transporteur: null, colis: null, prenomHache: null, redactionId,
     };
+    // TICKET-SERVICE-1225 : la réponse annonce ce ticket : il s'écrit AVANT elle. Refusé (ticket ouvert entre-temps, capture absente), rien ne part, l'équipe le sait.
+    if (ticket !== undefined) {
+      const issue = await ouvrirTicketService(c, ticket).catch(() => 'en_echec');
+      compter(`ticket_service_${ticket.motif}_${issue}`);
+      if (issue !== 'planifie') {
+        await auMieux(lever({ cle: `ticket:service:${c.messageGmail}`, filId: c.filId, motif: 'ticket_service_impossible', regle: 'TICKET-SERVICE-1225', demandeurHache: c.demandeurHache }));
+        return non('ticket');
+      }
+    }
     let id: number | 'plafond' | null;
     try {
       id = await rd.planifier(ligne, r.maxJour, codeRedactionDe(l));
@@ -1284,6 +1296,20 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (id === 'plafond') return non('plafond_jour');
     if (id === null) return non('non_replanifie');
     compter('envoi_planifie_redaction');
+  }
+
+  async function ouvrirTicketService(c: ContexteDecision, t: TicketService): Promise<string> {
+    const db = o.ticketsManuels;
+    if (db === undefined) return 'absent';
+    const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, c.decisionId)).limit(1);
+    if (d?.dossierId == null) return 'sans_dossier';
+    // Relu juste avant d'écrire : l'équipe a pu ouvrir un ticket pendant le passage.
+    const etat = (await ticketsDesCommandes(db, [t.commande], o.outils.horloge()))[t.commande];
+    if (etat !== 'aucun' && etat !== 'ancien') return 'deja_ouvert';
+    const pieces = t.motif !== 'relais' ? [] : [...(c.piecesDecrites ?? []), ...(c.piecesEnLigneDecrites ?? [])].filter((p) => p.attachmentId !== null && !p.emailJoint).map((p) => ({ filId: c.filId, messageGmail: p.messageId, partie: p.cle }));
+    if (t.motif === 'relais' && pieces.length !== 1) return 'capture_absente'; // le point choisi n'est que dans la capture
+    const r = await demanderTicketManuel(db, { dossierId: d.dossierId, auteur: AUTEUR_TICKET_SERVICE, commande: t.commande, ...texteTicketService(t), pieces });
+    return r.ok ? 'planifie' : r.code;
   }
 
   async function planifierDecision(c: ContexteDecision): Promise<void> {
@@ -3081,6 +3107,19 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // naissent. Annulation ou adresse (core/preparation.ts gesteDeDecision, la même conclusion que l'ombre) : position relue ; coupée : rien ;
   // automatique : bornée par le plafond du jour (store/gestes.ts preparerGesteReel). Remboursement conclu dû : fiche réelle à valider si sa position
   // n'est pas coupée. Aucune écriture dehors : seules des lectures (adresse, montants).
+  async function preparerRenvoiAConfirmer(g: NonNullable<typeof o.gestes>, c: ContexteDecision, p: { commande: string; lignes: LigneRenvoi[] }): Promise<void> {
+    const r = await g.depot.reglages('renvoi');
+    if (r.modeCron === null || !preparationReelle(r.modeCron)) return void compter('preparation_ombre');
+    if (r.position === null || r.position === 'coupe') return void compter('preparation_position_coupee');
+    const lignes = conclureRenvoi({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes: p.lignes });
+    if ('aucun' in lignes) return void compter(`preparation_renvoi_propose_${lignes.aucun}`);
+    const res = await g.depot.preparer({
+      decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, commande: p.commande, type: 'renvoi', voie: 'ordercreate',
+      lignes: lignes.lignes, prepare: { par: PREPARE_PAR_SERVICE, le: o.outils.horloge() },
+    }, 'confirme', r.plafondJour, o.outils.horloge());
+    compter(res === 'sans_dossier' ? 'preparation_sans_dossier' : `preparation_renvoi_propose_${res.issue}`);
+  }
+
   async function preparer(c: ContexteDecision): Promise<void> {
     const g = o.gestes;
     if (g === undefined || c.rejeu) return;
@@ -3089,9 +3128,13 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const d = c.preparationDuJour ?? c;
     if (c.preparationDuJour !== undefined) compter('preparation_decision_du_jour');
     try {
-      const gd = d.intentions === undefined ? null : gesteDeDecision(d.entree, d.sortie, d.intentions.A, d.intentions.B);
+      const conclu = d.intentions === undefined ? null : gesteDeDecision(d.entree, d.sortie, d.intentions.A, d.intentions.B);
       const fd = ficheDeDecision(d.entree, d.sortie);
       const rd = renvoiDeDecision(d.entree, d.sortie); // lot V2 : manque prouvé par les lignes, le routeur a décidé `article_manquant_renvoi`
+      // GESTES-REELS-1225 : rien de conclu par le routeur : fiche à confirmer si les faits la prouvent (jamais automatique, même si la position l'est).
+      const pd = conclu !== null || fd !== null || rd !== null || d.intentions === undefined ? null : gesteAConfirmerDeDecision(d.entree, d.sortie, d.intentions.A, d.intentions.B);
+      if (pd?.type === 'renvoi') return await preparerRenvoiAConfirmer(g, c, pd);
+      const gd = conclu ?? (pd === null ? null : { commande: pd.commande, type: pd.type, voie: pd.voie });
       if (gd === null && fd === null && rd === null) return;
       const r = await g.depot.reglages(gd?.type ?? (rd === null ? 'annulation' : 'renvoi'));
       if (r.modeCron === null || !preparationReelle(r.modeCron)) return void compter('preparation_ombre');
@@ -3130,7 +3173,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
           adresse = { empreinteAdresse: empreinteAdresse(cmd.adresse), paysGarde: /^[A-Z]{2}$/.test(cmd.adresse.countryCode ?? '') ? cmd.adresse.countryCode : null };
         }
         const res = await g.depot.preparer({ decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, commande: gd.commande, type: gd.type, voie: gd.voie, ...adresse },
-          r.position, r.plafondJour, o.outils.horloge());
+          pd === null ? r.position : 'confirme', r.plafondJour, o.outils.horloge());
         compter(res === 'sans_dossier' ? 'preparation_sans_dossier' : `preparation_${gd.type}_${res.issue}${res.motifAttente === null ? '' : `_${res.motifAttente}`}`);
         if (res === 'sans_dossier') await impossible('sans_dossier');
       } else if (gd !== null) compter('preparation_position_coupee');
@@ -3438,6 +3481,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  // TICKET-SERVICE-1225 : la cliente a lu que nous le demandons à notre logisticien ; un refus ou une issue inconnue ne reste pas un simple compteur.
+  async function signalerTicketDuService(t: { id: number; auteur: string }): Promise<void> {
+    if (t.auteur !== AUTEUR_TICKET_SERVICE || o.ticketsManuels === undefined) return;
+    const [f] = await o.ticketsManuels.execute(sql`select f.id as fil from tickets_manuels t join dossiers_fils df on df.dossier_id = t.dossier_id join fils f on f.id = df.fil_id
+      where t.id = ${t.id} order by f.dernier_message_le desc nulls last limit 1`) as unknown as { fil: string }[];
+    if (f !== undefined) await auMieux(lever({ cle: `ticket:service:${t.id}`, filId: f.fil, motif: 'ticket_service_impossible', regle: 'TICKET-SERVICE-1225', demandeurHache: null }));
+  }
+
   async function traiterTicketsManuels(): Promise<void> {
     if (o.ticketsManuels === undefined) return;
     const repondre = o.outils.repondreTicket;
@@ -3445,7 +3496,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       creerTicket: (d: DemandeTicket) => o.outils.creerTicket(d), repondreTicket: (t: string, m: string, pieces: PieceTicket[]) => repondre(t, m, pieces),
       lireFil: (id: string) => o.outils.lireFil(id), ...(o.outils.lirePiece === undefined ? {} : { lirePiece: o.outils.lirePiece }),
     };
-    for (const [k, n] of Object.entries(await envoyerTicketsManuels(o.ticketsManuels, outils, journal))) comptes[k] = (comptes[k] ?? 0) + n;
+    for (const [k, n] of Object.entries(await envoyerTicketsManuels(o.ticketsManuels, outils, journal, signalerTicketDuService))) comptes[k] = (comptes[k] ?? 0) + n;
   }
 
   return {

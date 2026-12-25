@@ -29,6 +29,8 @@ node --env-file=/Users/simonberos/Developer/browx-sav/.env scripts/ameliorer/rel
 
 Code 0 : nouveaux cas (marqués `*`), conversations dans `$AMELIORER_DOSSIER/cas.txt`. Code 2 : aucun nouveau cas, s'arrêter et le dire en une ligne. Code 3 : passage en cours ou en échec ; attendre dix minutes, réessayer une fois, puis s'arrêter en disant lequel. `IDS=815,825` limite aux demandes données.
 
+Le relevé montre aussi les réponses de l'IA envoyées depuis 48 heures qui annoncent une suite sans ticket ni geste derrière (`$AMELIORER_DOSSIER/reponses.txt`). Les lire comme la cliente les lirait, et vérifier l'état de la commande dans `observations_colis` : une réponse creuse, fausse ou répétée est un cas, même si la demande n'attend plus l'équipe.
+
 « flux suspendus » dans la sortie : le dire en premier. Un flux suspendu explique à lui seul des demandes laissées à l'équipe, et sa réouverture appartient à Simon.
 
 ### 2. Trouver la cause

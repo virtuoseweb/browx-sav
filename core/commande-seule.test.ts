@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule, indiceContraire, numeroDeLaCommandeSeule, numeroDuFait, paragrapheCommandeSeule } from './commande-seule.ts';
 import { numerosEcrits, numerosStricts } from './route/numero.ts';
+import { ticketDuService } from './ticket-service.ts';
 import { annonceUneSuite } from './redaction.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
 
@@ -101,5 +102,15 @@ describe('texte et suite', () => {
     for (const t of ['Nous étudions votre demande de remboursement des frais de livraison.', 'Nous vérifions l\'avancement de votre commande et étudions votre demande de changement d\'adresse.',
       'Nous vérifions la situation de votre colis auprès du transporteur afin de trouver une solution.', 'Nous vérifions l\'avancement de votre commande pour répondre à votre demande de remboursement.'])
       assert.equal(joint(`Bonjour {prenom},\n\n${t}`), true, t);
+  });
+});
+
+describe('aucun ticket Futurlog (TICKET-SERVICE-1225)', () => {
+  it('colis immobile : le ticket part avec un n° écrit, jamais pour la commande trouvée par l\'adresse', () => {
+    const immobile = { ...lue(), etatsColis: [60], suiviTransporteur: { etape: 'en_transit', dernierEvenementLe: '2026-12-10', dernierEvenementHeure: null } } as unknown as CommandeLue;
+    const e = { ...entree({ commandes: { '#19545': immobile } }), contexte: { ticketsFuturlog: { '#19545': 'aucun' } } } as unknown as Entree;
+    const ticket = (numero: string | null) => ticketDuService({ entree: e, numero, intentions: ['suivi_colis'], maintenant: new Date('2026-12-22T10:00:00Z') });
+    assert.deepEqual(ticket('#19545'), { motif: 'colis', commande: '#19545' });
+    assert.equal(ticket(null), null);
   });
 });
