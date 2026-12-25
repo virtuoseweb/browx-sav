@@ -82,7 +82,7 @@ set -u
 # QUESTION-EN-PLUS-1223, FICHIER-NON-RECU-1223 : jobs/parcours/documents-ia.test.ts 15 -> 17, deux cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2698 + 4 = 2702.
 # SUITES-JAMAIS-DEUX-REPONSES, SUITES-RESERVATION-REELLE : fichier neuf jobs/parcours/suites-envoi.test.ts 8, un cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2702 + 9 = 2711.
 # SYNTHESE-TOURNEE-1224 : fichier neuf application/lib/synthese-base.spec.ts 4 ; MIN_TOTAL 2711 + 4 = 2715.
-MIN_TOTAL=2721
+MIN_TOTAL=2732
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -102,7 +102,7 @@ plancher_de() {
     application/lib/droits-geste.spec.ts) echo 13 ;;
     application/lib/droits-marche-flux.spec.ts) echo 3 ;;
     application/lib/droits-reglages-actions.spec.ts) echo 10 ;;
-    application/lib/droits-remboursement.spec.ts) echo 13 ;;
+    application/lib/droits-remboursement.spec.ts) echo 14 ;;
     application/lib/droits-rembourser-equipe.spec.ts) echo 6 ;;
     application/lib/non-expediees-rendu.spec.ts) echo 7 ;;
     application/lib/droits-connaissance.spec.ts) echo 5 ;;
@@ -137,13 +137,13 @@ plancher_de() {
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
     jobs/ombre-humain.test.ts) echo 151 ;;
-    jobs/emails-auto.test.ts) echo 26 ;;
+    jobs/emails-auto.test.ts) echo 27 ;;
     application/lib/droits-emails-auto.spec.ts) echo 5 ;;
     store/litiges.test.ts) echo 10 ;;
     application/lib/litiges-rendu.spec.ts) echo 13 ;;
     application/lib/droits-litiges.spec.ts) echo 6 ;;
     application/lib/progression-base.spec.ts) echo 4 ;;
-    jobs/gestes-executeur.test.ts) echo 102 ;;
+    jobs/gestes-executeur.test.ts) echo 111 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;

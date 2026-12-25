@@ -70,6 +70,10 @@ const CAUSES_MANUEL: Record<string, readonly [string, string]> = {
   brouillon_sans_marqueur: ['le brouillon ne porte pas le repère de l\'application', 'le brouillon ne vient pas de l’application'],
   brouillon_destinataire: ['le brouillon n\'a pas le destinataire prévu', 'le brouillon n’est pas adressé comme prévu'],
   brouillon_hors_fil: ['le brouillon n\'est plus dans la bonne conversation', 'le brouillon n’est plus dans la bonne conversation'],
+  // REMBOURSER-ET-PREVENIR-1225 : la réponse attendait un remboursement (core/remboursement.ts suiteReponse).
+  remboursement_abandonne: ['le remboursement annoncé a été refusé, annulé ou clos', 'le remboursement qu’il annonçait n’a pas été fait'],
+  remboursement_non_relu: ['Shopify n’a pas pu être relu après le remboursement', 'le remboursement n’a pas pu être vérifié dans Shopify'],
+  remboursement_different: ['la somme remboursée dans Shopify n’est pas celle annoncée', 'la somme remboursée n’est pas celle qu’il annonçait'],
   brouillon_modifie: ['le brouillon a changé dans Gmail depuis la préparation', 'le brouillon a changé dans Gmail'],
   brouillon_piece_inconnue: ['le brouillon porte une pièce jointe qui ne vient pas de l\'application', 'une pièce jointe ajoutée dans Gmail n’est pas un document de l’application'],
   brouillon_piece_illisible: ['la facture jointe au brouillon n\'a pas pu être relue', 'la facture jointe n’a pas pu être relue'],

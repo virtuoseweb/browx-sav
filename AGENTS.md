@@ -153,6 +153,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   colis livré non reçu ou erreur de produit : le CODE joint à la réponse de la voie C l'attestation ou les justificatifs (jamais choisis par l'IA) ; le document rendu est lu ; incomplet, une seule nouvelle demande ;
   attestation remplie, signée, datée, nom ou n° concordant, message qui ne dit rien d'autre (`core/accompagnement.ts`) : la réclamation F3 s'ouvre sans clic, jamais si la commande a déjà eu un ticket Futurlog. F2 (SKU, quantités) garde le clic de l'équipe (`docs/decisions-delegation.md`).
   Précisé le 2026-12-23 au soir (`QUESTION-EN-PLUS-1223`, `FICHIER-NON-RECU-1223`) : une question que l'attestation ne traite pas revient à l'équipe avec l'envoi ; une vidéo n'est jamais dite reçue, un lien de partage est ouvert par une personne.
+  Amendé le 2026-12-25 (Simon : « valider la demande de remboursement comme sur Shopify, et le faire devrait entraîner un e-mail automatique », `REMBOURSER-ET-PREVENIR-1225` ; remplace « Aucun texte à la cliente » de
+  `REMBOURSEMENT-EQUIPE-1219`) : au clic d'une personne, le service rembourse la somme saisie puis envoie l'e-mail qu'elle a vu, une fois le remboursement relu au même montant, jamais avant ; « À vous de répondre » = la
+  cliente attend, un geste restant est dans « À confirmer » avec sa réponse type (`A-CONFIRMER-1225`, `REPONSES-GESTES-1225`, `docs/decisions-delegation.md`).
 
 ## Secrets
 

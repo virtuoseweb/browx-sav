@@ -5,6 +5,7 @@
 import { and, asc, eq, gt, inArray, lt, sql as sqlBrut } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { STATUTS_MANUEL_BLOQUANT, envoisManuels } from './schema.ts';
+import { envoisManuelsRemboursement } from './schema-fils.ts';
 import type { StatutEnvoiManuel } from './schema.ts';
 
 export type LigneEnvoiManuel = typeof envoisManuels.$inferInsert;
@@ -72,6 +73,21 @@ export function requeteEnvoisManuelsDes(db: Pick<Db, 'select'>, dossierIds: numb
   }).from(envoisManuels).where(inArray(envoisManuels.dossierId, dossierIds));
 }
 
+// REMBOURSER-ET-PREVENIR-1225 : lien de la réponse à la fiche qu'elle attend, écrit entre l'intention et le brouillon (jamais une réponse planifiée sans son lien).
+export interface FicheAttendue { etat: string; montant: number | null; difference: number | null }
+export function requeteLierFiche(db: Pick<Db, 'insert'>, id: number, ficheId: number) {
+  return db.insert(envoisManuelsRemboursement).values({ envoiManuelId: id, ficheId }).returning({ id: envoisManuelsRemboursement.envoiManuelId });
+}
+// Dernière réponse liée à chaque fiche, pour l'écran et pour l'annuler avec la fiche.
+export interface ReponseLiee { ficheId: number; id: number; dossierId: number | null; statut: StatutEnvoiManuel }
+export async function reponsesDesFiches(db: Pick<Db, 'select'>, ficheIds: readonly number[]): Promise<Map<number, ReponseLiee>> {
+  if (ficheIds.length === 0) return new Map();
+  const l = await db.select({ ficheId: envoisManuelsRemboursement.ficheId, id: envoisManuels.id, dossierId: envoisManuels.dossierId, statut: envoisManuels.statut })
+    .from(envoisManuelsRemboursement).innerJoin(envoisManuels, eq(envoisManuels.id, envoisManuelsRemboursement.envoiManuelId))
+    .where(inArray(envoisManuelsRemboursement.ficheId, [...ficheIds])).orderBy(asc(envoisManuels.id));
+  return new Map(l.map((x) => [x.ficheId, x]));
+}
+
 // --- Passage (jobs/actions.ts) ---
 
 // Lignes à envoyer : `planifie`, les plus anciennes d'abord.
@@ -83,6 +99,9 @@ export function requeteManuelsPlanifies(db: Pick<Db, 'select'>) {
     apresMessage: envoisManuels.apresMessage, // SUITE-EQUIPE-1221 : message de suite, ancré sur le dernier message vu
     // Revue L7a : une autre ligne `ambigu` du même fil (paire créée avant L7a) : la ligne est annulée par executerUnManuel, jamais envoyée.
     filAmbigu: sqlBrut<boolean>`exists (select 1 from "envois_manuels" as "m_ambigu" where "m_ambigu"."fil_id" = "envois_manuels"."fil_id" and "m_ambigu"."statut" = 'ambigu')`.mapWith(Boolean),
+    // REMBOURSER-ET-PREVENIR-1225 : la fiche de remboursement que cette réponse attend (null : réponse ordinaire).
+    fiche: sqlBrut<FicheAttendue | null>`(select jsonb_build_object('etat', "fa"."etat", 'montant', "fa"."montant_propose_centimes", 'difference', "fa"."difference_relue_centimes")
+      from "envois_manuels_remboursement" "la" join "fiches_remboursement" "fa" on "fa"."id" = "la"."fiche_id" where "la"."envoi_manuel_id" = "envois_manuels"."id")`,
   }).from(envoisManuels).where(eq(envoisManuels.statut, 'planifie')).orderBy(asc(envoisManuels.creeLe), asc(envoisManuels.id));
 }
 

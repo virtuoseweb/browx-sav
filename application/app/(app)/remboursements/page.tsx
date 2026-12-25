@@ -26,7 +26,11 @@ import { reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { modeFactures } from '../../../../store/factures.ts';
 import { fichesEnAttenteDeLaCliente } from '../../../lib/remboursements-attente.ts';
 import type { GesteAffiche } from '../../../lib/gestes-page.ts';
-import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from './commandes-remboursement.ts';
+import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, rembourserEtPrevenir, validerRemboursement } from './commandes-remboursement.ts';
+import { reponsesDeRemboursement, texteRemboursement } from '../../../lib/reponse-remboursement.ts';
+import { lireReponsesGestes } from '../../../lib/reponses-gestes.ts';
+import { RembourserIci, retourRembourser } from '../dossiers/[id]/rembourser.tsx';
+import { MessageFocalise } from '../../../components/conversation-client.tsx';
 import { confirmerAction, constaterAction, noterRenvoiMainAction, refuserAction, sansObjetAction } from './commandes-geste.ts';
 import '../dossiers/demandes.css';
 
@@ -59,12 +63,23 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   const coupure = reglages === null ? DEMANDE.reglagesIllisibles : reglages.arret ? REFUS_MANUEL.arret_actif : !reglages.actif ? REFUS_MANUEL.envoi_manuel_coupe : null;
   const modes = reelles === null ? new Map<number, never>() : await modesDesFiches(db, reelles);
   const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles, modes).catch(() => new Map());
+  // L'e-mail à la cliente de chaque fiche (jamais celles dont le service envoie déjà la confirmation) et les réponses types des gestes (REMBOURSER-ET-PREVENIR-1225).
+  const boite = boiteSav(process.env);
+  const [reponses, modeles, textes] = await Promise.all([
+    reelles === null ? new Map() : reponsesDeRemboursement(db, reelles, boite, new Set(t53.keys())).catch(() => new Map()),
+    lireReponsesGestes(db).catch(() => new Map<string, string>()),
+    Promise.all((demandes ?? []).filter((d) => d.commande !== null && d.gestes.includes('remboursement')).map(async (d) => [d.id, await texteRemboursement(db, d.commande!, null)] as const))
+      .then((l) => new Map(l.filter((x): x is readonly [number, string] => x[1] !== null))),
+  ]);
+  const rembourse = typeof r.rembourser === 'string' ? retourRembourser(r.rembourser) : null;
   const enAttente = await fichesEnAttenteDeLaCliente(db, (reelles ?? []).map((f) => f.id), maintenant).catch(() => new Set<number>()); // illisible : tout reste à valider
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   const lien = (commande: string) => lienCommandeShopify(handle, commande);
   const fiche = (f: FicheLue) => (
     <li key={`r${f.id}`}>
       <FicheRemboursement f={f} lienShopify={lien(f.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS} lienDemande moi={moi}
+        reponse={reponses.get(f.id) ?? null}
+        formulaire={f.regle === 'sans_regle' && f.etat === 'a_valider' && !f.simulee ? <RembourserIci dossierId={f.dossierId} commande={f.commande} direct={{ action: rembourserEtPrevenir, retour: '/remboursements', reponse: reponses.get(f.id)?.proposee ?? null }} /> : null}
         admin={role === 'admin'} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} plafondNonFixe={modes.get(f.id)?.plafondNonFixe ?? false} />
     </li>
   );
@@ -85,9 +100,10 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
       </div>
       <MessageRetourGeste code={typeof r.action === 'string' ? r.action : null} />
       <MessageRetour code={typeof r.remboursement === 'string' ? r.remboursement : null} />
+      {rembourse !== null && <MessageFocalise className={`message-etat ${rembourse.erreur ? 'etat-attention' : 'etat-envoi'}`} attributs={{ 'data-retour-rembourser': '' }}>{rembourse.texte}</MessageFocalise>}
       {typeof r.envoi === 'string' && Object.hasOwn(A_CONFIRMER.envoye, r.envoi) && <p className="message-etat etat-envoi" role="status" data-envoi-a-confirmer={r.envoi}>{A_CONFIRMER.envoye[r.envoi]}</p>}
       {typeof r.reglees === 'string' && /^\d{1,3}$/.test(r.reglees) && <p className="message-etat etat-envoi" role="status" data-reglees={r.reglees}>{A_CONFIRMER.regle(Number(r.reglees))}</p>}
-      <DemandesAConfirmer demandes={demandes} envoi={{ ouvert: coupure === null, coupure, pro }} maintenant={maintenant} />
+      <DemandesAConfirmer demandes={demandes} envoi={{ ouvert: coupure === null, coupure, pro, modeles, textes, rembourser: rembourserEtPrevenir, lienShopify: lien }} maintenant={maintenant} />
       {/* Lot UI 9 : rien à confirmer nulle part (lectures réussies) : une seule phrase au lieu de trois titres vides. */}
       {gestes !== null && gestes.length === 0 && reelles !== null && reelles.length === 0 && essais.length === 0 && gestesEssai !== null && gestesEssai.length === 0
         ? demandes !== null && demandes.length > 0 ? null : <EtatVide>{GESTE.vide}</EtatVide>

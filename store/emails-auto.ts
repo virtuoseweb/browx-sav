@@ -101,6 +101,13 @@ export async function demandeOuverte(db: Pick<Db, 'select'>, commande: string, m
   return (await db.select({ id: dossiers.id }).from(dossiers).where(and(eq(dossiers.commande, commande), sql`not ${closEnSql(maintenant)}`)).limit(1)).length > 0;
 }
 
+// REMBOURSER-ET-PREVENIR-1225 : ce remboursement (même commande, même somme relue) est déjà annoncé par la réponse vue au clic « Je valide », partie ou sur le départ : un seul e-mail.
+export async function remboursementAnnonce(db: Pick<Db, 'execute'>, commande: string, centimes: number): Promise<boolean> {
+  const l = await db.execute(sql`select 1 from "fiches_remboursement" f join "envois_manuels_remboursement" l on l."fiche_id" = f."id" join "envois_manuels" m on m."id" = l."envoi_manuel_id"
+    where f."commande" = ${commande} and f."difference_relue_centimes" = ${centimes} and m."statut" in ('planifie', 'prevu', 'envoye', 'ambigu') limit 1`);
+  return (l as unknown as unknown[]).length > 0;
+}
+
 // --- Lectures de l'application ---
 export async function comptesEnvoyes(db: Pick<Db, 'select'>, depuis: Date): Promise<Map<number, number>> {
   const l = await db.select({ id: emailsAutoEnvois.emailId, n: sql<number>`count(*)::int` }).from(emailsAutoEnvois)

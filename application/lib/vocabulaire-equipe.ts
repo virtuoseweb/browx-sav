@@ -2106,6 +2106,11 @@ export const REMBOURSEMENT = {
   // REMBOURSEMENT-EQUIPE-1219 : fiche née du bouton « Rembourser » d'une demande ; aucune réponse ne part seule à la cliente.
   demandeePar: (par: string, motif: string) => `Demandé par ${par} : ${motif}`,
   reponseAEcrire: 'Le service n’écrit rien à la cliente pour ce remboursement : la réponse reste à écrire par vous.',
+  // REMBOURSER-ET-PREVENIR-1225 : la réponse vue avant « Je valide », envoyée une fois le remboursement fait et relu.
+  prevenir: 'Prévenir la cliente par e-mail dès que le remboursement est fait',
+  texteReponse: 'E-mail à la cliente',
+  aideReponse: 'Il part tout seul une fois le remboursement vérifié dans Shopify, jamais avant. Si la cliente écrit entre-temps, ou si la somme n’est pas celle prévue, il ne part pas et la demande vous revient.',
+  reponseLiee: { en_attente: 'E-mail prêt : il part à la cliente dès que le remboursement est vérifié dans Shopify.', partie: 'La cliente a été prévenue par e-mail.' },
   manque: {
     total_paye: 'le total payé', port_initial: 'les frais de port payés', produits: 'le prix des produits', frais_retour_pays: 'les frais de retour du pays',
     prix_ligne: 'le prix du produit', difference_prix: 'la différence de prix', ligne_expedition: 'les frais de livraison express',
@@ -2158,7 +2163,7 @@ export const REMBOURSEMENT = {
   // H13 : le service rembourse lui-même une fiche née de son annulation, quand Simon a posé la preuve et les plafonds (lib/gestes-ecran.ts modeRemboursement).
   serviceAuClic: (montant: string) => `Après votre clic, le service rembourse ${montant} dans Shopify, une seule fois, sans rien faire d’autre. Juste avant, il relit la commande : au moindre écart, rien n’est remboursé et la fiche vous revient.`,
   serviceSeul: (montant: string) => `Le service rembourse ${montant} dans Shopify seul, une seule fois, au prochain créneau ou dès que la limite du jour le permet. Juste avant, il relit la commande : au moindre écart, la fiche vous revient. Vous pouvez le refuser ou le clore avant.`,
-  serviceVaRembourser: (montant: string) => `Le service rembourse ${montant} dans Shopify au prochain créneau, une seule fois. Ne le faites pas vous-même : annulez plutôt votre validation si besoin. Au moindre écart relu dans Shopify, la fiche vous revient ici.`,
+  serviceVaRembourser: (montant: string) => `Le service rembourse ${montant} dans Shopify dans les minutes qui suivent, une seule fois. Ne le faites pas vous-même : annulez plutôt votre validation si besoin. Au moindre écart relu dans Shopify, la fiche vous revient ici.`,
   // Revue de H13 : état d'une fiche validée que le service rembourse (jamais « À faire dans Shopify » à côté de « Ne le faites pas vous-même »).
   etatParLeService: 'Validé, le service rembourse',
   // Revue de H13 : la relecture juste avant le remboursement a refusé ; la fiche revient à une personne pour toujours (lib/gestes-ecran.ts `rendue`).
@@ -2205,7 +2210,13 @@ export const REMBOURSEMENT = {
     confirmation_annulation: { texte: 'Cochez la confirmation avant d’annuler.', erreur: true },
     confirmation_sans_objet: { texte: 'Cochez la confirmation avant de clore.', erreur: true },
     // Lot D : relecture de ce qui est déjà remboursé dans Shopify, juste avant le geste.
-    validee_service: { texte: 'Remboursement validé. Le service le fait dans Shopify au prochain créneau : ne le faites pas vous-même.', erreur: false },
+    validee_service: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent : ne le faites pas vous-même.', erreur: false },
+    validee_service_reponse: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent, puis l’e-mail part à la cliente. Vous n’avez rien d’autre à faire.', erreur: false },
+    validee_service_sans_reponse: { texte: 'Remboursement validé : le service le fait dans Shopify dans les minutes qui suivent. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
+    validee_reponse: { texte: 'Remboursement validé. Faites-le maintenant dans Shopify, puis cliquez « Je l’ai fait dans Shopify » : l’e-mail partira à la cliente.', erreur: false },
+    validee_sans_reponse: { texte: 'Remboursement validé : faites-le maintenant dans Shopify. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
+    faite_reponse: { texte: 'C’est noté : le remboursement est vérifié dans Shopify. L’e-mail part à la cliente dans quelques minutes.', erreur: false },
+    faite_non_relue_reponse: { texte: 'C’est noté, mais Shopify n’a pas pu être relu : l’e-mail à la cliente ne partira pas tout seul. Écrivez-lui depuis sa demande.', erreur: true },
     validee_non_relue: { texte: 'Remboursement validé. Shopify n’a pas pu être relu : vérifiez ce qui est déjà remboursé avant de le faire.', erreur: false },
     faite_non_relue: { texte: 'C’est noté. Shopify n’a pas pu être relu : le remboursement n’a pas été vérifié.', erreur: false },
     perimee: { texte: 'Quelque chose a été remboursé depuis la préparation de ce remboursement. Vérifiez la commande dans Shopify : refusez ce remboursement, ou indiquez qu’il n’a plus lieu d’être.', erreur: true },
@@ -2232,10 +2243,15 @@ export const REMBOURSER_EQUIPE = {
   confirme: (montant: string, commande: string) => `Je confirme : rembourser ${montant} sur la commande ${commande}`,
   confirmeSansMontant: (commande: string) => `Je confirme : rembourser ce montant sur la commande ${commande}`,
   envoyer: 'Préparer le remboursement',
-  suite: 'Le remboursement devient une fiche à valider, plus bas. Rien n’est remboursé avant « Je valide ». Le service n’écrit rien à la cliente : la réponse reste à écrire par vous.',
+  // REMBOURSER-ET-PREVENIR-1225 : en une étape, depuis « À confirmer ».
+  envoyerDirect: 'Rembourser et prévenir la cliente',
+  envoyerDirectSansReponse: 'Rembourser',
+  motifDirect: 'Demande de la cliente',
+  suiteDirecte: 'Le service relit la commande, rembourse exactement ce montant dans Shopify, une seule fois, puis envoie l’e-mail. Si le remboursement par le service est coupé dans Réglages, la fiche vous dit de le faire dans Shopify.',
+  suite: 'Le remboursement devient une fiche à valider, plus bas. Rien n’est remboursé avant « Je valide ». L’e-mail à la cliente se relit sur cette fiche, avant de valider.',
   retours: {
-    creee: { texte: 'Remboursement préparé : il attend « Je valide » sur sa fiche, plus bas. La réponse à la cliente reste à écrire par vous.', erreur: false },
-    requalifiee: { texte: 'Remboursement préparé sur la fiche déjà ouverte pour cette commande : il attend « Je valide ». La réponse à la cliente reste à écrire par vous.', erreur: false },
+    creee: { texte: 'Remboursement préparé : il attend « Je valide » sur sa fiche, plus bas, avec l’e-mail à la cliente.', erreur: false },
+    requalifiee: { texte: 'Remboursement préparé sur la fiche déjà ouverte pour cette commande : il attend « Je valide », avec l’e-mail à la cliente.', erreur: false },
     fiche_ouverte: { texte: 'Un remboursement est déjà ouvert pour cette commande. Validez-le, refusez-le ou fermez-le d’abord.', erreur: true },
     confirmation_requise: { texte: 'Cochez la confirmation du montant avant de préparer le remboursement.', erreur: true },
     montant_invalide: { texte: 'Écrivez un montant en euros, par exemple 12,50.', erreur: true },
@@ -2316,7 +2332,7 @@ const EN_COURS: Readonly<Record<MotifClic, string>> = {
 // Demandes répondues où il reste un geste (A-CONFIRMER-1225, components/demandes-a-confirmer.tsx), en tête de « À confirmer ».
 export const A_CONFIRMER = {
   titre: 'Répondu, un geste reste à faire',
-  intro: 'La cliente a déjà une réponse du service, ou Futurlog attend la vôtre. Faites le geste, puis répondez d’ici ou cliquez « C’est fait ».',
+  intro: 'La cliente a déjà une réponse du service, ou Futurlog attend la vôtre. Faites le geste, puis envoyez la réponse déjà écrite. « C’est fait, sans écrire » range la demande sans prévenir la cliente.',
   illisible: 'Ces demandes n’ont pas pu être lues. Rechargez la page.',
   nomEnCours: 'Recherche du nom',
   aFaire: 'À faire :',
@@ -2324,9 +2340,14 @@ export const A_CONFIRMER = {
   aRepondu: (quand: string) => `Le service a répondu ${quand} :`,
   reponseType: (nom: string) => `réponse type « ${nom} ».`,
   repondre: 'Répondre à la cliente',
-  aideRepondre: 'La réponse part comme depuis la demande : la conversation est relue juste avant, et rien ne part si la cliente a écrit entre-temps.',
+  reponseTypeChoix: 'Réponse type',
+  reponseLibre: 'Écrire moi-même',
+  rembourser: 'Rembourser',
+  reclamation: 'Voir la réclamation Futurlog',
+  shopify: 'Ouvrir dans Shopify',
+  aideRepondre: 'Faites d’abord ce que l’e-mail annonce. La réponse part comme depuis la demande : la conversation est relue juste avant, et rien ne part si la cliente a écrit entre-temps.',
   envoyer: 'Envoyer',
-  fait: 'C’est fait',
+  fait: 'C’est fait, sans écrire',
   lienAujourdhui: (n: number) => `${n} demande${n > 1 ? 's' : ''} répondue${n > 1 ? 's' : ''}, un geste reste à faire`,
   ouvrir: 'Ouvrir la demande',
   repondreFuturlog: 'Répondre à Futurlog',

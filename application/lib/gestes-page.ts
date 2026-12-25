@@ -9,7 +9,7 @@ import { CONFIRMATION_DE_REGLE, euros } from '../../core/remboursement.ts';
 import type { TypeGeste } from '../../core/gestes.ts';
 import type { Db } from '../../store/db.ts';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
-import { and, count, desc, eq, gte, inArray, like } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, like, isNotNull } from 'drizzle-orm';
 import { intentionsAction, passages } from '../../store/schema.ts';
 import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { gestes } from '../../store/schema-gestes.ts';
@@ -93,7 +93,8 @@ export async function serviceDesFiches(db: Lecteur, fiches: readonly FicheLue[])
 
 // Version de l'API Shopify écrite par le dernier passage (correction 7) : jamais la variable d'environnement de l'application. null : aucun passage.
 export async function lireVersionApi(db: Lecteur): Promise<{ valeur: string | null; le: Date | null } | null> {
-  const [p] = await db.select({ valeur: passages.versionApiShopify, le: passages.debut }).from(passages).orderBy(desc(passages.id)).limit(1);
+  // VERSION-API-LUE-1225 : le dernier passage qui l'a ÉCRITE. Un passage d'essai de la routine ne l'écrit pas : la fiche disait « faites-le dans Shopify » alors que le service l'aurait fait.
+  const [p] = await db.select({ valeur: passages.versionApiShopify, le: passages.debut }).from(passages).where(isNotNull(passages.versionApiShopify)).orderBy(desc(passages.id)).limit(1);
   return p === undefined ? null : { valeur: p.valeur, le: p.le };
 }
 

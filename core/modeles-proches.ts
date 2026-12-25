@@ -37,7 +37,10 @@ export function corpsLisible(md: string): string | null {
 }
 const titreDe = (md: string): string => (/^# (.+)$/m.exec(md)?.[1] ?? '').replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 
-export function indexerModeles(sources: readonly { code: string; md: string }[]): IndexModeles {
+// REPONSES-GESTES-1225 : elles disent une action faite par une personne (remboursé, renvoyé, annulé) ; lues comme exemple, elles pousseraient l'IA à l'affirmer.
+export const MODELES_ACTION_FAITE: readonly string[] = ['T196', 'T197', 'T198', 'T199'];
+export function indexerModeles(toutes: readonly { code: string; md: string }[]): IndexModeles {
+  const sources = toutes.filter((x) => !MODELES_ACTION_FAITE.includes(x.code));
   const modeles: ModeleIndexe[] = [];
   for (const s of sources) {
     const texte = corpsLisible(s.md);

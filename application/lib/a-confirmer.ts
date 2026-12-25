@@ -1,17 +1,16 @@
 // « À confirmer », demandes où la cliente a déjà sa réponse et où il reste un geste (A-CONFIRMER-1225, groupe `aConfirmer` de lib/demandes-base.ts) : le service a annoncé
 // une suite qu'il ne sait pas faire seul (remboursement, facture, renvoi, vérification), ou Futurlog attend une réponse. Lecture seule ; rien n'est décidé ici.
 // Une demande qui a déjà sa fiche (remboursement à valider ou à faire, action à confirmer) n'est pas répétée : la fiche porte le geste.
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { preuveDemandee } from '../../core/preuves-futurlog.ts';
 import type { PreuveDemandee } from '../../core/preuves-futurlog.ts';
-import { estAdresseBrowX, retirerCitationFinale } from '../../jobs/entree.ts';
-import { lireFilsGardes } from '../../store/fils-gardes.ts';
-import { dossiers, dossiersFils, envois, fils } from '../../store/schema.ts';
+import { retirerCitationFinale } from '../../jobs/entree.ts';
+import { dossiers, envois } from '../../store/schema.ts';
+import { conversationsDesDemandes } from './conversations-demandes.ts';
 import { redactions } from '../../store/schema-redaction.ts';
 import { conditionSegment, dateDemandeEnBase, futurlogARepondu, gesteEnAttenteEnBase, sujetEnBase } from './demandes-base.ts';
-import { auteurAffiche } from './lecture-directe.ts';
 import { texteDuGabarit } from './synthese.ts';
 import { MODELE_EQUIPE } from './vocabulaire-equipe.ts';
 import { A_DECIDER } from './vocabulaire-synthese.ts';
@@ -63,30 +62,24 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
   const [partis, conversations, conseils, tickets] = await Promise.all([
     db.select({ dossier: envois.dossierId, code: envois.codeMessage, le: envois.envoyeLe, gabarit: redactions.gabarit }).from(envois).leftJoin(redactions, eq(redactions.id, envois.redactionId))
       .where(and(inArray(envois.dossierId, ids), eq(envois.statut, 'envoye'))).orderBy(asc(envois.id)),
-    db.select({ dossier: dossiersFils.dossierId, fil: dossiersFils.filId }).from(dossiersFils).innerJoin(fils, eq(fils.id, dossiersFils.filId))
-      .where(inArray(dossiersFils.dossierId, ids)).orderBy(desc(sql`coalesce(${fils.dernierMessageLe}, ${fils.vuLe})`)),
+    conversationsDesDemandes(db, ids, boite).catch(() => new Map()),
     db.execute(sql`select dossier_id as id, to_jsonb(r) -> 'gestes' as gestes from reponses_pretes r where dossier_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`).catch(() => []),
     db.execute(sql`select "dossiers"."id" as id, "fr"."ticket_futurlog" as ticket, (select m.texte from messages_portail m where m.ticket_futurlog = "fr"."ticket_futurlog" and m.auteur = 'futurlog' order by m.le desc limit 1) as texte
       from "dossiers" join "tickets_portail" "fr" on ("fr"."dossier_id" = "dossiers"."id" or ("fr"."commande" is not null and "fr"."commande" = "dossiers"."commande")) and "fr"."statut" = 'attente_nous' and "fr"."dernier_auteur" = 'futurlog'
       where "dossiers"."id" in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) order by "fr"."dernier_message_le"`).catch(() => []),
   ]);
-  const gardes = await lireFilsGardes(db, conversations.map((c) => c.fil)).catch(() => new Map());
   const reponse = new Map(partis.map((e) => [e.dossier!, e] as const)); // la dernière partie
   const conseil = new Map((conseils as unknown as { id: number; gestes: unknown }[]).map((c) => [Number(c.id), Array.isArray(c.gestes) ? c.gestes.filter((g): g is string => typeof g === 'string') : []] as const));
   const ticket = new Map((tickets as unknown as { id: number; ticket: string; texte: string | null }[]).map((t) => [Number(t.id), t] as const));
   return lignes.map((l) => {
-    const siens = conversations.filter((c) => c.dossier === l.id).map((c) => c.fil);
-    const messages = siens.flatMap((f) => gardes.get(f)?.fil.messages ?? []).filter((m) => !m.labelIds.includes('DRAFT'));
-    const delle = messages.filter((m) => !m.labelIds.includes('SENT') && (boite === null || !estAdresseBrowX(auteurAffiche(m).adresse.trim(), boite)));
-    const max = (ms: readonly { date: number }[]): number | null => (ms.length === 0 ? null : Math.max(...ms.map((m) => m.date)));
-    const elle = [...delle].sort((a, b) => b.date - a.date)[0];
+    const c = conversations.get(l.id);
     const r = reponse.get(l.id);
     const t = l.futurlog ? ticket.get(l.id) : undefined;
     return {
       id: l.id, client: l.client, commande: l.commande, sujet: l.sujet, recuLe: l.recuLe, quoi: l.geste ? 'geste' : 'futurlog', preuve: t?.texte == null ? null : preuveDemandee(t.texte), ticket: t?.ticket ?? null,
-      gestes: conseil.get(l.id) ?? [], question: elle === undefined ? null : extrait(retirerCitationFinale(elle.texte)),
+      gestes: conseil.get(l.id) ?? [], question: c?.dernierTexte == null ? null : extrait(retirerCitationFinale(c.dernierTexte)),
       reponse: r === undefined || r.le === null ? null : { texte: majuscule(texteDuGabarit(l.commande === null ? r.gabarit : r.gabarit?.replace(/\{commande\}/g, l.commande) ?? null)), type: MODELE_EQUIPE[r.code] ?? null, le: r.le },
-      filId: siens[0] ?? null, vu: max(delle), vuFil: max(messages),
+      filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null,
     };
   });
 }

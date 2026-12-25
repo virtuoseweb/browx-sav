@@ -17,12 +17,20 @@ import { regler } from '../app/(app)/notifications/commandes-notifications.ts';
 import { BoutonAction, ChampReponse } from './conversation-client.tsx';
 import { DocumentsCommande } from './documents-commande.tsx';
 import { lireNomsDesDemandes } from './dossiers-nommes.tsx';
+import { ChoixReponseType } from './choix-reponse-type.tsx';
+import { REPONSE_DU_GESTE, gesteADire, reponsesProposees } from '../lib/reponses-gestes.ts';
+import { RembourserIci } from '../app/(app)/dossiers/[id]/rembourser.tsx';
 
-export interface EnvoiEquipe { ouvert: boolean; coupure: string | null; pro: boolean }
+// Lu une fois pour la page : ce qui coupe l'envoi, les réponses types des gestes, l'action qui rembourse en une étape et la page Shopify d'une commande.
+export interface EnvoiEquipe { ouvert: boolean; coupure: string | null; pro: boolean; modeles: ReadonlyMap<string, string>; textes: ReadonlyMap<number, string>; rembourser: (f: FormData) => Promise<void>; lienShopify: (commande: string) => string | null }
 
 function Repondre({ d, envoi }: { d: DemandeAConfirmer; envoi: EnvoiEquipe }) {
   if (d.filId === null) return null;
   const raison = `ac-raison-${d.id}`;
+  const geste = d.quoi === 'geste' ? gesteADire(d) : null;
+  const types = reponsesProposees(envoi.modeles, d.commande);
+  const pose = types.find((t) => geste !== null && t.code === REPONSE_DU_GESTE[geste]) ?? null;
+  const facture = d.commande !== null && geste === 'facture';
   return (
     <details className="ac-repondre" data-repondre-ici={d.id}>
       <summary className={`bouton ${d.quoi === 'geste' ? 'bouton-principal' : 'bouton-secondaire'}`}>{A_CONFIRMER.repondre}</summary>
@@ -32,9 +40,10 @@ function Repondre({ d, envoi }: { d: DemandeAConfirmer; envoi: EnvoiEquipe }) {
         <input type="hidden" name="fil" value={valeurFil(d.filId)} />
         {d.vu !== null && <input type="hidden" name="vu" value={d.vu} />}
         {d.vuFil !== null && <input type="hidden" name="vu_fil" value={d.vuFil} />}
+        <ChoixReponseType champ={`ac-texte-${d.id}`} modeles={types} defaut={pose?.code ?? null} libre={TEXTE_PREREMPLI} etiquette={A_CONFIRMER.reponseTypeChoix} vide={A_CONFIRMER.reponseLibre} />
         {/* Même brouillon gardé que sur la page de la demande : un envoi refusé y mène, avec le texte écrit ici. */}
-        <ChampReponse cle={`reponse-demande-${d.id}`} id={`ac-texte-${d.id}`} nom="texte" etiquette={DEMANDE.champ} defaut={TEXTE_PREREMPLI} max={5000} decrit={`ac-aide-${d.id}`} />
-        <DocumentsCommande dossierId={d.id} commandes={d.commande === null ? [] : [d.commande]} tvaLue={null} ouvert={d.sujet === 'facture' || d.gestes.includes('facture')} pro={envoi.pro} />
+        <ChampReponse cle={`reponse-demande-${d.id}`} id={`ac-texte-${d.id}`} nom="texte" etiquette={DEMANDE.champ} defaut={pose?.texte ?? TEXTE_PREREMPLI} max={5000} decrit={`ac-aide-${d.id}`} />
+        <DocumentsCommande dossierId={d.id} commandes={d.commande === null ? [] : [d.commande]} tvaLue={null} ouvert={facture} dejaCoches={facture ? ['facture'] : []} pro={envoi.pro} />
         <p id={`ac-aide-${d.id}`} className="caption secondaire marge-nulle">{A_CONFIRMER.aideRepondre}</p>
         <BoutonAction className="bouton bouton-principal" disabled={!envoi.ouvert} decrit={envoi.coupure === null ? undefined : raison} attributs={{ 'data-envoyer-ici': String(d.id) }}>{A_CONFIRMER.envoyer}</BoutonAction>
         {envoi.coupure !== null && <p id={raison} className="dm-raison marge-nulle">{envoi.coupure}</p>}
@@ -47,6 +56,8 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
   const lu = d.client === null || noms == null ? undefined : noms[d.client];
   const nom = noms === undefined ? null : nomCourt(lu?.nom) ?? nomAffiche(noms, d.client, 'equipe');
   const titre = `ac-titre-${d.id}`;
+  // Renvoi, adresse, annulation : le geste se fait dans Shopify.
+  const shopify = d.commande !== null && d.gestes.some((g) => g === 'renvoi' || g === 'modification_adresse' || g === 'annulation') ? envoi.lienShopify(d.commande) : null;
   return (
     <li>
       <article className="carte dm-fiche" aria-labelledby={titre} data-a-confirmer={d.id} data-quoi={d.quoi}>
@@ -63,9 +74,18 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
         )}
         <div className="ac-gestes">
           {d.quoi === 'geste' && <Repondre d={d} envoi={envoi} />}
+          {d.gestes.includes('remboursement') && d.commande !== null && (
+            <details className="ac-repondre" data-rembourser-ici={d.id}>
+              <summary className="bouton bouton-secondaire">{A_CONFIRMER.rembourser}</summary>
+              <RembourserIci dossierId={d.id} commande={d.commande} direct={{ action: envoi.rembourser, retour: '/remboursements', reponse: d.filId === null || !envoi.textes.has(d.id) ? null : { fil: valeurFil(d.filId), vu: d.vu, vuFil: d.vuFil, texte: envoi.textes.get(d.id)! } }} />
+            </details>
+          )}
           {d.quoi === 'futurlog'
             ? <Link href={`/dossiers/${d.id}#futurlog`} className="bouton bouton-principal" data-repondre-futurlog={d.id}>{d.preuve === null ? A_CONFIRMER.repondreFuturlog : A_CONFIRMER.envoyerPreuves}</Link>
-            : <Link href={`/dossiers/${d.id}`} className="bouton bouton-secondaire">{A_CONFIRMER.ouvrir}</Link>}
+            : d.gestes.includes('ticket_transporteur')
+              ? <Link href={`/dossiers/${d.id}#futurlog`} className="bouton bouton-secondaire" data-reclamation={d.id}>{A_CONFIRMER.reclamation}</Link>
+              : <Link href={`/dossiers/${d.id}`} className="bouton bouton-secondaire">{A_CONFIRMER.ouvrir}</Link>}
+          {shopify !== null && <a href={shopify} target="_blank" rel="noopener noreferrer" className="bouton bouton-secondaire" data-lien-shopify>{A_CONFIRMER.shopify}</a>}
           <form action={regler} className="form-ligne">
             <input type="hidden" name="dossier" value={d.id} />
             <input type="hidden" name="retour" value="/remboursements" />

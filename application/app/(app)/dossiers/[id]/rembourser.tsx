@@ -10,6 +10,7 @@ import { MessageFocalise } from '../../../../components/conversation-client.tsx'
 import { restantDemandeEquipe } from '../../../../../core/remboursement.ts';
 import { preparerRemboursementEquipe } from './commandes-rembourser.ts';
 import { FormulaireRembourser } from './rembourser-formulaire.tsx';
+import type { ReponseProposee } from '../../../../lib/reponse-remboursement.ts';
 
 const COMMANDES_MAX = 3;
 
@@ -17,11 +18,21 @@ const COMMANDES_MAX = 3;
 export const retourRembourser = (code: string | null): { texte: string; erreur: boolean } | null =>
   code === null || code === '' ? null : Object.hasOwn(REMBOURSER_EQUIPE.retours, code) ? REMBOURSER_EQUIPE.retours[code as keyof typeof REMBOURSER_EQUIPE.retours] : REMBOURSER_EQUIPE.retourInconnu;
 
-async function FormulaireLu({ dossierId, commande }: { dossierId: number; commande: string }) {
+type Direct = { action: (f: FormData) => Promise<void>; retour: string; reponse: ReponseProposee | null };
+async function FormulaireLu({ dossierId, commande, direct = null }: { dossierId: number; commande: string; direct?: Direct | null }) {
   const lu = await lireMontantsShopify(process.env, commande).catch(() => null);
   const r = lu !== null && lu.etat === 'ok' && lu.valeur !== null ? restantDemandeEquipe(lu.valeur) : null;
   if (r !== null && r.restant === 0) return <p className="caption secondaire marge-nulle" data-rien-a-rembourser={commande}>{REMBOURSER_EQUIPE.rienARembourser(commande)}</p>;
-  return <FormulaireRembourser action={preparerRemboursementEquipe} dossierId={dossierId} commande={commande} restantCentimes={r?.restant ?? null} />;
+  return <FormulaireRembourser action={direct?.action ?? preparerRemboursementEquipe} dossierId={dossierId} commande={commande} restantCentimes={r?.restant ?? null} direct={direct === null ? null : { retour: direct.retour, reponse: direct.reponse }} />;
+}
+
+// En une étape, depuis « À confirmer » (REMBOURSER-ET-PREVENIR-1225) : montant relu dans Shopify, e-mail à la cliente montré, un seul clic.
+export function RembourserIci({ dossierId, commande, direct }: { dossierId: number; commande: string; direct: Direct }) {
+  return (
+    <Suspense fallback={<p className="caption secondaire marge-nulle">{REMBOURSER_EQUIPE.lecture}</p>}>
+      <FormulaireLu dossierId={dossierId} commande={commande} direct={direct} />
+    </Suspense>
+  );
 }
 
 export function Rembourser({ dossierId, commandes, retour }: { dossierId: number; commandes: readonly string[]; retour: string | null }) {

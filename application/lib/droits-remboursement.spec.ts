@@ -207,6 +207,24 @@ describe('gestes sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
       await reelle!.sql`delete from passages where id = ${p!.id}`;
     }
   });
+  it('REMBOURSER-ET-PREVENIR-1225 : montant saisi et validé d’un seul clic ; au-delà du reste ou case d’un autre montant : aucune fiche ; e-mail impossible à préparer : dit, le remboursement reste validé', async () => {
+    courante = MYRIAM;
+    const champs = { dossier: String(dossierId), commande: '#15432', motif: 'Demande de la cliente', retour: '/remboursements' };
+    const n = async () => Number((await reelle!.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n);
+    assert.equal(await issue(actions.rembourserEtPrevenir(formulaire({ ...champs, montant: '60', confirme: '6000' }))), 'redirection /remboursements?rembourser=depasse_le_reste');
+    assert.equal(await issue(actions.rembourserEtPrevenir(formulaire({ ...champs, montant: '12,50', confirme: '1000' }))), 'redirection /remboursements?rembourser=confirmation_requise');
+    assert.equal(await n(), 0);
+    assert.equal(await issue(actions.rembourserEtPrevenir(formulaire({ ...champs, montant: '12,50', confirme: '1250' }))), 'redirection /remboursements?remboursement=validee');
+    const [f] = await reelle!.sql`select regle, etat, montant_propose_centimes as m, validee_par as par from fiches_remboursement`;
+    assert.deepEqual({ ...f }, { regle: 'demande_equipe', etat: 'a_faire_shopify', m: 1250, par: MYRIAM });
+    await reelle!.sql`truncate fiches_remboursement restart identity cascade`;
+    // Gmail non configuré ici : la réponse demandée n'est pas préparée ; un texte où le montant manque encore, non plus.
+    for (const reponse_texte of ['Bonjour, nous avons remboursé 12,50 €.', 'Bonjour, nous avons remboursé [montant].']) {
+      assert.equal(await issue(actions.rembourserEtPrevenir(formulaire({ ...champs, montant: '12,50', confirme: '1250', prevenir: 'oui', reponse_fil: 'cccccccccccccccc', reponse_texte }))), 'redirection /remboursements?remboursement=validee_sans_reponse');
+      assert.equal(Number((await reelle!.sql`select count(*)::int as n from envois_manuels`)[0]!.n), 0);
+      await reelle!.sql`truncate fiches_remboursement restart identity cascade`;
+    }
+  });
   it('lot D, Shopify indisponible (HTTP 500) ou non configuré : le geste passe, et le retour dit « non relu »', async () => {
     const id = await fiche();
     courante = MYRIAM;

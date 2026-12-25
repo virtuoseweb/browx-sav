@@ -154,6 +154,12 @@ export const ticketsManuels = pgTable('tickets_manuels', {
   uniqueIndex('tickets_manuels_commande_sans_dossier').on(t.commande).where(sql`${t.dossierId} is null and ${t.ticketCible} is null and ${t.statut} in ('planifie', 'en_cours', 'envoye', 'ambigu')`),
 ]);
 
+// REMBOURSER-ET-PREVENIR-1225 (migration 0107) : réponse de l'équipe préparée au clic « Je valide », qui attend que le remboursement de la fiche soit fait et relu.
+export const envoisManuelsRemboursement = pgTable('envois_manuels_remboursement', {
+  envoiManuelId: integer('envoi_manuel_id').primaryKey(),
+  ficheId: integer('fiche_id').notNull(),
+}, (t) => [index('envois_manuels_remboursement_fiche').on(t.ficheId)]);
+
 // PIECES-FUTURLOG-1225 (migration 0106) : pièces à joindre à un message pour Futurlog. Où les relire dans Gmail à l'envoi, jamais leur nom ni leurs octets.
 export const ticketsManuelsPieces = pgTable('tickets_manuels_pieces', {
   ticketManuelId: integer('ticket_manuel_id').notNull().references(() => ticketsManuels.id, { onDelete: 'cascade' }),

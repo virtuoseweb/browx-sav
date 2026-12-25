@@ -68,7 +68,7 @@ import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondRemboursementDeValeur, preuveDeValeur, SANS_PLAFOND } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement, PlafondRemboursement } from '../core/gestes-positions.ts';
 import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
-import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, REGLE_EQUIPE, remboursementPermis } from '../core/remboursement.ts';
+import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, REGLE_EQUIPE, remboursementPermis, suiteReponse } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
 import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, poserTva, rembourser, tvaPresente } from '../connectors/shopify-ecriture.ts';
@@ -123,6 +123,7 @@ import {
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
+import type { FicheAttendue } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, filsReprisSansNumero, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
@@ -333,6 +334,7 @@ export interface LigneManuelle {
   campagneId?: number | null; // lot L15 : ligne d'une campagne (envoi groupé) : garde la fenêtre et les jours ouvrés ; null ou absent : message de dossier
   apresMessage?: string | null; // SUITE-EQUIPE-1221 : message de suite ; dernier message du fil à l'écriture
   filAmbigu?: boolean; // revue L7a : le fil a une autre ligne `ambigu` (ligne planifiée avant L7a) : annulée, jamais envoyée
+  fiche?: FicheAttendue | null; // REMBOURSER-ET-PREVENIR-1225 : fiche de remboursement que cette réponse attend
 }
 
 export interface LigneManuelleAReconcilier {
@@ -1951,6 +1953,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (l.filAmbigu === true) return annuler('fil_ambigu');
     // Une ligne trop ancienne ne part plus (envoi manuel coupé pendant des jours, puis rouvert) : l'équipe relit.
     if (instant.getTime() - l.creeLe.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
+    // REMBOURSER-ET-PREVENIR-1225 : la réponse annonce un remboursement ; elle attend qu'il soit fait et relu au même montant (core/remboursement.ts suiteReponse).
+    if (l.fiche != null) {
+      const suite = suiteReponse(l.fiche);
+      if (suite === 'attendre') return void compter('manuel_attend_remboursement');
+      if (suite === 'remboursement_abandonne') return annuler('remboursement_abandonne');
+      if (suite === 'remboursement_non_relu') return annuler('remboursement_non_relu');
+      if (suite === 'remboursement_different') return annuler('remboursement_different');
+    }
     if (!(await ouvert())) {
       // Envoi manuel COUPÉ (pas l'arrêt) : la ligne attend, mais le routeur ne décide pas ce fil tant qu'elle existe (filsManuels). Un nouveau message
       // de la cliente ne doit donc pas rester sans signal jusqu'à la péremption : le fil est relu, et si quelque chose est arrivé, la ligne est
@@ -3015,6 +3025,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  // REMBOURSER-ET-PREVENIR-1225 : le remboursement vient d'être fait dans ce passage : la réponse que la personne a vue au clic part tout de suite (traiterManuels, plus tôt, l'a
+  // laissée attendre). Mêmes contrôles et même plafond que toute réponse de l'équipe.
+  async function envoyerApresRemboursement(): Promise<void> {
+    const m = o.manuel;
+    if (m === undefined) return;
+    const instant = o.outils.horloge();
+    for (const l of await m.depot.planifies()) {
+      if (coupe || reels >= o.plafond) break;
+      if (l.fiche != null && suiteReponse(l.fiche) === 'envoyer') await executerUnManuel(m, l, instant);
+    }
+  }
+
   async function traiterGestes(): Promise<void> {
     const g = o.gestes;
     if (g === undefined) return;
@@ -3036,6 +3058,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await avancerUnGeste(g, geste);
     }
     if (!coupe) await traiterRemboursements(g);
+    if (!coupe) await envoyerApresRemboursement();
     if (!coupe) await envoyerReponsesGestes(g);
   }
 

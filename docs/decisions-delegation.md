@@ -1969,3 +1969,20 @@ choses que le système n'a pas pu faire ».
   conversation est cet envoi.
 - La page « À confirmer » montre une carte par demande : ce qu'elle a écrit, ce que le service a répondu, le geste à faire (conseil gardé par le passage, sinon le sujet), « Répondre à la cliente » (l'action de la page d'une
   demande, avec ses relectures et ses documents), « C'est fait ». Une demande qui a une fiche ouverte n'est pas répétée. Compteur du menu, lien d'Aujourd'hui et rappel après deux jours suivent la même lecture.
+
+## Rembourser et prévenir la cliente, réponses types des gestes (`REMBOURSER-ET-PREVENIR-1225`, `REPONSES-GESTES-1225`, 2026-12-25)
+
+Simon : « on devrait pouvoir valider la demande de remboursement comme c'est le cas sur Shopify, et le faire devrait entraîner un e-mail automatique de réponse à la personne […] construis les réponses types et associe les
+actions prises depuis à confirmer à des tickets ou à des réponses clients ». Remplace « aucun texte à la cliente » de `REMBOURSEMENT-EQUIPE-1219`.
+
+- **Constat** : le service savait déjà rembourser au clic (position « à confirmer », aucun réglage à changer), mais rien n'était dit à la cliente ; les deux fiches réelles, sans montant, ne pouvaient pas être remboursées par
+  lui ; et après un passage d'essai, l'écran disait « faites-le dans Shopify » (`VERSION-API-LUE-1225` : la version d'API est lue sur le dernier passage qui l'a écrite).
+- **Un clic** : une fiche sans montant porte le formulaire (reste à rembourser relu, somme, motif, case qui nomme la somme). Le même clic crée la fiche, la valide et lance un passage. Position, relecture, un seul appel, jamais deux
+  remboursements : inchangés (H13). « Je valide » sur une fiche déjà chiffrée lance aussi le passage.
+- **L'e-mail** : texte de Brow.X « Remboursement effectué » (T41), montré et modifiable avant le clic. Préparé comme toute réponse de l'équipe, il est lié à la fiche (migration 0107) et **attend** : il ne part qu'une fois le
+  remboursement relu dans Shopify à la somme annoncée, fait par le service ou par une personne. Somme différente ou non relue, fiche annulée, refusée ou close, cliente qui écrit entre-temps : il ne part pas, la demande revient à
+  l'équipe avec la raison. Jamais préparé quand le service envoie déjà T53 ou T63. L'e-mail automatique « commande remboursée », s'il est ouvert, se tait pour ce remboursement.
+- **Autres gestes** : dans « À confirmer », « Répondre à la cliente » porte la réponse type du geste conseillé : facture (T197, facture cochée d'office), renvoi (T196, texte de l'équipe Brow.X), adresse (T198), annulation (T199),
+  réclamation (T2). Envoi au clic d'une personne seulement. T196 à T199 disent une action faite : jamais remises à l'IA comme exemples (`core/modeles-proches.ts`). À relire par Brow.X.
+- Non mesuré en réel : aucun remboursement par le service ni aucun de ces e-mails n'a encore eu lieu. Le premier clic de l'équipe sera le premier appel.
+
