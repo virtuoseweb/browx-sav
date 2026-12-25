@@ -64,7 +64,7 @@ describe('indiceContraire', () => {
   it('rien de contraire : les questions de suivi ordinaires passent', () => {
     for (const t of ['Bonjour, où est mon colis ? cliente@exemple.test', 'Mon numéro : 06 12 34 56 78', 'Tél. +33612345678', 'Tél. +34 612 34 56 78', 'Mi teléfono 612345678', 'Suivi 6A12345678901, aucune nouvelle', 'Commandé le 14/12/2026, toujours rien.',
       'Ma commande du 15 décembre n’est pas arrivée.', 'Savez-vous quand il sera livré ?', 'Merci à vous et bonnes fêtes à vos familles', 'Je n’ai aucune nouvelle de mon colis.', 'C’est ma première commande chez vous, quand arrivera-t-elle ?',
-      'J’ai besoin de mes produits pour mon activité, merci de votre compréhension.', 'Je n’ai pas reçu ma commande.', 'Pas de nouvelles de ma livraison à mon domicile.', 'Commande passée en décembre 2026', 'Where is my order?', '¿Dónde está mi pedido?'])
+      'J’ai besoin de mes produits pour mon activité, merci de votre compréhension.', 'Je n’ai pas reçu ma commande.', 'Cela complique mon organisation avec mes clientes.', 'Envoyé de mon iPhone', 'Merci. Envoyé depuis mon appareil Galaxy', 'Pas de nouvelles de ma livraison à mon domicile.', 'Commande passée en décembre 2026', 'Where is my order?', '¿Dónde está mi pedido?'])
       assert.equal(dit(t), false, t);
     assert.equal(dit('Ma commande du 14 décembre', null), true, 'date de la commande inconnue');
   });

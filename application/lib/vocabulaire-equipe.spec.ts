@@ -126,7 +126,7 @@ function motifsEmis(): { motifs: string[]; inconnus: string[] } {
     'issue', 'position',
   ];
   const refusConversation = ['gelee', 'deux_questions', 'relance_hors_echeance', 'sujet_pris'];
-  assert.ok(redactionsLues.length === 15, 'relevé des motifs de la rédaction envoyée');
+  assert.ok(redactionsLues.length === 16, 'relevé des motifs de la rédaction envoyée');
   assert.ok(reportsLus.length === 4 && basesLues.length >= 6 && frereRetours.length >= 4 && signes.length === 2 && tardifs.length === 3 && permis.length === 2 && portesT66.length === 5 && portesRelance.length === 2, 'relevé des listes fermées');
   // Expressions variables connues, avec les valeurs qu'elles peuvent prendre.
   const variables: Record<string, string[]> = {

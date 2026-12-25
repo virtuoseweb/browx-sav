@@ -2058,7 +2058,7 @@ pour ce seul cas.
 - **Suite** (`VERIFICATION-REPONDUE-1225`) : sur une question de suivi, la phrase « nous vérifions l'avancement de votre commande » seule, retirée à l'envoi quand l'état est joint, ne laisse plus la demande dans « À confirmer »
   (867). Tout ce qui s'y ajoute (« et étudions votre demande », « afin de trouver une solution », 908) la laisse à l'équipe.
 - **Deux relectures indépendantes le 2026-12-25** : cinq défauts, puis trois, trouvés avant la mise en service, corrigés et testés.
-- **Mesure** (30 jours, lecture seule) : 97 questions de suivi, 22 sans numéro, dont 15 d'une adresse à une seule commande récente.
+- **Mesure** (30 jours, lecture seule) : 97 questions de suivi, 22 sans numéro, 15 d'une adresse à une seule commande récente ; la garde en laisse passer 9 et en retient 6, dont une commande passée avec une ancienne adresse (615).
 
 ## Renvoi et changement d'adresse « À confirmer » (`GESTES-OUVERTS-1225`, 2026-12-25)
 

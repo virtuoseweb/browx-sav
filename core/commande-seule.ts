@@ -39,7 +39,8 @@ export function numeroDeLaCommandeSeule(e: Readonly<Entree>): string | null {
 // Les personnes ne se listent pas (« ma nièce », « ma cliente ») : après « mon, ma, mes », tout mot hors d'une liste fermée arrête. Au pire, la réponse d'avant.
 const A_ELLE = new Set(('comande comandes colis paquet paquets livraison livraisons envoi expedition suivi numero achat achats produit produits article articles adresse adresses domicile maison boite boites compte mail mails email '
   + 'message messages demande demandes question questions point points relais cote part travail activite prestations rendez rdv salon institut panier kit kits coli tracking facture paiement argent impatience comprehension attention '
-  + 'precedent precedents dernier telephone nom prenom code quartier rue ville reception avis site interlocuteur salutations sinceres meileures voeux remerciements felicitations excuses intention connaissance').split(' '));
+  + 'precedent precedents dernier telephone nom prenom code quartier rue ville reception avis site interlocuteur salutations sinceres meileures voeux remerciements felicitations excuses intention connaissance '
+  + 'organisation planing agenda clientes clients stock entreprise societe quotidien iphone ipad mobile samsung galaxy smartphone apareil ordinateur').split(' '));
 const PROPRE = new Set('premiere premier petite petit propre'.split(' '));
 const AILLEURS = new RegExp([
   String.raw`\bautres? (?:adres\w*|mails?|e ?mails?|comptes?|noms?|comandes?|colis|paquets?|achats?)\b`, String.raw`\b(?:adres\w*|e ?mails?|comptes?) (?:\w+ ){0,2}(?:diferente?s?|pro|profesionel\w*|perso|personel\w*)\b`,
