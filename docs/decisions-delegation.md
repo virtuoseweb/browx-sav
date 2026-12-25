@@ -1998,3 +1998,26 @@ Simon : « #890 pose l'étiquette suivi d'un retour ok mais c'est aussi rembours
   étiquetées. #890 : suivi d'un retour, santé, produit défectueux, remboursement.
 - **Où** : liste, vue par cliente, page de la demande, « À confirmer », Aujourd'hui. « Santé » est en orange.
 - **Inchangé** : le filtre par sujet, les chiffres et le routage lisent le sujet principal ; aucune garde ne lit ces étiquettes (`application/lib/etiquettes.ts`).
+
+## Messages sortis du spam, suites et clôture au jugé (`SPAM-REPOND-1225`, `CLOTURE-SATISFAITE-1225`, 2026-12-25)
+
+Simon : « ouvre now […] les messages sortis du spam après trois jours et les réponses des clientes à nos réponses » ; « il doit s'arrêter si la demande est satisfaite […] on a reçu un merci ou pas de réponse et on a fait
+tout ce qu'on avait à faire » ; « un remerciement ne signifie pas que le dossier est clos, c'est à juger et à nuancer en fonction du contexte, le fil ».
+
+- **Spam** : un message que le spam rend (14 derniers jours) suit la chaîne ordinaire, avec toutes ses gardes (santé, identité, pièces, juge, jamais deux réponses). Remplace « après trois jours, à l'équipe ». `spam_ancien` ne
+  reste que pour un message plus vieux que ces 14 jours (passage interrompu). Les cinq demandes laissées par l'ancienne règle sont reprises.
+- **Réponse tardive** : quand son message a plus de trois jours, le code ajoute une phrase d'excuse sous la salutation (`EXCUSE_RETARD`), sauf si le texte s'excuse déjà. Quand l'état du colis est ajouté sous le texte, « nous
+  vérifions l'avancement de votre commande » est retiré. Sans commande connue, l'IA demande le numéro avec le reste.
+- **Suites** : `suite_envoi = envoi`, réglage de l'administration posé sur l'ordre de Simon. Une cliente qui répond à une réponse du service reçoit la suite sans attendre l'équipe.
+- **Clôture** (`core/cloture-satisfaite.ts`, `jobs/cloture-satisfaite.ts`) : à la fin d'un passage réel, les demandes où nous avons répondu en dernier depuis sept jours, ou dont le dernier message est un merci, sont relues en
+  entier par l'IA. Elle dit, dans une fiche fermée, s'il reste une question, un engagement non tenu ou une attente. Seule une fiche sans aucune réserve et de confiance haute ferme la demande (« Réglées », signée `service`).
+  Jamais relue : une demande « À vous » ou « À confirmer », une réclamation, un remboursement, un geste ou un envoi en cours. 40 au plus par passage ; un même état n'est jugé qu'une fois. Aucun e-mail ne part ; si la
+  cliente récrit, la demande revient ; « Rouvrir » défait la clôture. `cloture_sur_remerciement` ne change pas.
+- **Mesure** : `eval/cloture-satisfaite-run.ts`, 18 conversations inventées, trois tours : 54 justes, aucune clôture à tort. Sur 40 vraies demandes lues à blanc, 3 seraient closes, 13 attendent la cliente, 13 ont un engagement
+  à tenir, 11 restent ouvertes par prudence.
+
+### Relecture indépendante de `REMBOURSER-ET-PREVENIR-1225`
+
+Aucun double remboursement ni e-mail avant l'argent. Corrigés : l'e-mail automatique « commande remboursée » se tait aussi quand la fiche n'est pas encore relue, et ne se tait plus pour un remboursement plus récent de la même
+somme ; si la cliente écrit pendant l'attente, la réponse est annulée tout de suite et l'équipe le voit ; un e-mail qui cite une autre somme que le remboursement arrête tout avant l'argent ; une fiche née d'une autre demande de la
+même commande suit la demande d'où l'on rembourse.

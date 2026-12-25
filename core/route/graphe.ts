@@ -85,7 +85,7 @@ export const GRAPHE: readonly Etape[] = [
     noeuds: [
       { id: 'adresse-brow-x', condition: 'Message d\'une adresse Brow.X', sorties: [x('adresse_brow_x_reprise_humaine', 'R11 b')] },
       { id: 'merci-apres-reponse', condition: 'Un simple merci après la réponse de l\'équipe', sorties: [rien('remerciement_apres_reponse', 'R11 a, R2.3')], aussi: 'route du jour réglée : cloture_sur_remerciement à auto' },
-      { id: 'spam-ancien', condition: 'Message sorti du Spam plus de trois jours après son arrivée', sorties: [x('spam_ancien', 'R11 a, SPAM-REMONTE-1223')] },
+      { id: 'spam-ancien', condition: 'Message sorti du Spam, plus vieux que la fenêtre lue (14 jours)', sorties: [x('spam_ancien', 'R11 a, SPAM-REMONTE-1223')] },
       { id: 'fil-humain', condition: 'Fil repris par un humain', sorties: [x('fil_humain', 'R11 a')] },
       { id: 'relance-dossier-suivi', condition: 'Relance dans un fil neuf d\'un dossier que l\'équipe suit ailleurs', sorties: [x('relance_dossier_suivi', 'R11 a')] },
       { id: 'fil-clos', condition: 'Fil clos qui se rouvre', sorties: [x('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain')] },
