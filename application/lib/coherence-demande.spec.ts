@@ -133,9 +133,9 @@ describe('L0 : « C\'est réglé » quand la cliente a écrit en dernier', () =>
 });
 
 describe('L0 : explication de l\'onglet « Traitées par le service »', () => {
-  it('dit que rien ne part tant que l\'envoi est coupé, sans mot interdit', () => {
+  it('dit que ces demandes sont aussi dans un autre onglet, sans mot interdit', () => {
     const t = DEMANDES.explications.traitees;
-    assert.match(t, /Tant que l’envoi est coupé, rien ne part/);
+    assert.match(t, /les mêmes demandes sont aussi dans l’onglet de cette étiquette/);
     assert.deepEqual(trouverMotsInterdits(t), []);
   });
 });

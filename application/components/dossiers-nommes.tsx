@@ -8,7 +8,7 @@ import { nomsDesDossiers } from '../lib/noms-clients.ts';
 import { TableDossiers } from './crm.tsx';
 import Link from 'next/link';
 import { SourceIndisponible } from '../lib/affichage.tsx';
-import { MarqueurEtat, MarqueurFuturlog, MarqueurNonLu, MarqueurUrgente } from './marqueur-etat.tsx';
+import { MarqueurEtat, MarqueurFuturlog, MarqueurNonLu, MarqueurService, MarqueurUrgente } from './marqueur-etat.tsx';
 import { attendLEquipe } from '../lib/demandes-etat.ts';
 import { SujetDeLigne } from './etiquettes.tsx';
 import type { EtiquettesLues } from './etiquettes.tsx';
@@ -81,7 +81,7 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}{commande !== null && <strong className="dm-ligne-commande" data-ligne-commande>{commande}</strong>}</span>
               <span className="dm-ligne-sujet"><SujetDeLigne lues={etiquettes} id={l.id} sujet={l.sujet} libelle={sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)} /><EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
-              <span className="dm-ligne-etat">{l.urgente === true && attendLEquipe(l.groupe) && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && l.groupe !== 'futurlog' && <MarqueurFuturlog />}{l.nonLu === true && <MarqueurNonLu />}</span>
+              <span className="dm-ligne-etat">{l.urgente === true && attendLEquipe(l.groupe) && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && l.groupe !== 'futurlog' && <MarqueurFuturlog />}{l.serviceAEcrit === true && l.groupe !== 'traitees' && traitements === undefined && <MarqueurService />}{l.nonLu === true && <MarqueurNonLu />}</span>
               {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
             </Link>
           </li>

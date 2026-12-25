@@ -108,6 +108,7 @@ import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe, trierPieces } from '../core/lecture-pieces.ts';
 import { ticketsDesCommandes } from '../store/tickets-commande.ts';
+import { promessesARelire } from '../store/promesses.ts';
 import { demanderTicketManuel } from '../store/tickets-manuels.ts';
 import { AUTEUR_TICKET_SERVICE, texteTicketService } from '../core/ticket-service.ts';
 import type { TicketService } from '../core/ticket-service.ts';
@@ -276,6 +277,8 @@ export interface DepotEcriture {
   issue(id: number, issue: IssueEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>;
   issueEtException(id: number, issue: IssueEnvoi, e: ExceptionEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>; // une seule transaction
   aReconcilier(depuis: Date): Promise<LigneAReconcilier[]>;
+  // TRAITEES-JUSTES-1225 : réponses de l'IA parties sans retour à l'équipe, dernières de leur demande (store/promesses.ts). Absente : rien n'est rattrapé.
+  promessesARelire?(): Promise<{ messageId: string; filId: string; demandeurHache: string | null; codeMessage: string; redactionId: number }[]>;
   // modeleEmpreinte : contenu du ticket rendu. Revue adverse du 2026-11-17 : une seule transaction refuse la réservation si le fil est HUMAIN en base
   // ('fil_repris', tout code) ou si la validation relue (F2, F3) n'est plus `validee` avec le même contenu ('validation_retiree') ; null : ligne
   // (commande, code) déjà là hors `echec`. DOCUMENTS-IA-1223 : validation du service (`id` 0, F3) écrite dans la même transaction que la ligne du ticket ;
@@ -3212,6 +3215,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   async function reconcilier(): Promise<void> {
     const depuis = new Date(o.outils.horloge().getTime() - FENETRE_RECONCILIATION_JOURS * JOUR_MS);
+    // TRAITEES-JUSTES-1225 (765, 826 : « l'équipe vérifie ce point », écrit avant que la règle existe) : une promesse déjà partie revient à l'équipe, y compris quand
+    // annonceUneSuite apprend une nouvelle phrase. Une fois par envoi (clé `attente:<Message-ID>`), aucun e-mail.
+    for (const l of await o.depot.promessesARelire?.() ?? []) {
+      const r = await o.redaction?.relire(l.redactionId).catch(() => null);
+      if (r == null || !annonceUneSuite(r)) continue;
+      await auMieux(lever(exceptionAttente(l)));
+      compter('promesse_rattrapee');
+    }
     for (const l of await o.depot.aReconcilier(depuis)) {
       let fil: FilGmail;
       try {
@@ -3606,6 +3617,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       });
     },
     aReconcilier: (depuis) => requeteEnvoisAReconcilier(db, depuis),
+    promessesARelire: () => promessesARelire(db),
     async ticketsAReconcilier() {
       return requeteTicketsAReconcilier(db);
     },

@@ -2097,3 +2097,13 @@ Demandé par Simon : que le service avance seul sur les erreurs de préparation 
 - **Écarté, mesure à l'appui : renvoi ou ticket sur la seule parole de la cliente.** Sur 20 cas réels, deux essais, l'IA à qui l'on donne les lignes de la commande se dit sûre 4 à 5 fois et se trompe une fois sur deux : article
   non compris dans le kit (678, 80), un flacon pris pour le kit entier (139). Et les quatre « manques prouvés » par les colis de Futurlog portent la même référence, en rupture : ce ne sont pas des erreurs du logisticien, un ticket
   l'accuserait à tort.
+
+## Qui a répondu, et ce qu'il reste à faire (`SERVICE-A-REPONDU-1225`, `TRAITEES-JUSTES-1225`, 2026-12-25)
+
+Signalé par Simon : « certains dossiers sont placés dans traité par le service alors que non » (826), puis « plein de conversations […] qui ont eu un message automatique ne sont pas catégorisées comme traitées par le service ».
+
+- **Cause** : un seul onglet répondait à deux questions. Sur 36 demandes où le service avait écrit, 4 y étaient ; et 3 des 7 demandes de l'onglet avaient été répondues par l'équipe (440, 445, 528).
+- **Règle** : le groupe (un seul par demande) dit ce qu'il reste à faire. L'onglet « Le service a répondu » dit qui a répondu et s'ajoute aux autres ; les lignes des autres onglets portent la même étiquette.
+- **« Traitée par le service »** : seulement ce que le service a fait. Ni l'ombre, ni une réponse type que le routeur avait choisie quand c'est l'équipe qui a répondu.
+- **Promesses oubliées** (`store/promesses.ts`) : une réponse de l'IA déjà partie qui annonce une suite, sans retour à l'équipe (765, 826 : avant `ATTENTE-IA-1222`), revient dans « À confirmer » au passage suivant. Une fois
+  par envoi, 14 jours, jamais si une autre réponse ou un ticket a suivi. Aucun e-mail.

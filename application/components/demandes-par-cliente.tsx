@@ -22,7 +22,7 @@ import type { NomsClients } from '../lib/nom-affiche.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
 import { LigneTraitement, lireNomsDesDemandes } from './dossiers-nommes.tsx';
-import { MarqueurEtat, MarqueurUrgente } from './marqueur-etat.tsx';
+import { MarqueurEtat, MarqueurService, MarqueurUrgente } from './marqueur-etat.tsx';
 
 const P = DEMANDES.parCliente;
 
@@ -54,7 +54,7 @@ function Demande({ d, maintenant, traitements, etiquettes }: { etiquettes?: Etiq
         <time className="dc-quand" dateTime={(d.repondueLe ?? d.recuLe).toISOString()} title={titreDate(d.recuSource, d.repondueLe ?? null)} data-date-source={d.repondueLe ? 'reponse' : d.recuSource}>{dateAffichee(d.recuLe, d.recuSource, maintenant, d.repondueLe ?? null)}</time>
         <span className="dc-sujet"><SujetDeLigne lues={etiquettes} id={d.id} sujet={d.sujet} libelle={sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)} /><EtiquettePerimetre perimetre={etiquetteSujet(d.sujet)} /></span>
         {d.commande !== null ? <span className="dc-commande code">{d.commande}</span> : <span className="dc-commande caption secondaire">{P.sansCommande}</span>}
-        <span className="dc-etat">{d.urgente === true && attendLEquipe(d.groupe) && <MarqueurUrgente />}<MarqueurEtat groupe={d.groupe} prise={d.prise} /></span>
+        <span className="dc-etat">{d.urgente === true && attendLEquipe(d.groupe) && <MarqueurUrgente />}<MarqueurEtat groupe={d.groupe} prise={d.prise} />{d.serviceAEcrit === true && d.groupe !== 'traitees' && traitements === undefined && <MarqueurService />}</span>
         {traitements !== undefined && <LigneTraitement t={traitements.get(d.id)} maintenant={maintenant} />}
       </Link>
     </li>
