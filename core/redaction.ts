@@ -737,6 +737,9 @@ export const SYSTEME_SECONDE = [
   '- remplace tout délai, toute date, tout montant, tout lien et toute valeur que tu ne connais pas par « [à personnaliser : ce qui manque] » (lettres seulement) ;',
   '- retire toute promesse d\'un acte futur et toute affirmation de l\'état d\'une commande, d\'un remboursement ou d\'un paiement que <faits> ne donne pas ;',
   '  un code etat_<x> nomme l\'état refusé (etat_expedie, etat_livre, etat_annule, etat_preparation, etat_recu) : n\'écris plus ce mot ni ses synonymes ;',
+  // DATE-DE-LA-CLIENTE-1227 (demande 909) : la réécriture recopiait la date écrite par la cliente (« à partir du 2 janvier ») et tombait sur le même refus.
+  '- code date_delai : n\'écris aucune date, aucun jour ni aucun délai, même ceux que la cliente a écrits ; écris « à partir de cette date », « à ce moment-là » ou rien ;',
+  '- code etat_livre : n\'écris pas non plus « sera livré » ni où le colis arrivera ; dis seulement ce que le fait de <faits> dit du colis (par exemple qu\'il est déjà préparé et fermé) ;',
   '- code montant : n\'écris aucun montant, aucun prix, aucun symbole « € » ni « % », même un montant cité par la cliente ; écris « [à personnaliser : montant] »',
   '  ou « votre demande » sans chiffre ;',
   '- code fuite ou nom_client : n\'écris aucun nom propre (ni personne, ni nom de produit, de gamme ou de marque en majuscules), aucun numéro ni adresse ;',
@@ -1653,8 +1656,10 @@ export const MOTIFS_REPRISE: ReadonlySet<string> = new Set(['fil_humain', 'repon
 // SUITE-AVEC-PIECE-1224 (dossier 853) : la réponse de la cliente au service porte une photo non demandée ; le routeur s'arrête sur la pièce avant
 // `reponse_apres_modele`, et la voie C fermait au rang 2. C'est la même suite : même reprise, mêmes exclusions de pièces (identité, consigne, non lue). Un premier
 // message avec photo n'a aucun envoi du service : son chemin ne change pas. Les échanges ne sont remis que sous `suite_envoi` (jobs/passage.ts).
-export const motifDeReprise = (sortie: Pick<Sortie, 'motif'>, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
-  MOTIFS_REPRISE.has(sortie.motif) || (sortie.motif === 'piece_jointe_inattendue' && fil.messagesSortants > 0);
+// SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite typée « nouvelle demande » ou « relance » reprend la chaîne ordinaire et sort sous le motif de celle-ci (divergence de A et B, annulation
+// sans flux…). La voie C la rédigeait alors sans les échanges (elle redemandait le n° déjà donné), et le texte ne partait pas : une seule ligne `REDACTION` par conversation.
+export const motifDeReprise = (sortie: { motif: string; diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
+  MOTIFS_REPRISE.has(sortie.motif) || ((sortie.motif === 'piece_jointe_inattendue' || sortie.diagnostic?.suite?.type === 'nouvelle_demande' || sortie.diagnostic?.suite?.type === 'relance') && fil.messagesSortants > 0);
 export function entreeDeReprise(entree: Readonly<Entree>): Entree {
   return structuredClone({
     ...entree, historiqueEnvois: [], contexte: { ...entree.contexte, relanceDossierSuivi: false }, constatRecours: true,
@@ -1962,9 +1967,11 @@ const AVIS = String.raw`(?:remarque|suggestion|ressenti|avis)`;
 const SUR_LES_PRIX = String.raw`(?: (?:sur|concernant) (?:l['’](?:évolution|augmentation) de |la hausse de )?(?:nos|les) (?:tarifs|prix)(?: par rapport à la concurrence)?)?`;
 const AVIS_PRIS_EN_COMPTE = new RegExp(String.raw`(?<!\p{L})nous (?:prenons (?:bien )?en compte|avons bien noté|notons(?: bien)?) votre ${AVIS}${SUR_LES_PRIX}(?=\s*(?:[.!]|$))`, 'giu');
 const AVIS_QUE_NOUS_PRENONS = new RegExp(String.raw`(?<=(?:^|[.!?}]|\n)[\s,]*)merci pour votre (?:message et (?:pour )?votre )?${AVIS}${SUR_LES_PRIX},? que nous prenons (?:bien )?en compte(?=\s*(?:[.!]|$))`, 'giu');
+// DEMANDE-RECUE-1227 (demande 909, répétition) : « nous avons bien reçu votre demande de remboursement » ne tranche rien : une personne décide. Sans cette ligne, la demande quittait sa liste.
+const DEMANDE_RECUE = /(?<!\p{L})(?:re[çc]u|compris|enregistr[ée]e?|pris en compte) votre demande (?:de |d['’])(?:remboursement|annulation|renvoi|remplacement|retour|avoir|[ée]change|modification|changement)(?!\p{L})/iu;
 const promesseDeSuite = (gabarit: string): boolean => {
   const t = gabarit.normalize('NFC').replace(AVIS_PRIS_EN_COMPTE, ' ').replace(AVIS_QUE_NOUS_PRENONS, ' ');
-  return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
+  return DEMANDE_RECUE.test(t) || PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
 };
 // VERIFICATION-REPONDUE-1225 (867) : question de suivi, état joint : « nous vérifions l'avancement de votre commande » est retiré à l'envoi et l'état y répond. Cette phrase seule,
 // sans rien d'autre dedans, n'est pas une suite ; « …et étudions votre demande », « …afin de trouver une solution » (908) en restent une.

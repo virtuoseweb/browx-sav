@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { EN_TETE_AILLEURS, etatsDuRetourDits, filsRelusDe, suffixeFilsRelus, PIECE_A_REGARDER, remboursementAnnonce, FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, appelSouhaite, relaisAChoisir, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { EN_TETE_AILLEURS, motifDeReprise, etatsDuRetourDits, filsRelusDe, suffixeFilsRelus, PIECE_A_REGARDER, remboursementAnnonce, FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, appelSouhaite, relaisAChoisir, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { MENTION_PIECE } from './anonymize.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
@@ -818,6 +818,22 @@ describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste l
     for (const x of ['Nous sommes ravis que cette solution vous convienne.', 'Pour cette vérification, merci de nous indiquer votre numéro de commande.', 'Vous pouvez vérifier votre espace client.',
       'Nous comprenons votre souci. Vous retrouvez les factures dans votre espace client.', 'Nous restons à votre disposition.', null]) assert.equal(t(x), false, String(x));
   });
+});
+
+describe('SUITE-NOUVELLE-DEMANDE-1227 (909) : une nouvelle demande après un envoi du service est une reprise', () => {
+  const s = (motif: string, type?: string) => ({ motif, diagnostic: type === undefined ? {} : { suite: { type, source: 'ia', issue: 'levee' } } }) as never;
+  it('nouvelle demande ou relance, quel que soit le motif de la chaîne ordinaire ; jamais sans envoi du service, ni pour un autre type', () => {
+    for (const type of ['nouvelle_demande', 'relance']) assert.equal(motifDeReprise(s('divergence_ab', type), { messagesSortants: 1 }), true, type);
+    assert.equal(motifDeReprise(s('divergence_ab', 'nouvelle_demande'), { messagesSortants: 0 }), false);
+    assert.equal(motifDeReprise(s('divergence_ab', 'remerciement'), { messagesSortants: 1 }), false);
+    assert.equal(motifDeReprise(s('divergence_ab'), { messagesSortants: 1 }), false);
+  });
+  it('DEMANDE-RECUE-1227 : « bien reçu votre demande de remboursement » laisse la demande à l\'équipe ; un message reçu, non', () => {
+    const t = (gabarit: string) => annonceUneSuite({ gabarit, faitsCites: [] });
+    for (const x of ['Nous avons bien reçu votre demande de remboursement.', 'Nous avons bien compris votre demande d’annulation.']) assert.equal(t(x), true, x);
+    for (const x of ['Nous avons bien reçu votre message.', 'Nous avons bien reçu votre demande. Nos formations sont présentées sur notre site.']) assert.equal(t(x), false, x);
+  });
+  it('DATE-DE-LA-CLIENTE-1227 : la réécriture sait ne pas recopier la date de la cliente', () => { assert.match(SYSTEME_SECONDE, /code date_delai : [^;]*même ceux que la cliente a écrits/); });
 });
 
 describe('AVIS-ENTENDU-1224 : un avis pris en compte ne promet rien (894)', () => {

@@ -19,6 +19,7 @@ import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } 
 import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
+import type { SortieClassifieurSuite } from '../../core/suite.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
@@ -48,6 +49,7 @@ interface Situation {
   taillePiece?: number; // taille annoncée de cette photo (au-delà de TAILLE_MAX_OCTETS, elle n'est jamais ouverte)
   passages?: number; // passages joués (défaut 1) ; `entre` est appelé avant chaque passage suivant
   entre?: (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>;
+  suite?: SortieClassifieurSuite; // type lu par l'IA pour le message suivant (absent : aucune source, l'étape suite rend `reponse_apres_modele`)
 }
 interface Issue { requetes: string[]; comptes: Record<string, number>; appels: string[]; envois: Record<string, unknown>[]; redactions: Record<string, unknown>[]; m: Monde; aTraiter: number; exceptions: number }
 
@@ -76,7 +78,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       appels.push(r[0]);
       return r[1];
     };
-    const m = monde(h, { permis: ['claude', 'envoyer'], claude: repondre, ...(s.piece === undefined ? {} : { lecturePieces: true }) });
+    const m = monde(h, { permis: ['claude', 'envoyer'], claude: repondre, ...(s.piece === undefined ? {} : { lecturePieces: true }), ...(s.suite === undefined ? {} : { classerSuite: () => s.suite! }) });
     for (const [i, texte] of (s.textes ?? [FORMATION]).entries()) {
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
@@ -1234,6 +1236,26 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.envoyes.length, 2, JSON.stringify(i.comptes));
     assert.ok(i.requetes.some((x) => x.includes('<echanges>') && x.includes('sourcils')), 'échanges remis au rédacteur');
     assert.equal(i.aTraiter, 0);
+  });
+
+  // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.
+  it('30 ter. la cliente demande autre chose après la réponse de l\'IA : écrite avec les échanges et partie ; `suite_envoi` fermé ou santé : à l\'équipe', async () => {
+    const demande = 'Bonjour, dans ce cas pouvez-vous annuler ma commande ? Je déménage le 2 janvier.';
+    for (const [suite, texte, partis] of [['envoi', demande, 2], ['ombre', demande, 1], ['envoi', `${demande} J'ai aussi une réaction allergique et les yeux gonflés.`, 1]] as const) {
+      const i = await jouer({
+        reglages: { redaction_envoi: 'envoi', suite_envoi: suite }, passages: 2,
+        textes: ['Bonjour, proposez-vous des formations ? Ma commande est la 51234.'],
+        suite: { type: 'nouvelle_demande', repond_a_la_question: false, citations: ['pouvez-vous annuler ma commande'], confiance: 'haute', consigne_detectee: false },
+        entre: async (_h, m, fil, cliente) => {
+          m.classements.push({ texte, sortie: classement({ intention: 'annulation', passages: ['pouvez-vous annuler ma commande'] }) });
+          m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte, objet: 'Re: Question' }));
+        },
+      });
+      const [d] = await h.sql`select motif from decisions where message_gmail like '%m2' order by id limit 1`;
+      assert.notEqual(d!.motif, 'reponse_apres_modele', 'la suite a repris la chaîne ordinaire');
+      assert.equal(i.m.envoyes.length, partis, JSON.stringify([suite, d!.motif, i.comptes]));
+      if (partis === 2) assert.match(i.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION))).at(-1)!, /<echanges>[\s\S]*Ma commande est la 51234/, 'le n° déjà donné est remis au rédacteur');
+    }
   });
 
   // SUITE-AVEC-PIECE-1224 (dossier 853) : la cliente répond au service avec une photo.
