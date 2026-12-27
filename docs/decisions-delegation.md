@@ -2146,3 +2146,17 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
 - **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
   demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
 - **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.
+
+## La commande nommée par son jour d'achat (`COMMANDE-DATEE-1227`, 2026-12-27)
+
+Relevé du passage 319 (demande 394) : la cliente écrit « une commande passée sur votre site le 22 décembre », sans numéro. Le service ne connaissait en base que le numéro d'un échange du début du mois : il a lu cette
+ancienne commande, déjà livrée, et laissé la demande à l'équipe avec une réponse préparée qui la disait livrée.
+
+- **Règle** (`core/commande-seule.ts entreeDeLaCommandeDatee`) : premier message, aucun numéro écrit, un seul jour d'achat écrit (« commande du », « commande passée le », « commandé le »), une seule commande non annulée de l'adresse ce
+  jour-là (heure de Paris), depuis 45 jours au plus : la rédaction reçoit l'état et le lien de celle-ci, comme si elle était seule. Élargit `ETAT-SANS-NUMERO-1225` (« une seule commande ») à plusieurs commandes ; toutes ses autres
+  gardes restent, dont l'expéditrice authentifiée et la phrase « Si votre message concerne une autre commande… ».
+- **Jamais une date de livraison ou d'envoi** : « commande livrée le », « expédiée le », « devait arriver le » ne désignent rien. Deux jours, deux commandes le même jour ou aucune : comme avant.
+- **L'état seul** : la décision garde l'ancien numéro, la rédaction ne voit ni l'un ni l'autre ; aucun ticket, geste ni document.
+- **À l'envoi** (`jobs/actions.ts`) : la ligne reprenait l'ancien numéro de la décision et aurait relu son état. Le numéro porté par la rédaction passe d'abord, et la ligne d'envoi n'en porte aucun. Vu en répétition, jamais en production.
+- **Fêtes et date de livraison** (`JOURS-FERIES-1227`) : à « êtes-vous fermés pendant les fêtes ? », la rédaction répond par la fiche des jours fériés ; à une question de date, par une vérification nommée. Le juge et ses consignes n'ont pas changé.
+- **Limite** : si la réponse est retenue, celle préparée pour l'équipe s'appuie encore sur la commande du dossier, donc sur l'ancienne.

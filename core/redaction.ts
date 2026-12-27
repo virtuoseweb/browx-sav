@@ -1236,6 +1236,10 @@ export const SYSTEME_ENVOI = [
   '- n\'écris jamais qu\'une commande est expédiée, envoyée, livrée, préparée ou annulée si <faits> ne le dit pas : parle de « votre commande » ;',
   '- les mots échange, renvoi, remplacement, retour, garantie et remboursement ne s\'écrivent que derrière « votre demande de » (ou « la réception de votre retour ») :',
   '  n\'explique jamais quand ni comment un remboursement, un échange ou un retour se fait, même si <base> le dit ;',
+  // JOURS-FERIES-1227 (demande 394 : « vos services sont-ils fermés pendant les fêtes ? ») : la règle est dans la base, le texte la taisait et le juge refusait, à raison.
+  '- elle demande si vous êtes fermés, ou si les envois ralentissent, pendant des fêtes ou des jours fériés : réponds par ce que <base> dit des jours fériés (services fermés ces jours-là,',
+  '  ce qui décale préparation, expédition et livraison), sans nommer de date ni dire que vous êtes ouverts ou fermés les autres jours ;',
+  '- elle demande une date de livraison, même à côté d\'autres questions : « Nous vérifions l\'avancement de votre commande pour répondre à votre question sur la date de livraison. » ;',
   '- n\'écris aucun prénom ni nom, ni de la cliente ni d\'une personne de l\'équipe.',
 ].join('\n');
 

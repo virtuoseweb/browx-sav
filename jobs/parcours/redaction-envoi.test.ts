@@ -481,6 +481,39 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.doesNotMatch(ailleurs.m.envoyes[0]?.texte ?? '', /28746|colisprive/);
   });
 
+  it('16 ter bis. COMMANDE-DATEE-1227 (394) : un ancien n° connu, une commande plus récente nommée par son jour d\'achat : l\'état de celle-ci, jamais de l\'ancienne', async () => {
+    const JOUR = 86_400_000;
+    const dit = (d: Date) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' }).format(d);
+    const jouerDatee = (jours: number) => {
+      let achat = new Date();
+      return jouer({
+        ...SANS_NUMERO, reglages: LEVEES, passages: 2,
+        textes: ['Bonjour, où en est ma commande 28700 ? Merci.'], sortie: { intention: 'suivi_colis' as const, numero: '28700', passages: ['où en est ma commande'] },
+        prefixe: (m, _fil, cliente) => {
+          m.commandes.set('#28700', commande('#28700', cliente, { creeeLe: new Date(Date.now() - 25 * JOUR).toISOString() }));
+          m.expeditions.push(expedition('#28700', 90, { expedieLe: new Date(Date.now() - 24 * JOUR), urlSuivi: 'https://colisprive.com/suivi?num=S28700' }));
+          achat = new Date(Date.now() - 4 * JOUR);
+          m.commandes.set('#28746', commande('#28746', cliente, { creeeLe: achat.toISOString() }));
+          m.commandes.set('#28730', commande('#28730', cliente, { creeeLe: new Date(Date.now() - 12 * JOUR).toISOString() }));
+          m.expeditions.push(expedition('#28746', 60, { expedieLe: new Date(Date.now() - 3 * JOUR), urlSuivi: LIEN }));
+        },
+        entre: async (_h, m, _fil, cliente) => {
+          const texte = `Bonjour, je vous écris pour une commande passée sur votre site le ${dit(new Date(achat.getTime() + jours * JOUR))}. Je n'ai aucune nouvelle de mon colis, savez-vous quand il sera livré ?`;
+          poser(m, { fil: 'e0c0de0000ff0010', id: 'e0c0de0000ff0010m1', cliente, texte, objet: 'Suivi de ma livraison', sortie: classement({ intention: 'suivi_colis', numero: null, passages: ['aucune nouvelle de mon colis'] }) });
+        },
+      });
+    };
+    const i = await jouerDatee(0);
+    const recu = i.m.envoyes.filter((e) => e.filId === 'e0c0de0000ff0010');
+    assert.equal(recu.length, 1, JSON.stringify(i.comptes));
+    assert.match(recu[0]!.texte, /Voici où en est votre commande #28746\.\n\nVotre colis est en cours d’acheminement/);
+    assert.doesNotMatch(recu[0]!.texte, /28700|livré par|28730/);
+    assert.equal((await h.sql`select commande from envois where fil_id = 'e0c0de0000ff0010'`)[0]!.commande, null, 'ni la commande datée, ni l\'ancienne');
+    // Contre-exemple : aucune commande ce jour-là. Rien n'est deviné, l'ancienne n'est pas davantage montrée.
+    const autre = await jouerDatee(1);
+    assert.equal(autre.m.envoyes.some((e) => e.filId === 'e0c0de0000ff0010' && /28746|28700|28730/.test(e.texte)), false, JSON.stringify(autre.comptes));
+  });
+
   it('16 quater. l\'indice du premier message vaut au second ; et une cliente qui ne conteste pas ne se voit pas redemander son n°', async () => {
     const suite = (premier: string, second: string) => jouer({
       ...SANS_NUMERO, textes: [premier], reglages: { ...LEVEES, suite_envoi: 'envoi' }, prefixe: colis(60), passages: 2,

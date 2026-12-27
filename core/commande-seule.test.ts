@@ -1,7 +1,7 @@
 // ETAT-SANS-NUMERO-1225 : la seule commande de l'adresse donne son état, rien d'autre ; au moindre doute, rien. Données synthétiques.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { etatDejaDonne, etatSansNumero, faitCommandeSeule, indiceContraire, numeroDeLaCommandeSeule, numeroDuFait, paragrapheCommandeSeule } from './commande-seule.ts';
+import { entreeDeLaCommandeDatee, etatDejaDonne, etatSansNumero, faitCommandeSeule, indiceContraire, numeroDeLaCommandeSeule, numeroDuFait, paragrapheCommandeSeule } from './commande-seule.ts';
 import { numerosEcrits, numerosStricts } from './route/numero.ts';
 import { ticketDuService } from './ticket-service.ts';
 import { annonceUneSuite } from './redaction.ts';
@@ -112,5 +112,33 @@ describe('aucun ticket Futurlog (TICKET-SERVICE-1225)', () => {
     const ticket = (numero: string | null) => ticketDuService({ entree: e, numero, intentions: ['suivi_colis'], maintenant: new Date('2026-12-22T10:00:00Z') });
     assert.deepEqual(ticket('#19545'), { motif: 'colis', commande: '#19545' });
     assert.equal(ticket(null), null);
+  });
+});
+
+// COMMANDE-DATEE-1227 (demande 394) : plusieurs commandes à l'adresse, un ancien n° connu en base, et le jour d'achat écrit dans le message.
+describe('entreeDeLaCommandeDatee', () => {
+  const trois = [autre({ numero: '#19100', etat: 90, creeeLe: '2026-12-01T09:00:00Z' }), autre({ numero: '#19300', creeeLe: '2026-12-10T09:00:00Z' }), autre({ creeeIlYaJours: 6 })];
+  const lire = (texte: string, p: Record<string, unknown> = {}) => entreeDeLaCommandeDatee(entree({ autresCommandes: trois, numerosConnusBase: ['#18000'], commandes: { '#18000': lue({ creeeIlYaJours: 19 }) }, messages: [{ texte, recuLe: RECU }], ...p }));
+  it('le jour écrit désigne une seule commande : elle seule est vue, l’ancien n° est oublié', () => {
+    for (const t of ['Une commande passée sur votre site le 14 décembre, en livraison express.', 'Où en est ma commande du 14 décembre ?', 'J’ai commandé le 14/12 et rien reçu.', 'Ma commande effectuée le 14 décembre sur votre site.']) {
+      const e = lire(t);
+      assert.deepEqual([e?.autresCommandes.map((a) => a.numero), e?.numerosConnusBase, Object.keys(e?.commandes ?? { x: 1 })], [['#19545'], [], []], t);
+      assert.equal(numeroDeLaCommandeSeule(e!), '#19545', t);
+    }
+  });
+  it('minuit à Paris fait foi, pas l’heure universelle', () => {
+    assert.equal(lire('Ma commande du 15 décembre', { autresCommandes: [...trois.slice(0, 2), autre({ creeeIlYaJours: 6, creeeLe: '2026-12-14T23:30:00Z' })] })?.autresCommandes[0]?.numero, '#19545');
+  });
+  it('une date qui n’est pas celle de l’achat, un doute ou aucune commande ce jour-là : rien', () => {
+    for (const t of ['Bonjour, où en est mon colis ?', 'Ma commande livrée le 14 décembre est incomplète.', 'Ma commande a été expédiée le 14 décembre.', 'Ma commande devait arriver le 14 décembre.', 'Je n’ai pas commandé le 14 décembre.',
+      'Ma commande du 12 décembre', 'Ma commande du 10 décembre et ma commande du 14 décembre', 'Ma commande de 14 produits']) assert.equal(lire(t), null, t);
+    const t = 'Ma commande du 14 décembre';
+    for (const p of [{ historiqueLu: false }, { autresCommandes: [...trois, autre({ numero: '#19546' })] }, { autresCommandes: [...trois, autre({ numero: '#19000', creeeLe: null })] },
+      { commandes: { '#18000': lue({ creeeIlYaJours: 6 }) } }, { commandes: { '#18000': lue({ creeeIlYaJours: null }) } },
+      { autresCommandes: [...trois.slice(0, 2), autre({ etat: 6 })] }, { autresCommandes: [autre({ creeeLe: '2025-12-14T09:00:00Z' })] }]) assert.equal(lire(t, p), null, JSON.stringify(p));
+  });
+  it('les autres gardes restent : expéditrice non authentifiée, aucune commande retenue', () => {
+    const e = lire('Ma commande du 14 décembre', { expediteur: { authentifie: false, replyToDifferent: false } });
+    assert.equal(numeroDeLaCommandeSeule(e!), null);
   });
 });

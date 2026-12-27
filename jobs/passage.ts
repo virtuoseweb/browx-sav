@@ -32,7 +32,7 @@
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, créneau déjà réussi, interrupteur, verrou tenu pour `manuels` et les lancements
 // manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
-import { indiceContraire, numeroDeLaCommandeSeule } from '../core/commande-seule.ts';
+import { entreeDeLaCommandeDatee, indiceContraire, numeroDeLaCommandeSeule } from '../core/commande-seule.ts';
 import type { CommandeSeule } from '../core/commande-seule.ts';
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { BORNES_PORTAIL, BORNES_PORTAIL_FIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
@@ -2004,14 +2004,21 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         }
       } else {
         try {
-          const avecConstat = { ...entree, constatRecours: true } as Entree;
+          // COMMANDE-DATEE-1227 : sans n° écrit, le jour d'achat qu'elle donne désigne sa commande ; vu de la rédaction seule, la décision reste celle du routage.
+          const sansNumero = numerosDeLaDemande(x.f.objet, texteUnite(x.f), []).numeros.length === 0;
+          const datee = sansNumero ? entreeDeLaCommandeDatee(entree) : null;
+          if (datee !== null) compter('redaction_commande_datee');
+          const entreeLue = datee ?? entree;
+          const avecConstat = { ...entreeLue, constatRecours: true } as Entree;
           const constat = avantRecours.diagnostic.etape?.startsWith('moteur_') === true ? null : router(avecConstat);
-          const avant = constat !== null && constat.route === 'exception' && constat.motif === avantRecours.motif ? constat : avantRecours;
-          const seule = numerosDeLaDemande(x.f.objet, texteUnite(x.f), []).numeros.length === 0 ? await commandeSeuleRelue(x.f, entree, x.lectures) : null;
+          // Les faits tirés de l'ancien n° (relevé du routeur) ne suivent pas la commande datée : la lecture est refaite sans lui (core/redaction.ts preparerRedaction).
+          const sansAncien = datee === null ? avantRecours : { ...avantRecours, diagnostic: { ...avantRecours.diagnostic, reprise: undefined, constatRecours: undefined } };
+          const avant = constat !== null && constat.route === 'exception' && (datee !== null || constat.motif === avantRecours.motif) ? constat : sansAncien;
+          const seule = sansNumero ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
           redactionRetenue = await p.redactionEnvoi({
             ...(seule === null ? {} : { commandeSeule: seule }),
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
-            entree: structuredClone(avant === avantRecours ? entree : avecConstat), message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter,
+            entree: structuredClone(avant === constat ? avecConstat : entreeLue), message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter,
           });
           compter(redactionRetenue === null ? 'redaction_envoi_escalade' : 'redaction_envoi_retenue');
         } catch (e) {
