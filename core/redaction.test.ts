@@ -821,10 +821,11 @@ describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste l
 });
 
 describe('SUITE-NOUVELLE-DEMANDE-1227 (909) : une nouvelle demande après un envoi du service est une reprise', () => {
-  const s = (motif: string, type?: string) => ({ motif, diagnostic: type === undefined ? {} : { suite: { type, source: 'ia', issue: 'levee' } } }) as never;
+  const s = (motif: string, type?: string, route = 'exception') => ({ motif, route, diagnostic: type === undefined ? {} : { suite: { type, source: 'ia', issue: 'levee' } } }) as never;
   it('nouvelle demande ou relance, quel que soit le motif de la chaîne ordinaire ; jamais sans envoi du service, ni pour un autre type', () => {
     for (const type of ['nouvelle_demande', 'relance']) assert.equal(motifDeReprise(s('divergence_ab', type), { messagesSortants: 1 }), true, type);
     assert.equal(motifDeReprise(s('divergence_ab', 'nouvelle_demande'), { messagesSortants: 0 }), false);
+    assert.equal(motifDeReprise(s('reponse', 'nouvelle_demande', 'reponse'), { messagesSortants: 1 }), false, 'un modèle répond : la base et le modèle gardent leur chemin');
     assert.equal(motifDeReprise(s('divergence_ab', 'remerciement'), { messagesSortants: 1 }), false);
     assert.equal(motifDeReprise(s('divergence_ab'), { messagesSortants: 1 }), false);
   });

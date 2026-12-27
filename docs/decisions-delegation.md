@@ -2168,8 +2168,8 @@ et ce texte n'est pas parti.
 
 - **Cause** : la suite est lue « nouvelle demande », le routeur reprend la chaîne ordinaire et la rend sous un autre motif que `reponse_apres_modele` (ici une divergence). La voie C la traitait comme un premier message : ni les
   échanges ni le n° écrit plus haut, puis `redaction_envoi_non_replanifie`, car une conversation ne porte qu'une ligne `REDACTION`.
-- **Règle** (`core/redaction.ts motifDeReprise`) : une suite typée « nouvelle demande » ou « relance » après un envoi du service est une reprise, comme `reponse_apres_modele` et comme une réponse avec photo (`SUITE-AVEC-PIECE-1224`).
+- **Règle** (`core/redaction.ts motifDeReprise`) : une suite typée « nouvelle demande » ou « relance » après un envoi du service et laissée en exception est une reprise, comme `reponse_apres_modele` et comme une réponse avec photo (`SUITE-AVEC-PIECE-1224`).
 - **Inchangé** : `suite_envoi = envoi` exigé, une réponse au plus par message, relecture de Gmail avant l'envoi, juge, santé, consigne, pièce d'identité et réclamation ouverte fermées. Un remboursement reste décidé par une personne.
-- **La date de la cliente** (`DATE-DE-LA-CLIENTE-1227`, demande 909) : la réécriture recopiait « à partir du 2 janvier » et retombait sur le refus `date_delai`. Sa consigne nomme maintenant ce refus et `etat_livre` ;
+- **La date de la cliente** (`DATE-DE-LA-CLIENTE-1227`, demande 909) : la réécriture recopiait la date de la cliente et retombait sur le refus `date_delai`. Sa consigne nomme maintenant ce refus et `etat_livre` ;
   le contrôle du code et le juge n'ont pas changé.
 - **Demande reçue** (`DEMANDE-RECUE-1227`, vu en répétition) : « nous avons bien reçu votre demande de remboursement » est une réponse d'attente, la demande revient à l'équipe. Sans cette règle, elle quittait sa liste.

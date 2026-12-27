@@ -737,7 +737,7 @@ export const SYSTEME_SECONDE = [
   '- remplace tout délai, toute date, tout montant, tout lien et toute valeur que tu ne connais pas par « [à personnaliser : ce qui manque] » (lettres seulement) ;',
   '- retire toute promesse d\'un acte futur et toute affirmation de l\'état d\'une commande, d\'un remboursement ou d\'un paiement que <faits> ne donne pas ;',
   '  un code etat_<x> nomme l\'état refusé (etat_expedie, etat_livre, etat_annule, etat_preparation, etat_recu) : n\'écris plus ce mot ni ses synonymes ;',
-  // DATE-DE-LA-CLIENTE-1227 (demande 909) : la réécriture recopiait la date écrite par la cliente (« à partir du 2 janvier ») et tombait sur le même refus.
+  // DATE-DE-LA-CLIENTE-1227 (demande 909) : la réécriture recopiait la date écrite par la cliente et tombait sur le même refus.
   '- code date_delai : n\'écris aucune date, aucun jour ni aucun délai, même ceux que la cliente a écrits ; écris « à partir de cette date », « à ce moment-là » ou rien ;',
   '- code etat_livre : n\'écris pas non plus « sera livré » ni où le colis arrivera ; dis seulement ce que le fait de <faits> dit du colis (par exemple qu\'il est déjà préparé et fermé) ;',
   '- code montant : n\'écris aucun montant, aucun prix, aucun symbole « € » ni « % », même un montant cité par la cliente ; écris « [à personnaliser : montant] »',
@@ -1658,8 +1658,9 @@ export const MOTIFS_REPRISE: ReadonlySet<string> = new Set(['fil_humain', 'repon
 // message avec photo n'a aucun envoi du service : son chemin ne change pas. Les échanges ne sont remis que sous `suite_envoi` (jobs/passage.ts).
 // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite typée « nouvelle demande » ou « relance » reprend la chaîne ordinaire et sort sous le motif de celle-ci (divergence de A et B, annulation
 // sans flux…). La voie C la rédigeait alors sans les échanges (elle redemandait le n° déjà donné), et le texte ne partait pas : une seule ligne `REDACTION` par conversation.
-export const motifDeReprise = (sortie: { motif: string; diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
-  MOTIFS_REPRISE.has(sortie.motif) || ((sortie.motif === 'piece_jointe_inattendue' || sortie.diagnostic?.suite?.type === 'nouvelle_demande' || sortie.diagnostic?.suite?.type === 'relance') && fil.messagesSortants > 0);
+// Exception seulement : une suite à laquelle un modèle ou la base répond garde son chemin.
+export const motifDeReprise = (sortie: { motif: string; route?: Sortie['route']; diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
+  MOTIFS_REPRISE.has(sortie.motif) || ((sortie.motif === 'piece_jointe_inattendue' || (sortie.route === 'exception' && (sortie.diagnostic?.suite?.type === 'nouvelle_demande' || sortie.diagnostic?.suite?.type === 'relance'))) && fil.messagesSortants > 0);
 export function entreeDeReprise(entree: Readonly<Entree>): Entree {
   return structuredClone({
     ...entree, historiqueEnvois: [], contexte: { ...entree.contexte, relanceDossierSuivi: false }, constatRecours: true,

@@ -1240,7 +1240,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
 
   // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.
   it('30 ter. la cliente demande autre chose après la réponse de l\'IA : écrite avec les échanges et partie ; `suite_envoi` fermé ou santé : à l\'équipe', async () => {
-    const demande = 'Bonjour, dans ce cas pouvez-vous annuler ma commande ? Je déménage le 2 janvier.';
+    const demande = 'Bonjour, dans ce cas pouvez-vous annuler ma commande ? Je déménage le 14 mars.';
     for (const [suite, texte, partis] of [['envoi', demande, 2], ['ombre', demande, 1], ['envoi', `${demande} J'ai aussi une réaction allergique et les yeux gonflés.`, 1]] as const) {
       const i = await jouer({
         reglages: { redaction_envoi: 'envoi', suite_envoi: suite }, passages: 2,
