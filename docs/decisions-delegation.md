@@ -2263,3 +2263,16 @@ Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L
   `MERCI-APRES-REPONSE-1223` est gardé.
 - **Produit dit périmé** (demande 941) : le service écrivait « désolés que votre produit soit périmé » sur la seule parole de la cliente, alors que l'équipe a déjà expliqué (30 novembre) qu'une date s'y lit année, mois, jour. Le texte
   rapporte ce qu'elle signale et demande une photo où la date se lit ; l'affirmer ou le nier est refusé par le code (`perime_affirme`), et le service récrit.
+
+## Passage du 28 décembre, 11 h 05 : demandes 909 et 937 (2026-12-28, routine)
+
+- **Remboursement lié au retour du colis** (`REMBOURSEE-DES-QUE-1228`, demande 909) : l'équipe avait écrit « vous pourrez être remboursée dès que le colis sera revenu dans nos locaux » ; le service ne lisait pas cette promesse et
+  répondait « nous étudions votre demande de remboursement », que le juge refusait. Cette forme est lue (« vous pourrez être remboursée » avec une étape ; « si », « nous pourrons », « pourriez », partiel : rien). Quand la commande est fermée ou en
+  route, le fait `remboursement_au_retour` donne la phrase exacte à écrire, sans rien demander à la cliente. **Garde assouplie** : le juge admet le rappel de cette promesse ; un remboursement dit fait, immédiat, chiffré ou daté reste refusé.
+  Banc du juge : 412 justes sur 414, aucun texte fautif accepté.
+- **« Déjà préparée » d'une commande partie** (`PREPAREE-PUIS-PARTIE-1228`, 909) : accepté seulement si le texte dit aussi, à raison, qu'elle est expédiée. **Garde assouplie.**
+- **Photos demandées puis reçues** (`PIECE-DEMANDEE-RECUE-1228`, demande 937) : l'accusé de réception passait pour une seconde attente et ne partait pas. Il part quand notre dernier message posait une question et que la pièce est
+  arrivée et lue ; la demande revient à l'équipe avec l'envoi, le remboursement reste décidé par une personne. **Garde assouplie.**
+- **Laissé fermé** (demande 927) : un simple merci qui cite une commande passée avec une autre adresse e-mail. L'identité n'est pas prouvée ; une personne répond ou ferme.
+- Répétition sans envoi, même code : 909 acceptée 2 fois sur 4, 937 4 fois sur 5. Le juge varie d'un essai à l'autre ; un refus laisse la demande à l'équipe, avec sa réponse préparée.
+- `SUFFIXE_REPRISE` passe à 9 : les demandes encore sans réponse sont relues une fois au premier passage après la fusion.
