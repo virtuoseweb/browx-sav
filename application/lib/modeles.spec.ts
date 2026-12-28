@@ -29,9 +29,9 @@ describe('page /modeles : refus lisibles', () => {
 // le découpage s'accorde avec le parseur du moteur ; les refus se disent en mots, sans code ni détail brut.
 import { readFileSync } from 'node:fs';
 import { MODELES } from '../../core/route/types.ts';
-import { DOSSIER_MODELES, ErreurModele, EXEMPLE_MESSAGE, INTERLOCUTEURS_T66, LIEN_PORTAIL, VARIABLES_PERMISES, estCodeModele, rendreExemple, validerModele } from '../../core/modeles.ts';
+import { DOSSIER_MODELES, SIGNATURE_MODELE, ErreurModele, EXEMPLE_MESSAGE, INTERLOCUTEURS_T66, LIEN_PORTAIL, VARIABLES_PERMISES, estCodeModele, rendreExemple, validerModele } from '../../core/modeles.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
-import { CODES_EQUIPE, decouperBloc, estCodeEquipe, libelleVariable, objetDe, refusTexteEquipe, remplacerBloc, segmentsDe, signesTapes, texteDe } from './modeles.ts';
+import { CODES_EQUIPE, SIGNATURE_MAISON, avecSignature, decouperBloc, estCodeEquipe, libelleVariable, objetDe, refusTexteEquipe, remplacerBloc, segmentsDe, signesTapes, texteDe } from './modeles.ts';
 import { estSurPourEquipe } from './mots-equipe.ts';
 
 const fichier = (c: string) => readFileSync(new URL(`${MODELES[c as CodeMessage]}.fr.md`, DOSSIER_MODELES), 'utf8');
@@ -117,6 +117,14 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
     }
   });
 
+  it('ENREGISTRER-TEXTE-1228 : signature remise seule (Brow.X : « L\'équipe Service Client ») ; texte vide inchangé', () => {
+    assert.equal(SIGNATURE_MAISON, SIGNATURE_MODELE);
+    const bon = `Bonjour,\n\nMerci.\n\n${SIGNATURE_MODELE}`;
+    for (const t of [bon, `${bon} `, `${bon}\n\n`, `Bonjour,\n\nMerci.\n\nL'équipe Service Client`, `Bonjour,\n\nMerci.\n\nL’équipe Brow.X Professionnel`, 'Bonjour,\n\nMerci.']) assert.equal(avecSignature(t), bon, JSON.stringify(t));
+    assert.equal(avecSignature('Bonjour,\n\nL’équipe vous répondra dès que votre colis sera de nouveau en mouvement chez le transporteur.').split('\n').at(-1), SIGNATURE_MODELE);
+    assert.match(avecSignature('Bonjour,\n\nL’équipe vous répondra dès que votre colis sera de nouveau en mouvement chez le transporteur.'), /transporteur\.\n\nL/, 'une phrase n\'est pas une signature');
+    assert.equal(avecSignature('  '), '  ');
+  });
   it('texte vide : le parseur le refuse (signature absente), l\'action de l\'équipe le refuse avant (texte_trop_long), en mots', () => {
     assert.match(refusDe('T1', remplacerBloc(fichier('T1'), '')!), /La dernière ligne doit rester/);
     assert.match(refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', []), /vide ou trop long/);

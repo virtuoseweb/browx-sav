@@ -2196,3 +2196,11 @@ Brow.X, sur #19988 : « pourquoi le service n'a pas pu le faire automatiquement 
 - **Règle** : la demande porte l'étiquette « facture », attend l'équipe et n'a qu'une commande, jamais trouvée par la seule adresse : la facture est cochée, la réponse type (T197) est posée et la correction (nom, société, adresse, TVA) se
   remplit d'après le message, à l'ouverture du formulaire. Chaque valeur figure dans le message, sinon elle n'est pas reprise.
 - **Reste** : une personne relit et envoie. L'envoi sans clic est une décision de Simon.
+
+## Enregistrer une réponse type sans être arrêté (`ENREGISTRER-TEXTE-1228`, 2026-12-28)
+
+Brow.X, sur #19618 : « je suis allé dans réglages pour essayer de modifier la réponse, et après je peux rien faire ». Aucun texte n'avait été enregistré depuis le 7 décembre.
+
+- **Cause** : un texte qui ne finit pas exactement par la signature était refusé (le leur finit par « L'équipe Service Client »), et une case « Je confirme » bloquait « Enregistrer ».
+- **Règle** : la signature se remet seule à l'enregistrement et à l'aperçu ; le clic sur « Enregistrer » suffit. L'historique permet de revenir à l'ancien texte.
+- **Liste des réponses types** : elle débordait à droite sur un écran d'ordinateur portable et cachait « Insérer ce texte » ; elle s'ouvre au milieu de la fenêtre. Une recherche montre tout de suite le texte du premier résultat.

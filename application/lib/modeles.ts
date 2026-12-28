@@ -162,6 +162,17 @@ export function controleTexte(code: string, corps: string): 'texte_cloture' | 'n
   return null;
 }
 
+// ENREGISTRER-TEXTE-1228 (Brow.X : « j'essaie de modifier la réponse et après je peux rien faire ») : leur texte finit par « L'équipe Service Client » ; il était refusé, comme une
+// espace en trop après la signature. La signature de la maison se remet seule : une autre signature « L'équipe… » est remplacée, une absente ajoutée.
+export const SIGNATURE_MAISON = 'L\u2019équipe Brow.X Professionnel \u2728'; // SIGNATURE_MODELE de core/modeles.ts, que le navigateur ne peut pas importer (test d'égalité)
+export function avecSignature(corps: string): string {
+  const lignes = corps.trimEnd().split('\n');
+  const derniere = lignes.at(-1)!.trim();
+  if (derniere === '') return corps;
+  if (derniere === SIGNATURE_MAISON || /^l[’']\s?[ée]quipe\b.{0,50}$/iu.test(derniere)) return [...lignes.slice(0, -1), SIGNATURE_MAISON].join('\n');
+  return `${lignes.join('\n')}\n\n${SIGNATURE_MAISON}`;
+}
+
 // Qui a modifié un texte, dit à l'équipe sans jamais d'adresse : « vous », « Simon » (adresse d'administration), sinon « l'équipe ».
 export function auteurPourEquipe(auteur: string, courante: string, auteurAdmin: boolean): string {
   const n = (a: string) => a.trim().toLowerCase();

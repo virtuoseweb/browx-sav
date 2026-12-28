@@ -1580,7 +1580,7 @@ export const REPONSES_TYPES = {
   // Parcours réel (2026-11-18, défaut 6) : les cases « À renseigner » sont orange, et se remplissent par leur champ, pas dans le texte.
   aideValeurs: 'Les cases orange « À renseigner » ne se tapent pas non plus : écrivez leur valeur dans son champ, sous le texte.',
   ajouter: 'Ajouter un champ',
-  confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
+  effet: 'Ce texte remplacera l’ancien pour les prochaines réponses, y compris celles du service. La signature se remet toute seule.',
   enregistrer: 'Enregistrer',
   enregistrement: 'Enregistrement…',
   annuler: 'Annuler',
@@ -1677,7 +1677,7 @@ export const CATALOGUE_EQUIPE = {
   plusTardListe: 'À préciser plus tard, par Simon :',
   pretSaufValeur: 'Tant qu’une case « à renseigner » reste dans le texte, cette réponse ne part jamais.',
   // Ces réponses ne partent pas encore : jamais « les prochaines réponses utilisent ce texte ».
-  enregistre: 'Enregistré et validé. Cette réponse ne part pas encore.',
+  enregistre: 'Enregistré et validé. Le nouveau texte est proposé dans « Répondre ».',
 } as const;
 
 export const VALEURS_EQUIPE = {

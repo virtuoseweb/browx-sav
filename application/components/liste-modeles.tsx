@@ -33,7 +33,8 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
   const ordre = [...new Set((q.trim() === '' ? elements : vus).map((e) => e.rubrique))];
   const rubriques = ordre.filter((r) => vus.some((e) => e.rubrique === r));
   const choisir = (cle: string) => { onChoisir(cle); setOuvert(false); setQ(''); setVu(null); };
-  const montre = vus.find((e) => e.cle === vu) ?? null;
+  // Une recherche montre tout de suite le texte du premier résultat (Brow.X, 2026-12-28 : « on perd du temps ») ; sans recherche, rien avant un choix.
+  const montre = vus.find((e) => e.cle === vu) ?? (q.trim() === '' ? null : vus.find((e) => e.rubrique === rubriques[0])) ?? null;
   // Clavier (lot UI 10) : depuis la recherche, ↓ et ↑ montrent la réponse suivante ou précédente dans l'ordre affiché ; Entrée montre la première,
   // puis insère celle qui est montrée. Rien ne s'insère sans qu'on ait vu son texte.
   const affiches = rubriques.flatMap((r) => vus.filter((e) => e.rubrique === r));
@@ -72,8 +73,8 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
                   <ul className="lm-liste">
                     {vus.filter((e) => e.rubrique === r).map((e) => (
                       <li key={e.cle}>
-                        <button type="button" className="lm-choix" aria-pressed={e.cle === vu} onClick={() => setVu(e.cle)} onDoubleClick={() => choisir(e.cle)} data-choix-modele={e.cle}>
-                          <span className="lm-titre"><Surligne texte={e.titre} q={q} />{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
+                        <button type="button" className="lm-choix" aria-pressed={e.cle === montre?.cle} onClick={() => setVu(e.cle)} onDoubleClick={() => choisir(e.cle)} data-choix-modele={e.cle}>
+                          <span className="lm-titre"><span><Surligne texte={e.titre} q={q} /></span>{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
                           <span className="caption secondaire lm-apercu"><Surligne texte={(q.trim() === '' ? null : extrait(e.texte, q)) ?? e.apercu} q={q} /></span>
                         </button>
                       </li>

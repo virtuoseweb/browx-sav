@@ -562,13 +562,12 @@ Les textes que le service utilise pour répondre, rangés par sujet. Chaque text
 Pour corriger un texte :
 1. Ouvrez-le.
 2. Écrivez dans « Texte de la réponse ». Les cases grises (prénom de la cliente, n° de commande) sont remplies pour chaque cliente. Ne les tapez pas : écrivez autour. Pour en poser une, cliquez « Ajouter ».
-3. Cochez « Je confirme : ce texte remplace l’ancien pour les prochaines réponses. »
-4. Cliquez « Enregistrer ». Pour tout défaire avant d’enregistrer, « Annuler ».
+3. Cliquez « Enregistrer ». Le texte remplace l’ancien pour les prochaines réponses. Pour tout défaire avant d’enregistrer, « Annuler ».
 
 Avant d’enregistrer, « Voir comme la cliente » montre le texte tel qu’elle le lira, les cases remplies avec un exemple, et l’objet de l’e-mail. Rien n’est enregistré ; un texte refusé l’est en mots, comme à l’enregistrement.
 
 L’application refuse un texte qui contient en clair une adresse e-mail, un téléphone ou un numéro de commande, et explique pourquoi.
-Chaque réponse type finit par « L’équipe Brow.X Professionnel ✨ » : si cette dernière ligne est modifiée ou retirée, l’application refuse le texte et demande de la remettre.
+Chaque réponse type finit par « L’équipe Brow.X Professionnel ✨ » : si cette dernière ligne est modifiée ou retirée, l’application la remet toute seule.
 
 Sous le texte, « Les changements de ce texte » dit qui l’a changé et quand (« Changé le 18 novembre 2026 par vous »), marque le texte en vigueur et finit par le texte d’origine de Brow.X ; un retour au texte d’origine y est aussi (« Texte d’origine remis le 19 novembre 2026 par Simon ») ; les 20 derniers changements sont affichés.
 
