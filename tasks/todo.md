@@ -2,7 +2,7 @@
 
 ## Renvoyer des articles et brouillon Shopify (RENVOI-ARTICLES-1228, Brow.X, #17754, 2026-12-28)
 
-- [ ] `DROIT-BROUILLON-SHOPIFY` : Simon ajoute `write_draft_orders` à l'application Shopify (nouvelle version, installation réapprouvée). Sans lui, aucun brouillon ; premier `draftOrderCreate` réel à relire avec lui.
+- [x] `DROIT-BROUILLON-SHOPIFY` : `write_draft_orders` accordé le 2026-12-28 (version `sav-complet-v4`), relu dans les droits du service. Premier `draftOrderCreate` réel à relire.
 - [ ] `RENVOI-FIL-REPRIS` : une conversation reprise par l'équipe, ou où elle a répondu depuis, n'admet pas « Créer le renvoi » (protection gardée) : seul le brouillon reste. Cas probable de la demande 449. Décision de Simon.
 - [ ] `RENVOI-UN-ESSAI` : une fiche de renvoi close (stock, nouveau message, réponse de l'équipe) garde la place de la commande ; ensuite, brouillon seulement.
 - [ ] `BROUILLON-MODE-LIVRAISON` : un brouillon ne reprend que le titre du mode de livraison (ni code, ni source) ; vérifier avec Brow.X que Futurlog garde le transporteur et le point relais d'un brouillon validé.
