@@ -630,6 +630,8 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
 // ni mot de demande, de manque ou de problème, en MERCI_MOTS_MAX mots au plus. Un doute : l'équipe, comme avant.
 const MERCI_MOTS_MAX = 60;
 // Lu sur le texte replié (plier), où une lettre doublée est réduite (« attends » : « atends », « attente » : « atente »).
+// « Merci aucun problème, je reviens vers vous » (926, 2026-12-28) : la formule dit que tout va bien, le mot « problème » n'y signale rien.
+const TOUT_VA_BIEN = /\b(?:aucun|pas de|sans)\s+(?:probl[èe]mes?|soucis?)\b/giu;
 const RESTE_A_FAIRE = /\b(?:mais|toujours|pas|jamais|rien|encore|atend\w*|atente|faut|faudrait|besoin|pouvez|pouriez|peux|pourais|voudrais|veux|aimerais|manque\w*|probleme\w*|soucis?|sinon|je souhait\w*|merci d(?:e|) (?!votre|vos|m avoir|nous avoir))\b/;
 // Merci seul en anglais ou en espagnol (503 : « Hi X, Thanks for the quick update regards Y », que A lisait comme une question de suivi) : la phrase
 // entière, un nom au plus après la salutation et après la formule de fin. Un mot libre reste un mot non compris (« parcel lost, thanks ») : A ou B doit
@@ -650,9 +652,10 @@ export function merciApresReponse(e: Pick<Entree, 'messages' | 'imagesEnLigneKo'
   if ([e.A, e.B].some((c) => c.signaux.length > 0 || c.intentionSeconde != null || c.instructionDetectee === true)) return false;
   const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n');
   if (compterMots(corps) > MERCI_MOTS_MAX || e.messages.some((m) => plier(texteSousCitation(m.texte)) !== '')) return false;
-  const L = lire(corps);
+  const sansFormule = corps.replace(TOUT_VA_BIEN, ' ');
+  const L = lire(sansFormule);
   return !L.remboursement && L.signaux.size === 0 && !Object.entries(L.familles).some(([nom, present]) => present && nom !== 'livre')
-    && !RESTE_A_FAIRE.test(plier(corps.replace(/['’]/g, ' ')));
+    && !RESTE_A_FAIRE.test(plier(sansFormule.replace(/['’]/g, ' ')));
 }
 
 // Interrupteur marche/arrêt par flux (Simon, 2026-11-22) : appliqué à toute sortie du routeur, en un seul point (core/flux.ts couperFlux).

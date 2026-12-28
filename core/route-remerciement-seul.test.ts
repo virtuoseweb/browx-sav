@@ -113,7 +113,7 @@ describe('un merci après la réponse de l\'équipe ne lui rend pas la demande',
 
   it('formule seule, ou message lu sans demande par A et B : aucune action, la demande garde son état', () => {
     assert.equal(jour(entree('Merci beaucoup', { A: null, B: null })), `aucune_action>aucune_action/${MOTIF_MERCI}`, 'sans lecture IA');
-    for (const t of [LONG, 'Bonjour, merci pour votre réponse, j\'ai bien reçu mon colis. Bonne journée']) assert.equal(jour(entree(t)), `aucune_action>aucune_action/${MOTIF_MERCI}`, t);
+    for (const t of [LONG, 'merci aucun problème je reviens vers vous dès que je l\'ai fait', 'Bonjour, merci pour votre réponse, j\'ai bien reçu mon colis. Bonne journée']) assert.equal(jour(entree(t)), `aucune_action>aucune_action/${MOTIF_MERCI}`, t);
   });
   it('réglage fermé (cloture_sur_remerciement) : la demande revient à l\'équipe, sous son vrai motif', () => {
     const e = entree(LONG);
@@ -137,7 +137,7 @@ describe('un merci après la réponse de l\'équipe ne lui rend pas la demande',
   it('merci étranger que ni A ni B ne lit sans demande, ou plainte tournée en merci : l\'équipe', () => {
     assert.equal(jour(entree('Hola, muchas gracias', { A: classifieur(), B: classifieur() })), RENDU);
     for (const t of ['Parcel lost, thanks', 'Never received, thank you', 'Thanks for nothing', 'Wrong item thanks']) assert.equal(jour(entree(t, { A: classifieur(), B: sansDemande() })), RENDU, t);
-    for (const t of ['Merci, je suis en attente du colis', 'Merci, il faut me répondre', 'Merci, il faudrait un geste']) assert.equal(jour(entree(t)), RENDU, t);
+    for (const t of ['Merci, j\'ai un problème', 'Merci, aucun problème mais je veux un geste', 'Merci, je suis en attente du colis', 'Merci, il faut me répondre', 'Merci, il faudrait un geste']) assert.equal(jour(entree(t)), RENDU, t);
   });
   it('une demande, un manque, un doute ou une pièce : toujours l\'équipe', () => {
     for (const t of [
