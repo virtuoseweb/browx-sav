@@ -274,4 +274,10 @@ export const estPieceOmbre = (regle: string): boolean => regle.startsWith(`${MAR
 // Article manquant lu par A ET B (docs/flux-erreur-produit.md §1) : intention erreur de préparation et un sous-type d'article manquant chacun, lu brut.
 const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
 const manqueLu = (x: Entree['A']): boolean => x !== null && x.intention === 'erreur_preparation' && SOUS_TYPES_ARTICLE_MANQUANT.includes(x.sousType?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '');
+export const VARIANTE_MANQUANT = 'article_manquant'; // PRODUIT-MANQUANT-1228 : variante de T4 posée par le routeur, lue à l'envoi (jobs/actions.ts)
 export const articleManquantLu = (e: Pick<Entree, 'A' | 'B'>): boolean => manqueLu(e.A) && manqueLu(e.B);
+// PRODUIT-MANQUANT-1228 : le choix du texte et de l'attestation seulement (jamais une décision). Les lectures laissent souvent le sous-type vide (926 : « il y a pas tous les
+// produits ») : le message le dit alors, et aucune lecture ne dit autre chose (mauvais produit, article en trop).
+const MANQUE_ECRIT = /\bmanqu\p{L}*|\bincompl[eè]te?s?\b|\bpas (?:tou[ts]|toutes?) (?:les |mes |ma |la |le )?(?:produits?|articles?|commande|contenu)/iu;
+export const articleManquant = (e: Pick<Entree, 'A' | 'B'>, texte: string): boolean => articleManquantLu(e)
+  || ([e.A, e.B].every((x) => x === null || x.intention !== 'erreur_preparation' || x.sousType == null || manqueLu(x)) && MANQUE_ECRIT.test(texte));

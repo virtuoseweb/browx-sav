@@ -20,7 +20,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
+import { FAITS_DOCUMENT, documentAJoindre, reponseTypeDuDocument } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
@@ -1839,6 +1839,12 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     // Le paragraphe du code demande le n° s'il manque : le rédacteur ne le demande pas une seconde fois.
     if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
     compter(`redaction_document_${document.code}`);
+    // PRODUIT-MANQUANT-1228 : premier message, une seule demande : la réponse type de l'équipe part telle quelle, relue à l'envoi ; ni rédacteur ni juge.
+    if (d.echanges === undefined && d.entree.fil.messagesSortants === 0 && deuxieme === undefined && !mixte && reponseTypeDuDocument(document.faits) !== null) {
+      compter('redaction_reponse_type');
+      await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'question_precision', gabarit: GABARIT_JUSTIFICATIFS, juge: null, jugeCodes: [], faitsCites: document.faits }, null);
+      return 'ok';
+    }
   }
   // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
   const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && d.commandeSeule !== 'ailleurs' && !etatDejaDonne(d.echanges) && commandeConnue(d.entree, f)
@@ -2019,6 +2025,9 @@ export const estAnnonceLivraison = (l: Pick<LigneRedactionLue, 'versionOmbre'> |
 // complementADemander). Une par conversation (clé `complement-<fil>` unique), puis l'équipe ; jamais une reprise.
 export const PREFIXE_COMPLEMENT = 'complement-';
 export const GABARIT_COMPLEMENT = `${SALUTATION}\n\nMerci pour votre envoi.`;
+// Réponse type de l'équipe envoyée à la place d'un texte de l'IA (core/documents-ia.ts reponseTypeDuDocument) : ce gabarit n'est qu'un repère, le texte est relu à l'envoi.
+export const GABARIT_JUSTIFICATIFS = `${SALUTATION}\n\nNous vous demandons les photos et l’attestation nécessaires à la réclamation.`;
+export const estReponseType = (l: Pick<LigneRedactionLue, 'gabarit'> | null | undefined): boolean => l?.gabarit === GABARIT_JUSTIFICATIFS;
 export const estComplement = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_COMPLEMENT) === true;
 // Code d'envoi : `REDACTION` pour la première rédaction d'un fil ; `REDACTION:<id de la rédaction>` pour une reprise (l'index unique fil + code de la table
 // `envois` ne laisse qu'une ligne `REDACTION` par fil : une reprise, plus tard dans la même conversation, en prend une à elle).
@@ -2027,6 +2036,7 @@ export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTI
 export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
   if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
   if (estComplement(l) && l.issue === 'ok' && l.gabarit === GABARIT_COMPLEMENT) return null;
+  if (estReponseType(l) && l.issue === 'ok') return null; // écrite par l'équipe
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';

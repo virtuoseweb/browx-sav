@@ -2157,3 +2157,14 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
   celui qui n'est pas compté est « à vérifier ». Un second retour de la même commande porte cette colle, encore en livraison. Aucune adresse connue vers un retour précis dans MyFuturLog : le lien ouvre le portail, avec le n° à chercher.
   L'état 210 se dit « Retour en cours de livraison ». Alerte de lecture ancienne à 40 heures : aucune tournée le samedi.
 - **Revendeurs** : Brow.X Professionnel et PURE K seulement, 1 000 € minimum, SIREN et TVA, dans T70, T161 et les trois fiches. En production, T69 porte encore un texte du 7/12 qui masque celui validé le 15/12.
+
+## Article manquant : la réponse de Brow.X, mot pour mot (`PRODUIT-MANQUANT-1228`, 2026-12-28)
+
+Brow.X, sur #19451 (demande 926) : « réponse par le service non conforme à notre politique », avec le bon texte. Simon : « la bonne réponse a été enregistrée […] mais elle n'en tient pas compte ».
+
+- **Réponse type T200** (`templates/client-article-manquant-justificatifs.fr.md`), modifiable par l'équipe : photo des articles, photo de l'étiquette, attestation de non-détention jointe, 7 jours après la livraison. Le mauvais produit garde
+  T4 et ses deux attestations.
+- **La réponse type fait foi** : premier message, une seule demande : le service envoie la réponse type active (T200, T4 ou T183), sans rédacteur ni juge. Il en retire la photo déjà reçue. L'IA n'écrit que s'il y a autre chose à dire.
+- **Article manquant** : les deux lectures le disent, ou le message le dit et aucune lecture ne dit autre chose.
+- **Délai de 7 jours** partout (T4, T183, T200), au lieu de 2 semaines. Colis livré depuis plus longtemps : le délai n'est pas écrit, l'IA répond.
+- **Colis renvoyé** (« BIS ») : l'erreur dans le second colis se documente, même si le premier a un ticket. L'attestation de non-réception, le ticket et le renvoi gardent leurs règles.

@@ -3,7 +3,7 @@
 Flux `docs/flux-erreur-produit.md`. Texte de la procédure Brow.X (e-mail à Simon du 2026-10-19), recopié tel quel ; seuls les
 crochets sont remplacés par des variables. Aucun texte libre généré.
 
-Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 20 du document ; signature de la maison gardée.
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 20 du document ; signature de la maison gardée. Délai de 7 jours : politique de Brow.X redite le 2026-12-28 (`PRODUIT-MANQUANT-1228`), avant « 2 semaines ». Article manquant : T200 part à sa place.
 
 Objet : `Suivi de votre commande n°{numero_commande}`
 
@@ -26,7 +26,7 @@ Une photo ou un scan des deux attestations sur l'honneur, complétées et signé
 
 Ces éléments nous permettront d’effectuer les vérifications nécessaires auprès de notre prestataire logistique.
 
-À noter : ces réclamations doivent être faites dans un délai de 2 semaines après la réception du colis.
+⏱ Ces pièces justificatives doivent nous être envoyées dans un délai de 7 jours à compter de la date de livraison de votre commande.
 
 Dès réception de ces informations, nous reviendrons vers vous dans les meilleurs délais afin de vous proposer une solution adaptée.
 

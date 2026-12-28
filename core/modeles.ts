@@ -137,6 +137,8 @@ const EMPREINTES: Record<string, string> = {
 export const ATTESTATION_T4 = 'attestation-non-detention-produits.pdf';
 export const ATTESTATION_T4_CONFORMITE = 'attestation-non-conformite-commande.pdf';
 export const ATTESTATIONS_T4: readonly string[] = [ATTESTATION_T4, ATTESTATION_T4_CONFORMITE];
+// PRODUIT-MANQUANT-1228 (Brow.X, 2026-12-28) : un article manque, rien de faux n'a été reçu : l'attestation de non-détention seule, et le texte de Brow.X (T200).
+export const ATTESTATIONS_MANQUANT: readonly string[] = [ATTESTATION_T4];
 
 const piece = (nom: string, dossier: URL): PieceJointe => ({ nom, chemin: new URL(`pieces-jointes/${nom}`, dossier), type: 'application/pdf' });
 
@@ -389,7 +391,7 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
   const brut = objetDuModele(md);
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], vars, apercu);
   const pieces = code === 'T7' ? [attestationLivreNonRecu(v.transporteur ?? null, v.colis ?? 0, dossier)]
-    : code === 'T4' || code === 'T183' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : [];
+    : code === 'T4' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : code === 'T183' ? ATTESTATIONS_MANQUANT.map((n) => piece(n, dossier)) : [];
   return { code, fichier, empreinteModele: empreinteModele(md), objet, corps, pieces, ...aRenseignerDe(apercu, [gabarit, brut ?? '']) };
 }
 // T66 : interlocuteurs selon le ticket de la réclamation (templates/client-delai-reclamation.fr.md, section Variables).
@@ -457,6 +459,10 @@ function rendreNouveauInterne(code: CodeNouveau, md: string, vars: Variables, ap
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], { ...vars, lien_portail: LIEN_PORTAIL }, apercu);
   return borner({ code, fichier, empreinteModele: empreinteModele(md), objet, corps: corps!, pieces: [], ...aRenseignerDe(apercu, [gabarit, brut ?? '']) });
 }
+
+// T200 rendu avec son attestation : la réponse type de l'équipe, mot pour mot, à la place de T4 ou d'une réponse de l'IA.
+export const rendreArticleManquant = (md: string, prenom: string | null, dossier: URL = DOSSIER_MODELES): Rendu =>
+  ({ ...rendreNouveauDe('T200', md, { prenom }), pieces: ATTESTATIONS_MANQUANT.map((n) => piece(n, dossier)) });
 
 // --- Validation d'un contenu avant enregistrement (application, page /modeles) ---
 

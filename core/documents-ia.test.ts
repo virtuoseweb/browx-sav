@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { FAIT_ATTESTATION, FAIT_COMPLEMENT, FAIT_JUSTIFICATIFS, FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument } from './documents-ia.ts';
+import { FAIT_ATTESTATION, FAIT_COMPLEMENT, ETIQUETTE_DEJA_LA, FAIT_DELAI_PASSE, FAIT_JUSTIFICATIFS, FAIT_MANQUANT, FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from './documents-ia.ts';
+import { lireMd, fichierDuModele, rendreArticleManquant } from './modeles.ts';
 import type { CodesPiece } from './route/pieces.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
 
@@ -54,6 +55,38 @@ describe('document joint à une réponse de l\'IA', () => {
     assert.deepEqual(photosDejaRecues(avecPhoto.faits), ['photo_produit', 'photo_etiquette'], 'le contrôle au retour ne les exige pas');
     assert.deepEqual(photosDejaRecues([FAIT_JUSTIFICATIFS]), []);
   });
+  it('PRODUIT-MANQUANT-1228 : article manquant : la seule attestation de non-détention et le délai de 7 jours ; la réponse type de Brow.X part telle quelle', () => {
+    const manque = (o: Options = {}) => faits({ intention: 'erreur_preparation', texte: 'il y a pas tout les produits', ...o });
+    assert.deepEqual(manque(), { code: 'T4', faits: [FAIT_JUSTIFICATIFS, FAIT_MANQUANT] });
+    assert.deepEqual(piecesDuDocument('T4', null, 1, manque()!.faits).map((x) => x.nom), ['attestation-non-detention-produits.pdf']);
+    assert.match(paragrapheDocument(manque()!.faits)!, /attestation sur l’honneur de non-détention du produit[\s\S]*7 jours/);
+    assert.equal(reponseTypeDuDocument(manque()!.faits), 'T200');
+    assert.equal(reponseTypeDuDocument(faits({ intention: 'erreur_preparation' })!.faits), 'T4', 'mauvais produit : les deux attestations');
+    // Livrée depuis plus de sept jours : ni délai déjà passé, ni réponse type qui l'écrit.
+    const tard = manque({ commande: { livreeIlYaJours: 12 } })!;
+    assert.deepEqual(tard.faits, [FAIT_JUSTIFICATIFS, FAIT_MANQUANT, FAIT_DELAI_PASSE]);
+    assert.doesNotMatch(paragrapheDocument(tard.faits)!, /7 jours/);
+    assert.equal(reponseTypeDuDocument(tard.faits), null);
+    // Une lecture dit « mauvais produit » : le texte seul ne tranche pas.
+    const e = { ...entree({ intention: 'erreur_preparation', texte: 'il manque la bonne colle' }), A: { intention: 'erreur_preparation', sousType: 'mauvais_produit' } } as unknown as Entree;
+    assert.deepEqual(documentAJoindre(e, { intention: 'erreur_preparation', numeroRetenu: NUMERO, numerosStricts: 1, numerosNonAncres: 0 }, NUMERO)?.faits, [FAIT_JUSTIFICATIFS]);
+  });
+  it('926 (#19451) : colis déjà renvoyé et ticket du premier colis : l\'erreur du second se documente ; l\'attestation de non-réception, elle, reste fermée', () => {
+    const renvoi = { commande: { renvoi: true }, tickets: 'en_cours' };
+    assert.deepEqual(faits({ intention: 'erreur_preparation', texte: 'il manque des produits', ...renvoi })?.faits, [FAIT_JUSTIFICATIFS, FAIT_MANQUANT]);
+    assert.equal(faits(renvoi), null);
+    assert.equal(faits({ intention: 'erreur_preparation', tickets: 'en_cours' }), null, 'sans renvoi : le ticket parle de ce colis');
+    assert.equal(faits({ intention: 'erreur_preparation', ...renvoi, commande: { renvoi: true, remboursement: true } }), null);
+  });
+  it('T200 : ce que la cliente a déjà envoyé n\'est pas redemandé ; un texte modifié par l\'équipe reste entier', () => {
+    const r = rendreArticleManquant(lireMd(fichierDuModele('T200')), 'Camille');
+    assert.match(r.corps, /^Bonjour Camille,[\s\S]*Une photo de l’ensemble des articles reçus[\s\S]*étiquette[\s\S]*non-détention[\s\S]*7 jours/);
+    assert.equal(r.pieces.length, 1);
+    const court = sansDejaRecu(r.corps, [PHOTO_DEJA_LA, ETIQUETTE_DEJA_LA]);
+    assert.doesNotMatch(court, /photo de l’ensemble|étiquette/);
+    assert.match(court, /• Une photo ou un scan de l’attestation/);
+    assert.equal(sansDejaRecu('Bonjour,\n\nEnvoyez-nous vos photos.', [PHOTO_DEJA_LA]), 'Bonjour,\n\nEnvoyez-nous vos photos.');
+  });
   it('article manquant sans n° : le n° et les justificatifs dans le même message (décision 47), sans retenir ni nommer une commande', () => {
     const sans = (p: { commandes?: object[]; envoyes?: number; authentifie?: boolean; sousType?: string; strict?: number; pieces?: CodesPiece[] } = {}) => {
       const e = entree({ intention: 'erreur_preparation', ...(p.pieces === undefined ? {} : { pieces: p.pieces }), ...(p.authentifie === undefined ? {} : { authentifie: p.authentifie }) }) as any;
@@ -62,13 +95,13 @@ describe('document joint à une réponse de l\'IA', () => {
         { intention: 'erreur_preparation', numeroRetenu: null, numerosStricts: p.strict ?? 0, numerosNonAncres: 0 }, null);
     };
     const livree = { numero: NUMERO, etat: 90, livreeIlYaJours: 3, expedieeIlYaJours: 5 };
-    assert.deepEqual(sans(), { code: 'T183', faits: [FAIT_SANS_NUMERO] }, 'adresse inconnue');
-    assert.match(paragrapheDocument([FAIT_SANS_NUMERO])!, /• le numéro de votre commande ;\n• une photo complète[\s\S]*deux attestations/);
+    assert.deepEqual(sans(), { code: 'T183', faits: [FAIT_SANS_NUMERO, FAIT_MANQUANT] }, 'adresse inconnue');
+    assert.match(paragrapheDocument([FAIT_SANS_NUMERO, FAIT_MANQUANT])!, /• le numéro de votre commande ;\n• une photo de l’ensemble[\s\S]*attestation sur l’honneur de non-détention du produit[\s\S]*7 jours/);
     const connue = sans({ commandes: [livree], pieces: [codes({ type_piece: 'photo_produit', produit_visible: true })] })!;
-    assert.deepEqual(connue.faits, [FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA]);
-    assert.doesNotMatch(paragrapheDocument(connue.faits)!, /numéro de votre commande|photo complète|15432/, 'une seule commande connue : son n° n\'est ni redemandé ni écrit');
-    assert.deepEqual(sans({ commandes: [livree, { ...livree, numero: '#15000' }] })?.faits, [FAIT_SANS_NUMERO], 'deux commandes : laquelle ?');
-    assert.equal(piecesDuDocument('T183', null, 0).length, 2);
+    assert.deepEqual(connue.faits, [FAIT_SANS_NUMERO, FAIT_MANQUANT, NUMERO_CONNU, PHOTO_DEJA_LA]);
+    assert.doesNotMatch(paragrapheDocument(connue.faits)!, /numéro de votre commande|photo de l’ensemble|15432/, 'une seule commande connue : son n° n\'est ni redemandé ni écrit');
+    assert.deepEqual(sans({ commandes: [livree, { ...livree, numero: '#15000' }] })?.faits, [FAIT_SANS_NUMERO, FAIT_MANQUANT], 'deux commandes : laquelle ?');
+    assert.deepEqual(piecesDuDocument('T183', null, 0, [FAIT_SANS_NUMERO, FAIT_MANQUANT]).map((x) => x.nom), ['attestation-non-detention-produits.pdf']);
     for (const p of [{ commandes: [{ ...livree, etat: 60 }] }, { commandes: [{ ...livree, livreeIlYaJours: 60 }] }, { envoyes: 1 }, { authentifie: false }, { sousType: 'mauvais_produit' }, { strict: 1 }, { pieces: [codes()] }])
       assert.equal(sans(p), null, JSON.stringify(p).slice(0, 80));
   });
