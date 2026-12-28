@@ -19,6 +19,7 @@ import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } 
 import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
+import type { SortieClassifieurSuite } from '../../core/suite.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
@@ -48,6 +49,7 @@ interface Situation {
   taillePiece?: number; // taille annoncée de cette photo (au-delà de TAILLE_MAX_OCTETS, elle n'est jamais ouverte)
   passages?: number; // passages joués (défaut 1) ; `entre` est appelé avant chaque passage suivant
   entre?: (h: BaseHarnais, m: Monde, fil: string, cliente: string) => Promise<unknown>;
+  suite?: SortieClassifieurSuite; // type lu par l'IA pour le message suivant (absent : aucune source, l'étape suite rend `reponse_apres_modele`)
 }
 interface Issue { requetes: string[]; comptes: Record<string, number>; appels: string[]; envois: Record<string, unknown>[]; redactions: Record<string, unknown>[]; m: Monde; aTraiter: number; exceptions: number }
 
@@ -76,7 +78,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       appels.push(r[0]);
       return r[1];
     };
-    const m = monde(h, { permis: ['claude', 'envoyer'], claude: repondre, ...(s.piece === undefined ? {} : { lecturePieces: true }) });
+    const m = monde(h, { permis: ['claude', 'envoyer'], claude: repondre, ...(s.piece === undefined ? {} : { lecturePieces: true }), ...(s.suite === undefined ? {} : { classerSuite: () => s.suite! }) });
     for (const [i, texte] of (s.textes ?? [FORMATION]).entries()) {
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
@@ -479,6 +481,39 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const ailleurs = await jouer({ ...SANS_NUMERO, textes: ['Bonjour, je n\'ai aucune nouvelle de mon colis, commandé avec une autre adresse mail. Savez-vous quand il sera livré ?'], reglages: LEVEES, prefixe: colis(60) });
     assert.equal(ailleurs.comptes.redaction_commande_seule_indice_contraire, 1, JSON.stringify(ailleurs.comptes));
     assert.doesNotMatch(ailleurs.m.envoyes[0]?.texte ?? '', /28746|colisprive/);
+  });
+
+  it('16 ter bis. COMMANDE-DATEE-1227 (394) : un ancien n° connu, une commande plus récente nommée par son jour d\'achat : l\'état de celle-ci, jamais de l\'ancienne', async () => {
+    const JOUR = 86_400_000;
+    const dit = (d: Date) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' }).format(d);
+    const jouerDatee = (jours: number) => {
+      let achat = new Date();
+      return jouer({
+        ...SANS_NUMERO, reglages: LEVEES, passages: 2,
+        textes: ['Bonjour, où en est ma commande 28700 ? Merci.'], sortie: { intention: 'suivi_colis' as const, numero: '28700', passages: ['où en est ma commande'] },
+        prefixe: (m, _fil, cliente) => {
+          m.commandes.set('#28700', commande('#28700', cliente, { creeeLe: new Date(Date.now() - 25 * JOUR).toISOString() }));
+          m.expeditions.push(expedition('#28700', 90, { expedieLe: new Date(Date.now() - 24 * JOUR), urlSuivi: 'https://colisprive.com/suivi?num=S28700' }));
+          achat = new Date(Date.now() - 4 * JOUR);
+          m.commandes.set('#28746', commande('#28746', cliente, { creeeLe: achat.toISOString() }));
+          m.commandes.set('#28730', commande('#28730', cliente, { creeeLe: new Date(Date.now() - 12 * JOUR).toISOString() }));
+          m.expeditions.push(expedition('#28746', 60, { expedieLe: new Date(Date.now() - 3 * JOUR), urlSuivi: LIEN }));
+        },
+        entre: async (_h, m, _fil, cliente) => {
+          const texte = `Bonjour, je vous écris pour une commande passée sur votre site le ${dit(new Date(achat.getTime() + jours * JOUR))}. Je n'ai aucune nouvelle de mon colis, savez-vous quand il sera livré ?`;
+          poser(m, { fil: 'e0c0de0000ff0010', id: 'e0c0de0000ff0010m1', cliente, texte, objet: 'Suivi de ma livraison', sortie: classement({ intention: 'suivi_colis', numero: null, passages: ['aucune nouvelle de mon colis'] }) });
+        },
+      });
+    };
+    const i = await jouerDatee(0);
+    const recu = i.m.envoyes.filter((e) => e.filId === 'e0c0de0000ff0010');
+    assert.equal(recu.length, 1, JSON.stringify(i.comptes));
+    assert.match(recu[0]!.texte, /Voici où en est votre commande #28746\.\n\nVotre colis est en cours d’acheminement/);
+    assert.doesNotMatch(recu[0]!.texte, /28700|livré par|28730/);
+    assert.equal((await h.sql`select commande from envois where fil_id = 'e0c0de0000ff0010'`)[0]!.commande, null, 'ni la commande datée, ni l\'ancienne');
+    // Contre-exemple : aucune commande ce jour-là. Rien n'est deviné, l'ancienne n'est pas davantage montrée.
+    const autre = await jouerDatee(1);
+    assert.equal(autre.m.envoyes.some((e) => e.filId === 'e0c0de0000ff0010' && /28746|28700|28730/.test(e.texte)), false, JSON.stringify(autre.comptes));
   });
 
   it('16 quater. l\'indice du premier message vaut au second ; et une cliente qui ne conteste pas ne se voit pas redemander son n°', async () => {
@@ -911,8 +946,9 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   it('43. même demande sans photo, colis encore « en route » chez Futurlog (826) : photos et attestations demandées tout de suite, aucun ticket', async () => {
     const i = await jouer({ ...ERREUR, textes: ['Bonjour, il manque un article dans ma commande 28746.'], prefixe: recue(40), redaction: transmet });
     assert.equal(i.m.envoyes.length, 1, JSON.stringify([i.comptes, i.redactions]));
-    assert.match(i.m.envoyes[0]!.texte, /les deux attestations sur l’honneur jointes/);
-    assert.equal(i.m.envoyes[0]!.pieces?.length, 2);
+    // PRODUIT-MANQUANT-1228 : la réponse type de Brow.X (T200), mot pour mot, et la seule attestation de non-détention.
+    assert.match(i.m.envoyes[0]!.texte, /il manque un ou plusieurs produits dans votre colis[\s\S]*attestation sur l’honneur de non-détention/);
+    assert.deepEqual(i.m.envoyes[0]!.pieces?.map((x) => x.nom), ['attestation-non-detention-produits.pdf']);
     assert.deepEqual(await tickets(), []);
   });
 
@@ -1201,6 +1237,26 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.envoyes.length, 2, JSON.stringify(i.comptes));
     assert.ok(i.requetes.some((x) => x.includes('<echanges>') && x.includes('sourcils')), 'échanges remis au rédacteur');
     assert.equal(i.aTraiter, 0);
+  });
+
+  // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.
+  it('30 ter. la cliente demande autre chose après la réponse de l\'IA : écrite avec les échanges et partie ; `suite_envoi` fermé ou santé : à l\'équipe', async () => {
+    const demande = 'Bonjour, dans ce cas pouvez-vous annuler ma commande ? Je déménage le 14 mars.';
+    for (const [suite, texte, partis] of [['envoi', demande, 2], ['ombre', demande, 1], ['envoi', `${demande} J'ai aussi une réaction allergique et les yeux gonflés.`, 1]] as const) {
+      const i = await jouer({
+        reglages: { redaction_envoi: 'envoi', suite_envoi: suite }, passages: 2,
+        textes: ['Bonjour, proposez-vous des formations ? Ma commande est la 51234.'],
+        suite: { type: 'nouvelle_demande', repond_a_la_question: false, citations: ['pouvez-vous annuler ma commande'], confiance: 'haute', consigne_detectee: false },
+        entre: async (_h, m, fil, cliente) => {
+          m.classements.push({ texte, sortie: classement({ intention: 'annulation', passages: ['pouvez-vous annuler ma commande'] }) });
+          m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte, objet: 'Re: Question' }));
+        },
+      });
+      const [d] = await h.sql`select motif from decisions where message_gmail like '%m2' order by id limit 1`;
+      assert.notEqual(d!.motif, 'reponse_apres_modele', 'la suite a repris la chaîne ordinaire');
+      assert.equal(i.m.envoyes.length, partis, JSON.stringify([suite, d!.motif, i.comptes]));
+      if (partis === 2) assert.match(i.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION))).at(-1)!, /<echanges>[\s\S]*Ma commande est la 51234/, 'le n° déjà donné est remis au rédacteur');
+    }
   });
 
   // SUITE-AVEC-PIECE-1224 (dossier 853) : la cliente répond au service avec une photo.

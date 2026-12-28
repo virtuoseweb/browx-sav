@@ -2219,3 +2219,35 @@ Brow.X, sur #19618 : « je suis allé dans réglages pour essayer de modifier la
 - **Cause** : un texte qui ne finit pas exactement par la signature était refusé (le leur finit par « L'équipe Service Client »), et une case « Je confirme » bloquait « Enregistrer ».
 - **Règle** : la signature se remet seule à l'enregistrement et à l'aperçu ; le clic sur « Enregistrer » suffit. L'historique permet de revenir à l'ancien texte.
 - **Liste des réponses types** : elle débordait à droite sur un écran d'ordinateur portable et cachait « Insérer ce texte » ; elle s'ouvre au milieu de la fenêtre. Une recherche montre tout de suite le texte du premier résultat.
+
+## La commande nommée par son jour d'achat (`COMMANDE-DATEE-1227`, 2026-12-27)
+
+Relevé du passage 319 (demande 394) : la cliente écrit « une commande passée sur votre site le 22 décembre », sans numéro. Le service ne connaissait en base que le numéro d'un échange du début du mois : il a lu cette
+ancienne commande, déjà livrée, et laissé la demande à l'équipe avec une réponse préparée qui la disait livrée.
+
+- **Règle** (`core/commande-seule.ts entreeDeLaCommandeDatee`) : premier message, aucun numéro écrit, un seul jour d'achat écrit (« commande du », « commande passée le », « commandé le »), une seule commande non annulée de l'adresse ce
+  jour-là (heure de Paris), depuis 45 jours au plus : la rédaction reçoit l'état et le lien de celle-ci, comme si elle était seule. Élargit `ETAT-SANS-NUMERO-1225` (« une seule commande ») à plusieurs commandes ; toutes ses autres
+  gardes restent, dont l'expéditrice authentifiée et la phrase « Si votre message concerne une autre commande… ».
+- **Jamais une date de livraison ou d'envoi** : « commande livrée le », « expédiée le », « devait arriver le » ne désignent rien. Deux jours, deux commandes le même jour ou aucune : comme avant.
+- **L'état seul** : la décision garde l'ancien numéro, la rédaction ne voit ni l'un ni l'autre ; aucun ticket, geste ni document.
+- **À l'envoi** (`jobs/actions.ts`) : la ligne reprenait l'ancien numéro de la décision et aurait relu son état. Le numéro porté par la rédaction passe d'abord, et la ligne d'envoi n'en porte aucun. Vu en répétition, jamais en production.
+- **Fêtes et date de livraison** (`JOURS-FERIES-1227`) : à « êtes-vous fermés pendant les fêtes ? », la rédaction répond par la fiche des jours fériés ; à une question de date, par une vérification nommée. Le juge et ses consignes n'ont pas changé.
+- **Limite** : si la réponse est retenue, celle préparée pour l'équipe s'appuie encore sur la commande du dossier, donc sur l'ancienne.
+
+## La nouvelle demande après une réponse du service (`SUITE-NOUVELLE-DEMANDE-1227`, 2026-12-27)
+
+Relevé du passage 321 (demande 909) : le service répond à une cliente que son colis est fermé ; elle demande alors un remboursement. L'IA a écrit une réponse qui redemandait le n° de commande, donné dans le premier message,
+et ce texte n'est pas parti.
+
+- **Cause** : la suite est lue « nouvelle demande », le routeur reprend la chaîne ordinaire et la rend sous un autre motif que `reponse_apres_modele` (ici une divergence). La voie C la traitait comme un premier message : ni les
+  échanges ni le n° écrit plus haut, puis `redaction_envoi_non_replanifie`, car une conversation ne porte qu'une ligne `REDACTION`.
+- **Règle** (`core/redaction.ts motifDeReprise`) : une suite typée « nouvelle demande » ou « relance » après un envoi du service et laissée en exception est une reprise, comme `reponse_apres_modele` et comme une réponse avec photo (`SUITE-AVEC-PIECE-1224`).
+- **Inchangé** : `suite_envoi = envoi` exigé, une réponse au plus par message, relecture de Gmail avant l'envoi, juge, santé, consigne, pièce d'identité et réclamation ouverte fermées. Un remboursement reste décidé par une personne.
+- **La date de la cliente** (`DATE-DE-LA-CLIENTE-1227`, demande 909) : la réécriture recopiait la date de la cliente et retombait sur le refus `date_delai`. Sa consigne nomme maintenant ce refus et `etat_livre` ;
+  le contrôle du code et le juge n'ont pas changé.
+- **Demande reçue** (`DEMANDE-RECUE-1227`, vu en répétition) : « nous avons bien reçu votre demande de remboursement » est une réponse d'attente, la demande revient à l'équipe. Sans cette règle, elle quittait sa liste.
+
+## Guide PURE K (`GUIDE-PURE-K-1228`, 2026-12-28)
+
+Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L'équipe le joint en une case (`DOCUMENTS-EQUIPE-1228`). Cinq fiches en sont tirées : ordre des étapes, sourcils, poudre, kits, entretien. Les temps de pose n'y sont pas
+(aucun chiffre dans une fiche générale) : ils se lisent dans le guide. Il ne dit pas si, sur les sourcils, la lotion couvre tout le poil : la question de la demande 866 reste à poser à Brow.X.
