@@ -159,15 +159,30 @@ export function commandeDeLaProposition(entree: Entree, s: Sortie): { numero: st
 
 // GESTES-REELS-1225 (Simon, 2026-12-25 : « il fait aucun geste […] je veux qu'il agisse ») : quand le routeur sort avant de conclure (pièce jointe, veto, conversation
 // reprise), la même demande donne une fiche RÉELLE, toujours « à confirmer » par une personne, sous la position du geste (coupée : rien). Seulement ce que les faits
-// prouvent : article manquant lu dans les colis de Futurlog (T64 dit vrai), changement d'ADRESSE. Un point relais n'est pas dans l'adresse Shopify que porte F7 :
+// prouvent : article manquant lu dans les colis de Futurlog (T64 dit vrai), annulation avant préparation, changement d'ADRESSE. Un point relais n'est pas dans l'adresse Shopify que porte F7 :
 // jamais ici (core/ticket-service.ts le demande avec la capture).
+// ANNULATION-A-CONFIRMER-1228 (dossier 934 : cinq messages en espagnol, « commande passée par erreur », aucune fiche et le colis pouvait partir) : le vocabulaire fermé de T13
+// et la langue ne comptent que pour agir SEUL. Ici une personne lit le message et clique : il suffit que A et B lisent tous deux une annulation, sur une seule commande de la
+// cliente, payée, pas encore préparée (états 1, 25 et 30 sans colis, comme conclureGeste), ni annulée, ni remboursée, ni en retour.
+function annulationProuvee(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): string | null {
+  if (intentionA !== 'annulation' || intentionB !== 'annulation' || new Set(s.diagnostic.numerosStricts).size > 1) return null;
+  const numero = commandeRetenue(entree, s);
+  const c = numero === null ? undefined : entree.commandes[numero];
+  if (c === undefined || !(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
+  if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant || c.renvoi === true) return null;
+  if (c.fulfillment !== 'UNFULFILLED' || c.statutFinancier !== 'PAID' || c.colise || c.etatsColis.length > 0) return null;
+  return c.etatRelu && (c.etat === 1 || c.etat === 25 || c.etat === 30) ? numero : null;
+}
+
 const PARLE_DU_RELAIS = /\b(?:points? (?:de )?(?:relais|retraits?)|relais|mondial relay|lockers?|consignes?)\b/;
 export function gesteAConfirmerDeDecision(
   entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
-): { type: 'renvoi'; commande: string; lignes: { sku: string; quantite: number }[] } | { type: 'adresse'; commande: string; voie: VoieGeste } | null {
+): { type: 'renvoi'; commande: string; lignes: { sku: string; quantite: number }[] } | { type: 'adresse' | 'annulation'; commande: string; voie: VoieGeste } | null {
   if (entree === null || entree === undefined || sortieDuRouteurSeul(s).route !== 'exception') return null;
   const r = renvoiProposeDeDecision(entree, s, intentionA, intentionB);
   if (r !== null) return r.motif === 'manque_prouve' ? { type: 'renvoi', commande: r.commande, lignes: r.lignes } : null;
+  const n = annulationProuvee(entree, s, intentionA, intentionB);
+  if (n !== null) return { type: 'annulation', commande: n, voie: 'ticket_f6' };
   if (PARLE_DU_RELAIS.test(motsPlies(entree.messages.map((m) => m.texte).join('\n'), 2000).join(' '))) return null;
   const a = adresseProposeeDeDecision(entree, s, intentionA, intentionB);
   return a === null ? null : { type: 'adresse', commande: a.commande, voie: a.voie };

@@ -384,6 +384,11 @@ const PHOTO_DU_PRODUIT = /\bphotos?(?: \p{L}+)? (?:du|des|de (?:votre|vos|ce|ces
 const DESCRIPTION_DU_PROBLEME = /\b(?:description|descriptif|decrire|detailler)\b/;
 // Même répétition (771) : « votre colis de retour est bien arrivé » puis « nous vérifions la réception de votre retour ».
 const RETOUR_A_VERIFIER = /\b(?:verifi|atten|suiv)\p{L}*\s+(?:\p{L}+\s+){0,4}?(?:reception|arrivee)\s+(?:de |du |des |d )(?:votre |vos |ce )?(?:colis de )?(?:retours?|produits|colis)\b/u;
+// 941 (2026-12-28) : « désolés que votre produit soit périmé » sur la seule parole de la cliente. Sur ces produits la date s'écrit parfois année, mois, jour (29/07/25 : juillet
+// 2029, réponse de l'équipe du 2026-11-30) : le texte peut dire ce qu'elle signale, jamais que c'est vrai ni que c'est faux.
+const DIT_PERIME = /\b(?:est|sont|soit|soient|etai(?:t|ent)|serait|seraient)(?: (?:pas|deja|bien|effectivement|malheureusement)){0,2} (?:perim|expir)e?e?s?\b/u;
+const RAPPORTE = /\b(?:signal|indiqu|ecri|dites|pens|selon vous|vous semble|d apres vous)/u;
+export const affirmePerime = (corps: string): boolean => phrasesPliees(corps).some((ph) => DIT_PERIME.test(ph) && !RAPPORTE.test(ph));
 export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<string>): string[] {
   const r: string[] = [];
   if (disponibles.has('retour_arrive') && RETOUR_A_VERIFIER.test(plie(corps))) r.push('retour_deja_arrive');
@@ -392,6 +397,7 @@ export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<str
   const desEnvoi = disponibles.has('remboursement_des_envoi'), pli = plie(corps);
   if ((desEnvoi || disponibles.has('remboursement_prevu')) && REMBOURSEMENT_A_L_ETUDE.test(pli)) r.push('remboursement_deja_prevu');
   else if (desEnvoi && (remboursementSoumisAUneEtape(corps) || phrasesPliees(corps).some((ph) => ph.includes('rembours') && REMBOURSEMENT_LIE_A_LA_RECEPTION.test(ph)))) r.push('remboursement_deja_prevu');
+  if (affirmePerime(corps)) r.push('perime_affirme');
   if (!disponibles.has('casse_photo_recue') && !disponibles.has('casse_a_documenter')) return r;
   const questions = corps.split(/(?<=[.!?])\s+|\n+/).filter((p) => p.includes('?')).map(plie);
   if (disponibles.has('casse_photo_recue') && questions.some((q) => PHOTO_DU_PRODUIT.test(q))) r.push('photo_deja_recue');
@@ -673,7 +679,8 @@ export const SYSTEME_REDACTION = [
   '- Si le fait casse_a_documenter ou casse_photo_recue est fourni : un mot d\'excuse, puis demande EN UNE SEULE phrase, avec un seul « ? », tout ce qui manque encore dans la liste',
   '  du fait (« Pourriez-vous nous transmettre … ? »), acte question_precision, et cite ce fait. Ne demande jamais de décrire le problème : elle vient',
   '  de le faire. Avec casse_photo_recue, remercie pour la photo et ne redemande aucune photo du produit. N\'écris pas alors que nous vérifions sa demande :',
-  '  dis que ces éléments nous permettent de l\'étudier.',
+  '  dis que ces éléments nous permettent de l\'étudier. Si elle dit que le produit est périmé : « vous nous signalez une date de péremption dépassée », jamais',
+  '  que le produit est périmé ou ne l\'est pas, et demande une photo où la date se lit.',
   '- Si le fait remboursement_choisi est fourni : écris « Nous prenons bien en compte votre choix du remboursement » et cite remboursement_choisi. N\'écris ni',
   '  qu\'il est fait ou accordé, ni son montant, ni sa date, et ne repose pas la question du choix.',
   '- Si le fait relais_a_choisir est fourni : c\'est LA réponse à sa demande de point relais. Demande EN UNE SEULE phrase, avec un seul « ? », de choisir le point',
@@ -759,6 +766,7 @@ export const SYSTEME_SECONDE = [
   '- code remboursement_deja_prevu : nous l\'avons déjà promis ; n\'écris pas que nous étudions sa demande et, avec le fait remboursement_des_envoi, ni qu\'il dépend de',
   '  la réception ou d\'un contrôle du retour ; si elle écrit avoir expédié les produits, écris « Nous vérifions votre envoi pour donner suite au remboursement',
   '  prévu. » et rien d\'autre sur ce remboursement ;',
+  '- code perime_affirme : rien ne prouve que le produit est périmé, ni qu\'il ne l\'est pas ; écris que la cliente nous signale une date dépassée ;',
   '- codes photo_deja_recue et description_deja_donnee : la cliente l\'a déjà envoyé ou écrit ; ne le redemande pas ;',
   '- code repond_partie : le juge du service a estimé que le modèle ne répondait qu\'à une partie du message ; nomme CHAQUE demande de la cliente,',
   '  réponds à celles que <faits>, <base> ou <modeles_proches> permettent et, pour les autres, écris au présent que nous les vérifions, sans marqueur ;',

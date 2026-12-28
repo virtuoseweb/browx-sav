@@ -2253,3 +2253,13 @@ et ce texte n'est pas parti.
 
 Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L'équipe le joint en une case (`DOCUMENTS-EQUIPE-1228`). Cinq fiches en sont tirées : ordre des étapes, sourcils, poudre, kits, entretien. Les temps de pose n'y sont pas
 (aucun chiffre dans une fiche générale) : ils se lisent dans le guide. Il ne dit pas si, sur les sourcils, la lotion couvre tout le poil : la question de la demande 866 reste à poser à Brow.X.
+
+## Passage du 28 décembre, 11 h 05 : trois corrections (2026-12-28)
+
+- **Annulation à confirmer** (`ANNULATION-A-CONFIRMER-1228`, demande 934) : cinq messages en espagnol, « commande passée par erreur », et aucune fiche : le routeur sort avant de conclure, et le vocabulaire fermé de T13 ne lit que
+  le français et l'anglais. Quand A et B lisent tous deux une annulation, sur une seule commande de la cliente, payée, pas encore préparée (états 1, 25, 30 sans colis), une fiche naît, toujours « à confirmer » par une personne.
+  L'annulation sans clic garde toutes ses conditions.
+- **« Aucun problème »** (demande 926) : « merci aucun problème, je reviens vers vous » recevait une réponse de plus, le mot « problème » y passait pour une demande. La formule est retirée avant la lecture ; tout le reste de
+  `MERCI-APRES-REPONSE-1223` est gardé.
+- **Produit dit périmé** (demande 941) : le service écrivait « désolés que votre produit soit périmé » sur la seule parole de la cliente, alors que l'équipe a déjà expliqué (30 novembre) qu'une date s'y lit année, mois, jour. Le texte
+  rapporte ce qu'elle signale et demande une photo où la date se lit ; l'affirmer ou le nier est refusé par le code (`perime_affirme`), et le service récrit.

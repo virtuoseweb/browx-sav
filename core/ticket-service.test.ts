@@ -164,6 +164,17 @@ describe('GESTES-REELS-1225', () => {
     assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit dans mon colis.', livree), s('piece_jointe_inattendue'), 'erreur_preparation', 'erreur_preparation'), null);
     assert.equal(gesteAConfirmerDeDecision(dire('Il manque un produit, je veux être remboursée.', manque), s('fil_humain'), 'erreur_preparation', 'erreur_preparation'), null);
   });
+  it('annulation avant préparation (934), dans n\'importe quelle langue : à confirmer ; partie, préparée, remboursée, d\'une autre, ou lue par une seule lecture : rien', () => {
+    const prete = { etat: 25, etatsColis: [], colise: false, etatRelu: true, fulfillment: 'UNFULFILLED', statutFinancier: 'PAID' } as Partial<CommandeLue>;
+    const texte = 'Hola, he hecho el pedido por error, quiero cancelarlo y el reembolso.';
+    const juger = (c: Partial<CommandeLue>, B = 'annulation') => gesteAConfirmerDeDecision(dire(texte, { ...prete, ...c }), s('veto_autoErreur'), 'annulation', B);
+    for (const etat of [1, 25, 30]) assert.deepEqual(juger({ etat }), { type: 'annulation', commande: N, voie: 'ticket_f6' }, String(etat));
+    for (const c of [{ etat: 40, etatsColis: [40], colise: true }, { etat: 55 }, { etatRelu: false }, { fulfillment: 'FULFILLED' }, { statutFinancier: 'PENDING' }, { annulee: true }, { remboursement: true }, { retourExistant: true }, { emailIdentique: false }] as Partial<CommandeLue>[]) assert.equal(juger(c), null, JSON.stringify(c));
+    assert.equal(juger({}, 'retractation'), null);
+    const deux = { ...s('veto_autoErreur') } as Sortie;
+    deux.diagnostic = { ...deux.diagnostic, numerosStricts: [N, '#99999'] };
+    assert.equal(gesteAConfirmerDeDecision(dire(texte, prete), deux, 'annulation', 'annulation'), null, 'deux commandes citées');
+  });
   it('changement d\'adresse : fiche ; point relais : jamais par l\'adresse Shopify', () => {
     assert.equal(gesteAConfirmerDeDecision(dire('Je me suis trompée d\'adresse de livraison, pouvez-vous la modifier ?'), s('piece_jointe_inattendue'), 'modification', 'modification')?.type, 'adresse');
     assert.equal(gesteAConfirmerDeDecision(dire('Je voudrais changer l\'adresse du point relais de livraison.'), s('piece_jointe_inattendue'), 'modification', 'modification'), null);
