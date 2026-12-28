@@ -144,6 +144,19 @@ describe('envoyerMessage : un seul POST, jamais réessayé', () => {
     assert.match(Buffer.from(corps.raw, 'base64url').toString('utf8'), /^From: sav@boite\.test\r\nTo: cliente@exemple\.test\r\n/);
   });
 
+  it('DOCUMENTS-EQUIPE-1228 : gros message par /upload en deux parties, dans le bon fil ; 503 toujours ambigu, un seul appel', async () => {
+    const lourd = demande({ pieces: [{ nom: 'guide.pdf', type: 'application/pdf', contenu: new Uint8Array(1_600_000).fill(65) }] });
+    const { fetch, appels } = fauxFetch([json({ id: 'g1', threadId: 'f1' })]);
+    assert.deepEqual(await envoyerMessage(config(fetch), lourd), { id: 'g1', threadId: 'f1' });
+    assert.equal(appels[0]!.url, 'https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart');
+    const corps = Buffer.from(appels[0]!.init.body as Uint8Array).toString('utf8');
+    assert.match(corps, /\r\n\r\n\{"threadId":"f1"\}\r\n--/);
+    assert.match(corps, /Content-Type: message\/rfc822\r\n\r\nFrom: sav@boite\.test\r\nTo: cliente@exemple\.test\r\n/);
+    const ambigu = fauxFetch([json({}, 503)]);
+    await assert.rejects(envoyerMessage(config(ambigu.fetch), lourd), (e: ErreurGmail) => e.code === 'envoi_ambigu');
+    assert.equal(ambigu.appels.length, 1);
+  });
+
   it('issue ambiguë : réseau coupé, 500, 503, 2xx illisible ou sans id : envoi_ambigu, un seul appel (jamais de réessai)', async () => {
     const cas: Array<[string, Array<Response | Error>]> = [
       ['réseau', [new Error('coupé')]], ['500', [json({}, 500)]], ['503', [json({}, 503)]],

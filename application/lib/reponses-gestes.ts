@@ -11,8 +11,13 @@ export interface ReponseType { code: string; nom: string; texte: string }
 
 const SUJET_GESTE: Readonly<Record<string, string>> = { facture: 'facture', annulation: 'annulation', modification: 'modification_adresse' };
 // Le geste à dire en premier : celui que le passage a conseillé, sinon celui du sujet ; null : aucun texte posé, la personne écrit.
-export function gesteADire(d: { gestes: readonly string[]; sujet: string | null }): string | null {
-  return d.gestes.find((g) => Object.hasOwn(REPONSE_DU_GESTE, g)) ?? (d.gestes.length === 0 && d.sujet !== null ? SUJET_GESTE[d.sujet] ?? null : null);
+// FACTURE-PREPAREE-1228 (#19988) : les deux lectures se partageaient entre « facture » et « modification » ; l'étiquette « facture » suffit quand rien d'autre n'est conseillé.
+export function gesteADire(d: { gestes: readonly string[]; sujet: string | null; etiquettes?: readonly string[] }): string | null {
+  const conseille = d.gestes.find((g) => Object.hasOwn(REPONSE_DU_GESTE, g));
+  if (conseille !== undefined) return conseille;
+  if (d.gestes.length > 0) return null;
+  if (d.etiquettes?.includes('facture') === true) return 'facture';
+  return d.sujet === null ? null : SUJET_GESTE[d.sujet] ?? null;
 }
 
 // Bloc de texte du modèle, sans prénom (jamais deviné) et avec le n° de commande ; inconnu, sa mention est retirée. Une autre variable reste visible et bloque l'envoi.

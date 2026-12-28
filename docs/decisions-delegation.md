@@ -2168,3 +2168,31 @@ Brow.X, sur #19451 (demande 926) : « réponse par le service non conforme à no
 - **Article manquant** : les deux lectures le disent, ou le message le dit et aucune lecture ne dit autre chose.
 - **Délai de 7 jours** partout (T4, T183, T200), au lieu de 2 semaines. Colis livré depuis plus longtemps : le délai n'est pas écrit, l'IA répond.
 - **Colis renvoyé** (« BIS ») : l'erreur dans le second colis se documente, même si le premier a un ticket. L'attestation de non-réception, le ticket et le renvoi gardent leurs règles.
+
+## Attestation jointe par l'équipe (`ATTESTATION-EQUIPE-1228`, 2026-12-28)
+
+Signalé par Brow.X : « ma réponse ne s'envoie pas » (826, commande #19618 ; 926, #19451).
+
+- **Cause** : depuis le 23/12 l'application propose de joindre une attestation vierge, mais le passage qui envoie n'admettait que les factures et documents de commande. Quatre réponses annulées les 27 et 28/12
+  (`brouillon_piece_inconnue`), aucune attestation jointe par l'équipe n'est jamais partie.
+- **Règle** (`jobs/pieces-manuel.ts documentAdmis`) : la même fonction juge le document quand l'équipe clique et quand il part. Une attestation passe si elle est la nôtre, à l'octet près. Un test envoie chaque document proposé.
+
+## Fichiers et documents de l'équipe (`DOCUMENTS-EQUIPE-1228`, 2026-12-28)
+
+Brow.X : « je veux pouvoir envoyer des documents format pdf ou autres à des clientes », « que les filles puissent avoir le guide PURE K en pièce jointe », « l'équipe doit pouvoir les ajouter elle-même dans la liste ».
+
+- **Dans « Répondre »** : fichiers de l'ordinateur (4 Mo au plus ensemble), guide PURE K, documents de l'équipe, attestations, factures. Dix documents et 15 Mo au plus par réponse. Types en liste fermée, jugés au contenu
+  (`core/fichiers-joints.ts`) ; jamais d'exécutable, page web, dessin SVG, archive ni macros d'un fichier Word ou Excel récent. Refus dans la page avant l'envoi, puis contrôle refait par le serveur.
+- **Liste de l'équipe** (`/modeles/documents`, table `documents_equipe`, 40 documents au plus) : n'importe quel membre ajoute, renomme et retire.
+- **Départ** : au clic, la ligne d'envoi garde l'empreinte, le type et la taille de chaque fichier (`envois_manuels_pieces`, jamais le nom ni les octets). Le passage n'envoie que ces fichiers, pour cette réponse ; une pièce
+  ajoutée à la main dans Gmail reste refusée. Un document retiré de la liste ne change rien à une réponse qui attend.
+- **Gros messages** : au-delà de 2 Mo, brouillon et envoi passent par l'adresse `/upload` de Gmail (35 Mo documentés) ; en dessous, rien ne change.
+
+## Facture demandée : préparée, un clic pour l'envoyer (`FACTURE-PREPAREE-1228`, 2026-12-28)
+
+Brow.X, sur #19988 : « pourquoi le service n'a pas pu le faire automatiquement alors que la demande est simple, avec toutes les infos fournies ».
+
+- **Cause** : une facture corrigée était toujours à remplir à la main, et les deux lectures se partageaient entre « facture » et « modification ».
+- **Règle** : la demande porte l'étiquette « facture », attend l'équipe et n'a qu'une commande, jamais trouvée par la seule adresse : la facture est cochée, la réponse type (T197) est posée et la correction (nom, société, adresse, TVA) se
+  remplit d'après le message, à l'ouverture du formulaire. Chaque valeur figure dans le message, sinon elle n'est pas reprise.
+- **Reste** : une personne relit et envoie. L'envoi sans clic est une décision de Simon.

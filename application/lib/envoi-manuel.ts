@@ -16,13 +16,17 @@ import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
 import { controlerFilManuel, sansBrouillons } from '../../jobs/envoi-manuel.ts';
+import { DOCUMENTS_MAX, FICHIERS_MAX_OCTETS, PIECES_MAX_OCTETS, controlerFichier, nomDuDocument } from '../../core/fichiers-joints.ts';
+import { documentAdmis, empreintePiece } from '../../jobs/pieces-manuel.ts';
 import { relireFreres } from '../../jobs/freres-gmail.ts';
 import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel, requeteEnvoisAutoEnAttenteDuFil, requeteRemplacerEnvoiAuto } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
 import {
-  requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteLierFiche, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
+  piecesDisponibles, requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteLierFiche, requeteLierPieces, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
 } from '../../store/envois-manuels.ts';
-import type { LigneEnvoiManuel } from '../../store/envois-manuels.ts';
+import type { LigneEnvoiManuel, PieceAdmise } from '../../store/envois-manuels.ts';
+import { lireDocumentsEquipe } from '../../store/documents-equipe.ts';
+import type { DocumentEquipeLu } from '../../store/documents-equipe.ts';
 import { lireFaitsFreres, motifFreres } from '../../store/relance-fil.ts';
 import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
 import { accesGmail, boiteSav, lireCommandeDocument, lireFilBrut } from './lecture-directe.ts';
@@ -39,7 +43,8 @@ export type CodeRefusManuel =
   | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'variable_restante' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
   | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
   | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente' | 'envoi_manuel_incertain' | 'reponse_en_cours_autre_fil'
-  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil' | 'facture_indisponible' | 'attestation_indisponible';
+  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil' | 'facture_indisponible' | 'attestation_indisponible'
+  | 'fichier_type_refuse' | 'fichier_vide' | 'fichiers_trop_lourds' | 'trop_de_documents' | 'documents_trop_lourds' | 'document_refuse' | 'document_retire' | 'fichiers_pas_prets' | 'fichiers_non_joints';
 
 export type IssueManuelle =
   | { issue: 'accepte'; id: number; departAu: number } // departAu : instant (ms) du premier envoi permis, fenêtre d'envoi comprise
@@ -83,6 +88,10 @@ export interface DepotEnvoiManuel {
   annulerAuto?(filId: string): Promise<boolean>;
   reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
   lierFiche?(id: number, ficheId: number): Promise<boolean>; // REMBOURSER-ET-PREVENIR-1225 : écrit avant le brouillon ; faux ou en échec : aucune réponse
+  // DOCUMENTS-EQUIPE-1228 (migration 0108) : tables là ? documents de la liste (null : l'un d'eux a été retiré) ; empreintes écrites avant le brouillon.
+  piecesPretes?(): Promise<boolean>;
+  documentsEquipe?(ids: readonly number[]): Promise<DocumentEquipeLu[] | null>;
+  lierPieces?(id: number, pieces: readonly PieceAdmise[]): Promise<boolean>;
   lier(id: number, brouillonId: string): Promise<boolean>;
   echecCreation(id: number, detail: string): Promise<void>;
   ligne(id: number): Promise<{ filId: string; dossierId: number | null; statut: string } | null>;
@@ -125,7 +134,9 @@ export interface DemandeEnvoiManuel {
   // Lot K6 : origine du texte, CALCULÉE par le serveur (lib/proposer-base.ts origineEnvoi), jamais lue du formulaire ; absente : `humain`.
   origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee' | 'ia_telle_quelle' | 'ia_modifiee'; // ia_* : réponse préparée par le passage (REPONSE-PRETE-1216)
   documents?: DocumentJoint[]; // FACTURES-1219 : documents de la commande joints au message
-  attestations?: CleAttestation[]; // attestations vierges jointes au message (lib/attestations.ts)
+  attestations?: CleAttestation[]; // attestations vierges et guide joints au message (lib/attestations.ts)
+  fichiers?: { nom: string; contenu: Uint8Array }[]; // DOCUMENTS-EQUIPE-1228 : fichiers choisis sur l'ordinateur, bruts (contrôlés ici)
+  documentsEquipe?: number[]; // documents de la liste de l'équipe (store/documents-equipe.ts)
   ficheId?: number; // REMBOURSER-ET-PREVENIR-1225 : la réponse attend que le remboursement de cette fiche soit fait et relu
 }
 
@@ -140,6 +151,24 @@ export const estNotreBrouillon = (texte: string): boolean => texte.startsWith(LI
 
 export const DELAI_PASSAGE_MS = 3 * 60_000;
 export const departPrevu = (maintenant: Date, _recuLe?: Date): Date => prochainEnvoiManuel(new Date(maintenant.getTime() + DELAI_PASSAGE_MS));
+
+// DOCUMENTS-EQUIPE-1228 : fichiers choisis et documents de la liste, contrôlés et lus avant toute écriture. Une réponse sans eux ne touche jamais aux tables de 0108.
+async function fichiersDeLEquipe(d: DepotEnvoiManuel, q: DemandeEnvoiManuel): Promise<PieceBrouillon[] | Refus> {
+  const fichiers = q.fichiers ?? [];
+  const ids = [...new Set(q.documentsEquipe ?? [])];
+  if (fichiers.length === 0 && ids.length === 0) return [];
+  if (fichiers.reduce((n, f) => n + f.contenu.length, 0) > FICHIERS_MAX_OCTETS) return refus('fichiers_trop_lourds');
+  const pieces: PieceBrouillon[] = [];
+  for (const f of fichiers) {
+    const c = controlerFichier(f.nom, f.contenu);
+    if (!c.ok) return refus(c.code);
+    pieces.push({ nom: c.nom, type: c.type, contenu: f.contenu });
+  }
+  if (!(await d.piecesPretes?.().catch(() => false))) return refus('fichiers_pas_prets');
+  const lus = ids.length === 0 ? [] : await d.documentsEquipe?.(ids);
+  if (lus == null) return refus('document_retire');
+  return [...lus.map((l) => ({ nom: nomDuDocument(l.titre, l.type), type: l.type, contenu: l.contenu })), ...pieces];
+}
 
 // Dernier message du fil hors brouillons (la page n'en montre aucun) ; null : fil vide.
 export function dernierMessageVisible(fil: FilGmail): MessageGmail | null {
@@ -229,6 +258,13 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
       return refus('attestation_indisponible', cle);
     }
   }
+  // ATTESTATION-EQUIPE-1228 : ce que le passage refuserait est refusé ici, avant d'écrire : l'équipe le voit tout de suite.
+  if (pieces.some((p) => !documentAdmis(p.nom, p.contenu))) return refus('document_refuse');
+  const libres = await fichiersDeLEquipe(d, q);
+  if (!Array.isArray(libres)) return libres;
+  pieces.push(...libres);
+  if (pieces.length > DOCUMENTS_MAX) return refus('trop_de_documents');
+  if (pieces.reduce((n, p) => n + p.contenu.length, 0) > PIECES_MAX_OCTETS) return refus('documents_trop_lourds');
   if (remplace && !(await d.annulerAuto?.(q.filId))) return refus('reponse_automatique_en_attente'); // prise par un passage entre-temps : elle part
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
@@ -240,6 +276,11 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   if (q.ficheId !== undefined && !(await d.lierFiche?.(id, q.ficheId).catch(() => false))) {
     await d.echecCreation(id, 'refus:remboursement_non_lie');
     return refus('ligne_changee');
+  }
+  // Les empreintes d'abord : sans elles, le passage refuserait les fichiers et annulerait la réponse.
+  if (libres.length > 0 && !(await d.lierPieces?.(id, libres.map((p) => ({ sha256: empreintePiece(p.contenu), type: p.type, taille: p.contenu.length }))).catch(() => false))) {
+    await d.echecCreation(id, 'refus:fichiers_non_joints');
+    return refus('fichiers_non_joints');
   }
   let brouillonId: string;
   let rendu: { id: string; threadId: string | null };
@@ -324,6 +365,11 @@ export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
     },
     async lierFiche(id, ficheId) {
       return (await requeteLierFiche(db, id, ficheId)).length > 0;
+    },
+    piecesPretes: () => piecesDisponibles(db),
+    documentsEquipe: (ids) => lireDocumentsEquipe(db, ids),
+    async lierPieces(id, pieces) {
+      return (await requeteLierPieces(db, id, pieces)).length > 0;
     },
     async lier(id, brouillonId) {
       return (await requeteLierBrouillonManuel(db, id, brouillonId)).length > 0;

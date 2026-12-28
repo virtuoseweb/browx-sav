@@ -130,8 +130,8 @@ import {
   enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, reclamationsOuvertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
-import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
-import type { FicheAttendue } from '../store/envois-manuels.ts';
+import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requetePiecesAdmises, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
+import type { FicheAttendue, PieceAdmise } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, filsReprisSansNumero, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
@@ -369,6 +369,7 @@ export interface DepotManuel {
   cloreOrpheline(id: number, e: ExceptionEnvoi): Promise<void>; // `echec` (ambigu:intention_sans_resultat) et exception, une seule transaction
   // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDuManuel). Toujours posé par depotManuelReel ; absent : aucun frère.
   faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
+  pieces?(id: number): Promise<PieceAdmise[]>; // DOCUMENTS-EQUIPE-1228 : fichiers choisis par l'équipe pour cette ligne ; absent : aucun
 }
 
 export interface OutilsManuel {
@@ -2076,8 +2077,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (brouillon.a.length !== 1 || brouillon.a[0]!.adresse !== o.boite.toLowerCase() || brouillon.entetes.cc || brouillon.entetes.bcc) return annuler('brouillon_destinataire');
     if (brouillon.threadId !== l.filId) return annuler('brouillon_hors_fil');
     if (empreinteTexte(texte) !== l.empreinte) return annuler('brouillon_modifie');
-    // FACTURES-1219 : documents de la commande joints par l'application (facture, avoir…), repris tels quels ; toute autre pièce refuse.
-    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece);
+    // FACTURES-1219, DOCUMENTS-EQUIPE-1228 : documents de l'application et fichiers choisis par l'équipe, repris tels quels ; toute autre pièce refuse.
+    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece, brouillon.pieces?.length ? await m.depot.pieces?.(l.id) : []);
     if (!documents.ok && documents.raison === 'brouillon_piece_inconnue') return annuler('brouillon_piece_inconnue');
     if (!documents.ok) return annuler('brouillon_piece_illisible');
     // Fil relu (C4), destinataire relu et même demandeur, rebond, réponse automatique : mêmes contrôles que executerUn (jobs/envoi-manuel.ts).
@@ -3795,6 +3796,7 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
     aReconcilier: (depuis) => requeteManuelsAReconcilier(db, depuis),
     orphelins: (avant) => requeteManuelsOrphelins(db, avant),
     faitsFreres: (id, depuis) => faitsFreresDuManuel(db, id, depuis),
+    pieces: (id) => requetePiecesAdmises(db, id),
     async cloreOrpheline(id, e) {
       await db.transaction(async (tx) => {
         if ((await requeteCloreOrpheline(tx, id)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));

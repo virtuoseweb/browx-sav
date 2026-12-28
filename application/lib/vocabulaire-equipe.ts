@@ -19,6 +19,7 @@ import type { CodeRefusModele } from '../../store/modeles.ts';
 import type { PeriodeDerniere } from '../../connectors/shopify.ts';
 import type { CodeRefusTraitement } from '../../store/traitement.ts';
 import type { CodeRefusManuel } from './envoi-manuel.ts';
+import { REFUS_FICHIER } from './vocabulaire-factures.ts';
 import type { MotifClic } from './gestes-ecran.ts';
 import type { DetailClos, DetailEchec, VoieGeste } from '../../core/gestes.ts';
 
@@ -728,7 +729,12 @@ export const REFUS_MANUEL = {
   reponse_en_cours_autre_fil: 'Une réponse est déjà en cours pour cette cliente. Attendez qu’elle soit partie.',
   reponse_deja_partie_autre_fil: 'Une réponse est déjà partie pour cette cliente depuis son dernier message.',
   brouillon_equipe_autre_fil: 'Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord.',
-  attestation_indisponible: 'L’attestation n’a pas pu être lue. Rien n’est envoyé, prévenez Simon.',
+  attestation_indisponible: 'Le guide ou l’attestation n’a pas pu être lu. Rien n’est envoyé, prévenez Simon.',
+  ...REFUS_FICHIER,
+  document_refuse: 'Un des documents préparés n’est pas valable. Rien n’est envoyé, prévenez Simon.',
+  document_retire: 'Un document choisi vient d’être retiré de la liste. Rien n’est envoyé : choisissez-en un autre.',
+  fichiers_pas_prets: 'L’envoi de vos propres fichiers n’est pas encore disponible. Rien n’est envoyé : renvoyez votre réponse sans eux.',
+  fichiers_non_joints: 'Vos fichiers n’ont pas pu être joints. Rien n’est envoyé, réessayez.',
   facture_indisponible: 'La facture n’a pas pu être préparée : Shopify ne répond pas ou la commande est introuvable. Rien n’est envoyé, réessayez.',
 } as const satisfies Record<CodeRefusManuel, string>;
 

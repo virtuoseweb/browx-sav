@@ -244,7 +244,7 @@ Le service peut avoir déjà écrit une réponse dans « Votre réponse » (voir
 3. Cliquez « Envoyer ».
 
 **Le suivi du colis.** Dans une réponse type, le lien de suivi, le n° de colis et le transporteur se remplissent seuls quand Shopify les a. Ce qui manque a une case : écrivez la valeur, puis « Remplir le texte ». Vous pouvez aussi l’écrire directement dans « Votre réponse ». Si la commande a été renvoyée (« 19387BIS » chez Futurlog), c’est le suivi du renvoi qui est posé.
-**Les pièces jointes.** « Joindre une facture, une attestation ou un document » : cochez, puis « Voir » pour relire. Les cinq attestations de Brow.X sont là, même sans n° de commande.
+**Les pièces jointes.** « Joindre un fichier, un guide, une attestation ou une facture ». « Choisir un fichier » prend un fichier de votre ordinateur : PDF, photo, Word, Excel ou texte, 4 Mo au plus en tout. Le guide PURE K et vos documents se cochent ; « Voir » les ouvre. Si l’envoi est refusé, votre texte revient mais les documents sont à choisir de nouveau. Les cinq attestations de Brow.X sont là, même sans n° de commande.
 **Une réponse du service est prévue.** L’écran le dit. Si vous envoyez la vôtre, elle la remplace : la cliente ne reçoit que la vôtre.
 
 Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 19 h 30. »
@@ -577,6 +577,8 @@ Tout membre de l’équipe peut corriger tout texte de réponse aux clientes (le
 L’application refuse aussi un lien qui ne commence pas par « https:// », des signes « < … > », une promesse de jour de livraison (« demain », « garanti »…) et une case « À renseigner » retirée sans valeur (la phrase aurait un trou : écrivez la valeur dans son champ).
 
 **Réponses types Futurlog.** Le bouton « Réponses types Futurlog », en haut de la page (ou « Créer ou modifier une réponse type Futurlog » sous les échanges avec Futurlog d’une demande), ouvre celles qui servent à écrire à Futurlog. « Nouvelle réponse type » en crée une ; « Copier et modifier » fait la vôtre à partir d’un texte de départ ; « Modifier » change une des vôtres. Le n° de commande, le n° de suivi et le transporteur se remplissent tout seuls ; les autres champs restent « [à compléter : …] » dans le ticket, qui ne part pas tant qu’il en reste. Modifier un texte de départ reste à Simon : le service s’en sert pour ses propres tickets.
+
+**Documents à joindre.** Le bouton « Documents à joindre », en haut de la page (ou « Gérer les documents » dans « Répondre »), ouvre la liste des documents que vous envoyez souvent. Toute l’équipe peut en ajouter (4 Mo chacun, 40 au plus), les renommer ou les retirer. Le nom que vous donnez est celui que la cliente voit sur le fichier.
 
 **Autres réponses types.** Sous la liste, les réponses écrites pour les autres situations (livraison, commande, réclamation, remboursement, formations, produits, partenariat, rappels), rangées par famille. Elles ne servent pas encore : aucune ne part ni n’est essayée aujourd’hui. Le choix « À compléter » n’affiche que celles qui attendent une valeur que vous pouvez écrire, avec leur nombre. Les informations « À préciser plus tard, par Simon » sont listées à part et ne comptent pas.
 
