@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
-import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
+import { LIGNE_MANUEL, empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { hacherDemandeur, resumerEnvoisDuFil } from '../../store/db.ts';
 import { SIGNATURE_EQUIPE, TEXTE_PREREMPLI } from './libelles.ts';
 import { DOSSIER_MODELES, SIGNATURE_MODELE } from '../../core/modeles.ts';
 import { lireAttestation } from './attestations.ts';
 import { SIGNATURE_CODE } from '../../core/proposition.ts';
-import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
+import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, texteProgramme, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
 import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
 import { ATTESTATIONS } from './vocabulaire-factures.ts';
 
@@ -527,5 +527,16 @@ describe('Server Actions de l\'envoi manuel (garde de source : le fichier a le \
   });
   it('annuler : n\'appelle ni le lancement d\'un passage ni le journal', () => {
     assert.doesNotMatch(corps('annuler'), /lancerPassage|journaliserLancement/);
+  });
+});
+
+describe('texte de la réponse programmée (826, 2026-12-28)', () => {
+  const le = new Date('2026-12-28T09:37:15Z');
+  const m = (minutes: number, texte: string, brouillon = true) => ({ brouillon, texte, date: le.getTime() + minutes * 60_000 });
+  const ancien = m(-310, `${LIGNE_MANUEL}\n\nAncien texte, réponse annulée.`);
+  it('un ancien brouillon annulé n\'est jamais montré à la place : le bon, ou rien', () => {
+    assert.equal(texteProgramme([ancien], le), null, 'lecture de Gmail plus vieille que la réponse');
+    assert.equal(texteProgramme([ancien, m(-0.05, `${LIGNE_MANUEL}\n\nNouveau texte.`)], le), 'Nouveau texte.');
+    assert.equal(texteProgramme([m(0.1, 'Brouillon tapé dans Gmail.'), m(0.1, `${LIGNE_MANUEL}\n\nParti.`, false)], le), null);
   });
 });

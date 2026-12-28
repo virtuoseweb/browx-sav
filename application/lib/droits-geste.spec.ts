@@ -331,10 +331,19 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
       id = await preparer();
       await reelle!.sql`insert into brouillons_renvoi (dossier_id, commande, lignes, cle, etat, demande_par) values (${d.dossierId}, '#15432', '[{"sku":"BX-KIT-01","quantite":1}]'::jsonb, ${'c'.repeat(64)}, 'demande', ${MYRIAM})`;
       assert.equal(await issue(actions.confirmerAction(formulaire({ id, confirme: 'oui' }))), 'redirection /remboursements?action=renvoi_a_verifier');
+      // Renvoi ouvert chez Futurlog après la fiche (#19060BIS2, 2026-12-28) : refusé même case cochée ; un renvoi annulé ne compte pas.
+      await reelle!.sql`delete from brouillons_renvoi`;
+      const futurlog = (commande: string, codeEtat: number) => reelle!.sql`insert into etats_futurlog (commande, expeditions, vu_le) values (${commande}, ${JSON.stringify([{ etat: null, codeEtat, colis: [] }])}::text::jsonb, now())`;
+      await futurlog('#15432BIS', 6);
+      id = await preparer();
+      await futurlog('#15432BIS2', 25);
+      assert.equal(await issue(actions.confirmerAction(formulaire({ id, confirme: 'oui', alertes_vues: 'oui' }))), 'redirection /remboursements?action=renvoi_deja_renvoyee');
+      assert.equal((await lireGeste(reelle!.db, Number(id)))?.etat, 'a_confirmer');
     } finally {
       globalThis.fetch = avant;
       for (const k of ['SHOPIFY_STORE_HANDLE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION']) delete process.env[k];
       await reelle!.sql`delete from brouillons_renvoi`;
+      await reelle!.sql`delete from etats_futurlog`;
     }
   });
   it('H13, fin : renvoi créé à la main : n° noté (constat, qui), passage `manuels` lancé ; même n° que la commande, étape autre : refusés, rien n’est écrit', async () => {
