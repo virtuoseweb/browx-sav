@@ -51,14 +51,38 @@ const AILLEURS = new RegExp([
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juilet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
 const repli = (t: string): string => plier(t).replace(/ +/g, ' ');
 // « ma commande du 2 octobre », « commandé le 14/12 » : le jour où la commande a été passée, à un jour près.
+interface JourDit { jour: number; mois: number }
+const joursLus = (t: string, forme: RegExp): JourDit[] => [...t.matchAll(forme)]
+  .map((m) => ({ jour: Number(m[1]), mois: m[2] !== undefined ? Number(m[2]) : MOIS.indexOf((m[3] ?? '').replace(/(.)\1/g, '$1')) + 1 })).filter((d) => d.mois >= 1 && d.mois <= 12 && d.jour >= 1 && d.jour <= 31);
+const JOUR_ECRIT = String.raw`(\d{1,2})(?:er)?(?: ?[/.-] ?(\d{1,2})\b| ([a-z]+))`;
 function autreJour(texte: string, creeeLe: string | null): boolean {
-  const t = plierGarde(texte);
-  const dites = [...t.matchAll(/\b(?:command\w*|achat|achete\w*|passee?)\b(?: \w+){0,4}? (?:du|le) (\d{1,2})(?:er)?(?: ?[/.-] ?(\d{1,2})\b| ([a-z]+))/g)]
-    .map((m) => ({ jour: Number(m[1]), mois: m[2] !== undefined ? Number(m[2]) : MOIS.indexOf((m[3] ?? '').replace(/(.)\1/g, '$1')) + 1 })).filter((d) => d.mois >= 1 && d.mois <= 12 && d.jour >= 1 && d.jour <= 31);
+  const dites = joursLus(plierGarde(texte), new RegExp(String.raw`\b(?:command\w*|achat|achete\w*|passee?)\b(?: \w+){0,4}? (?:du|le) ${JOUR_ECRIT}`, 'g'));
   if (dites.length === 0) return false;
   const cree = creeeLe === null ? Number.NaN : Date.parse(creeeLe);
   if (!Number.isFinite(cree)) return true;
   return dites.some((d) => ![-1, 0, 1].some((k) => { const x = new Date(cree + k * JOUR_MS); return x.getUTCDate() === d.jour && x.getUTCMonth() + 1 === d.mois; }));
+}
+// COMMANDE-DATEE-1227 (demande 394 : « une commande passée sur votre site le 22 décembre », lue sur sa commande du 1er, la seule dont le n° était connu) : sans n° écrit, le jour
+// d'achat qu'elle donne désigne la commande, parmi plusieurs. Forme fermée : entre « commande » et la date, rien qui parle d'une livraison ou d'un envoi (« commande livrée le 22 »).
+const JOUR_D_ACHAT = new RegExp(String.raw`(?<!\b(?:pas|jamais|rien) (?:\w+ )?)\b(?:command(?:es?|ee?s?|er)|achat|achete)\b(?: (?:passee?s?|effectuee?s?|faite?s?|realisee?s?|sur|votre|le site|site|internet|en ligne|boutique|chez|vous)){0,6} (?:du|le|en date du) ${JOUR_ECRIT}`, 'g');
+const jourParis = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Entrée remise à la voie C seule (jamais au routeur ni aux actions) : cette commande est la seule de l'adresse, le n° connu en base d'un ancien échange est oublié. Tout le
+// reste de ETAT-SANS-NUMERO-1225 s'applique ensuite. Un seul jour écrit, une seule commande non annulée ce jour-là ; sinon null, comme avant.
+export function entreeDeLaCommandeDatee(e: Readonly<Entree>): Entree | null {
+  const dites = joursLus(plierGarde(sansNotreEtat(e.messages.map((m) => m.texte).join('\n'))), JOUR_D_ACHAT);
+  const dernier = dernierMessage(e);
+  if (new Set(dites.map((d) => `${d.jour}/${d.mois}`)).size !== 1 || !Number.isFinite(dernier) || e.historiqueLu !== true) return null;
+  if (e.autresCommandes.some((a) => a.numero === null || a.creeeLe == null || !Number.isFinite(Date.parse(a.creeeLe)))) return null;
+  const d = dites[0]!;
+  const ceJour = e.autresCommandes.filter((a) => {
+    const t = Date.parse(a.creeeLe!);
+    const [, mois, jour] = jourParis.format(t).split('-').map(Number);
+    return a.etat !== 6 && t <= dernier && dernier - t <= CREEE_JOURS_MAX * JOUR_MS && jour === d.jour && mois === d.mois;
+  });
+  // La commande déjà lue (l'ancien n°) n'est pas dans `autresCommandes` : du même jour, à un jour près, ou sans âge, elle est peut-être celle dont elle parle.
+  const age = ceJour[0]?.creeeIlYaJours ?? null;
+  if (ceJour.length !== 1 || Object.values(e.commandes).some((c) => age === null || c.creeeIlYaJours === null || Math.abs(c.creeeIlYaJours - age) <= 1)) return null;
+  return { ...e, commandes: {}, numerosConnusBase: [], autresCommandes: ceJour };
 }
 const plierGarde = (t: string): string => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’]/g, ' ').replace(/\s+/g, ' ');
 

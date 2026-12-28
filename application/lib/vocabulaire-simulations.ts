@@ -274,7 +274,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   annulation_trop_tard_retour: 'Annulation demandée trop tard : la réponse type annonce la demande de retour et le remboursement à réception.',
   colis_non_retire_revenu: 'Colis non retiré, revenu à l’entrepôt : la réponse type propose la réexpédition et demande le mode choisi.',
   erreur_enseigne: 'Le numéro donné n’est pas une commande Brow.X : la réponse type parle d’une autre enseigne.',
-  article_manquant_sans_numero: 'Un article manque et aucun numéro de commande n’est connu : un seul message demande le numéro, les photos et les deux attestations.',
+  article_manquant_sans_numero: 'Un article manque et aucun numéro de commande n’est connu : un seul message demande le numéro, les photos et l’attestation de non-détention.',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : stock lu, ombre seule.
   produit_en_rupture_lu: 'Le produit demandé est en rupture de stock d’après le stock lu : la réponse type propose l’alerte de retour en stock sur sa fiche.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',

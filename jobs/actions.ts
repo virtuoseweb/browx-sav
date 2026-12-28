@@ -52,15 +52,15 @@
 // Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
 // à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
-import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, refuserAPersonnaliser, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, refuserAPersonnaliser, rendreArticleManquant, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
-import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
+import { CLES_GESTES, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, horsCommande, leveeDuGesteConclu, lignesDuRenvoi, variantesDuBrouillon, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import { numeroDuFait, paragrapheCommandeSeule } from '../core/commande-seule.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estReponseType, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
-import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
+import { FAIT_DELAI_PASSE, FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from '../core/documents-ia.ts';
 import type { CodeDocument } from '../core/documents-ia.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -72,15 +72,17 @@ import { gesteAConfirmerDeDecision, gesteDeDecision, ficheDeDecision, MOTIF_PHOT
 import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, REGLE_EQUIPE, remboursementPermis, suiteReponse } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
-import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, poserTva, rembourser, tvaPresente } from '../connectors/shopify-ecriture.ts';
+import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerBrouillon, creerRenvoi, lireCommandeGeste, lireRemboursement, lireVariantesRenvoi, lireResultatAnnulation, poserTva, rembourser, tvaPresente } from '../connectors/shopify-ecriture.ts';
 import { extraireTva, tvaCanonique } from '../core/tva.ts';
-import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeRemboursement, DemandeRenvoi, DemandeTva, IssueEcriture, RemboursementRelu, ResultatAnnulation } from '../connectors/shopify-ecriture.ts';
+import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeBrouillon, DemandeRemboursement, DemandeRenvoi, DemandeTva, IssueEcriture, RemboursementRelu, ResultatAnnulation, VarianteRelue } from '../connectors/shopify-ecriture.ts';
+import { brouillonDeLaCommande, brouillonsAFaire, brouillonsCoupes, issueBrouillon, reserverBrouillon, tableBrouillonsPresente } from '../store/brouillons-renvoi.ts';
+import type { BrouillonRenvoi, IssueDuBrouillon } from '../store/brouillons-renvoi.ts';
 import {
   avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, leverTicketsDuGeste, noterResultatIntention, preparerGesteReel, rejeterRenvoiMain, rendreGesteAConfirmer, reserverIntentionGeste,
   reserverIntentionRenvoi, reserverTicketGeste, resultatIntention, ticketDuGeste,
 } from '../store/gestes.ts';
 import type { GesteAExecuter, IssueCreation as IssueCreationGeste, ReservationRenvoi, ReservationTicketGeste } from '../store/gestes.ts';
-import { retourAnnonce } from '../store/logistique.ts';
+import { retourAnnonce, variantesDesReferences } from '../store/logistique.ts';
 import { creerFiche, ficheDuGeste, ficheSansGesteDuFil, fichesARembourser, fichesFaitesSansReponse, fichesRembourseEnCours, issueRemboursementService, rattacherFicheAnnulation, rendreFicheAUnePersonne, reserverRemboursement, sommeServiceDuJour } from '../store/remboursements.ts';
 import type { FicheAExecuter, IssueRattachement, IssueReservation, IssueService } from '../store/remboursements.ts';
 import { decisions, passages, tickets as tableTickets } from '../store/schema.ts';
@@ -130,8 +132,8 @@ import {
   enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, reclamationsOuvertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
-import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
-import type { FicheAttendue } from '../store/envois-manuels.ts';
+import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requetePiecesAdmises, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
+import type { FicheAttendue, PieceAdmise } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, filsReprisSansNumero, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
@@ -145,7 +147,7 @@ import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
 import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
 import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
 import { validationsDossier } from '../store/schema.ts';
-import { attestationsSures } from '../core/route/pieces.ts';
+import { VARIANTE_MANQUANT, VARIANTE_SANS_DELAI, attestationsSures } from '../core/route/pieces.ts';
 import { dateLivraisonCitable } from '../core/suivi-transporteur.ts';
 import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
@@ -369,6 +371,7 @@ export interface DepotManuel {
   cloreOrpheline(id: number, e: ExceptionEnvoi): Promise<void>; // `echec` (ambigu:intention_sans_resultat) et exception, une seule transaction
   // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDuManuel). Toujours posé par depotManuelReel ; absent : aucun frère.
   faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
+  pieces?(id: number): Promise<PieceAdmise[]>; // DOCUMENTS-EQUIPE-1228 : fichiers choisis par l'équipe pour cette ligne ; absent : aucun
 }
 
 export interface OutilsManuel {
@@ -530,6 +533,15 @@ export interface DepotGestes {
   // son exception, dans une transaction.
   reserverIntentionRenvoi(g: { id: number; commande: string; demandeurHache: string | null; clic: boolean }, plafonds: PlafondsGeste, valeurCentimes: number | null): Promise<ReservationRenvoi>;
   rejeterRenvoiMain(id: number, numero: string, exception: ExceptionEnvoi): Promise<boolean>;
+  // RENVOI-ARTICLES-1228 : identifiants Shopify des références du relevé des variantes ; brouillons de renvoi demandés par l'équipe (store/brouillons-renvoi.ts).
+  variantesDesReferences(skus: readonly string[]): Promise<number[]>;
+  brouillons: {
+    deLaCommande(commande: string): Promise<boolean>; // un brouillon peut encore devenir un colis
+    aFaire(): Promise<BrouillonRenvoi[]>;
+    couper(): Promise<number>;
+    reserver(id: number): Promise<boolean>; // avant l'appel
+    issue(id: number, i: IssueDuBrouillon): Promise<void>;
+  };
   rattacherFiche(f: { dossierId: number; commande: string; gesteId: number; montants: MontantsLus }): Promise<IssueRattachement>; // propre transaction (correction 2)
   reglagesRemboursement(): Promise<ReglagesRemboursement>;
   fichesARembourser(): Promise<FicheAExecuter[]>;
@@ -568,6 +580,9 @@ export interface OutilsGestes {
   // H13, fin : renvoi déjà créé pour ce geste (source et étiquette `sav-geste-<id>`, lecture) ; orderCreate (un POST, jamais repris).
   chercherRenvoi(geste: number): Promise<string | null>;
   creerRenvoi(d: DemandeRenvoi): Promise<IssueEcriture<{ id: string; numero: string }>>;
+  // RENVOI-ARTICLES-1228 : articles hors de la commande relus par leur variante (lecture) ; draftOrderCreate (un POST, jamais repris : rien n'est expédié).
+  variantes(ids: readonly number[]): Promise<VarianteRelue[]>;
+  creerBrouillon(d: DemandeBrouillon): Promise<IssueEcriture<{ id: string }>>;
   // FACTURE-1201 : orderUpdate du SEUL attribut `vat_number` (un POST, jamais repris).
   poserTva(d: DemandeTva): Promise<IssueEcriture<{ pose: boolean }>>;
 }
@@ -1277,7 +1292,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN' && !estRedactionDeReprise(l)) return non('fil_repris');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return non(`refuse_${refus}`);
-    const numero = commande ?? numeroDuCas(c) ?? null; // COMMANDE-CONVERSATION-1223 : la commande des faits remis à l'IA d'abord (elle seule porte le texte et le suivi)
+    // COMMANDE-DATEE-1227 (demande 394) : la commande trouvée par l'adresse n'est jamais celle de la ligne, et l'ancien n° retenu par la décision non plus : l'état relu serait le sien.
+    const numero = numeroDuFait(l.faitsCites) !== null ? null : commande ?? numeroDuCas(c) ?? null; // COMMANDE-CONVERSATION-1223 : la commande des faits remis à l'IA d'abord (elle seule porte le texte et le suivi)
     if (corpsRedaction(l.gabarit!, null, numero, []) === null) return non('rendu');
     const ligne = {
       passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
@@ -1528,8 +1544,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     let suivi: string | null = null;
     if (suiviAJoindre(r)) {
       // ETAT-SANS-NUMERO-1225 : la seule commande de l'adresse, portée par la rédaction, jamais par la ligne d'envoi.
-      const seule = l.commande === null ? numeroDuFait(r.faitsCites) : null;
-      const numero = l.commande ?? seule;
+      const seule = numeroDuFait(r.faitsCites);
+      const numero = seule ?? l.commande;
       if (numero === null) return 'suivi';
       let s: SuiviRelu | null;
       try {
@@ -1558,7 +1574,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     let pieces: PieceJointe[] = [];
     const code = codeDuDocument(r.faitsCites);
     if (code === 'T183') { // sans n° : aucune commande à relire, les deux attestations vierges de T4
-      pieces = piecesDuDocument(code, null, 0);
+      pieces = piecesDuDocument(code, null, 0, r.faitsCites ?? []);
       document = paragrapheDocument(r.faitsCites ?? []);
       compter('redaction_document_joint_T183');
     } else if (code !== null) {
@@ -1581,11 +1597,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       // RECU-AVANT-LE-RELEVE-1225 : justificatifs d'une erreur (T4) : la cliente a ses produits en main, Futurlog peut encore dire « en route » (826).
       const enMain = code === 'T4' ? s !== null && s.etats.length > 0 && s.etats.every((x) => ETATS_PARTIS.includes(x)) : suiviPermis('T16', s).ok;
-      if (tickets !== 'aucun' || s === null || s.renvoi === true || !enMain) return 'document';
+      // PRODUIT-MANQUANT-1228 : l'erreur porte sur le colis renvoyé ; un ticket du premier colis n'empêche pas de la documenter (core/documents-ia.ts, même règle).
+      // Un renvoi encore en route (créé depuis la décision, par exemple) est déjà la solution : rien ne part.
+      const renvoiDocumente = code === 'T4' && s?.renvoi === true && s.etats.length > 0 && s.etats.every((x) => x === 90);
+      if ((tickets !== 'aucun' && !renvoiDocumente) || s === null || (s.renvoi === true && !renvoiDocumente) || !enMain) return 'document';
       if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return 'document';
       const transporteurs = new Set(s.colis.map((x) => x.transporteur ?? null));
       try {
-        pieces = piecesDuDocument(code, transporteurs.size === 1 ? [...transporteurs][0]! : null, s.colis.length);
+        pieces = piecesDuDocument(code, transporteurs.size === 1 ? [...transporteurs][0]! : null, s.colis.length, r.faitsCites ?? []);
       } catch (e) {
         if (!(e instanceof ErreurModele)) throw e;
         return 'document';
@@ -1593,6 +1612,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       document = paragrapheDocument(r.faitsCites ?? []);
       if (document === null) return 'document';
       compter(`redaction_document_joint_${code}`);
+    }
+    // PRODUIT-MANQUANT-1228 : la réponse type active, lue à cet instant (l'équipe la modifie dans l'application), à la place du texte de l'IA.
+    const type = estReponseType(r) ? reponseTypeDuDocument(r.faitsCites ?? []) : null;
+    if (estReponseType(r) && type === null) return 'document';
+    if (type !== null) {
+      const texteType = type === 'T200' ? rendreArticleManquant(await modeles('T200'), prenom)
+        : rendreMessageDe(type, await modeles(type), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null });
+      refuserAPersonnaliser(texteType);
+      compter(`redaction_reponse_type_${type}`);
+      return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: texteType.fichier, empreinteModele: texteType.empreinteModele, objet: null, corps: sansDejaRecu(texteType.corps, r.faitsCites ?? []), pieces };
     }
     if (document === null && (r.faitsCites ?? []).includes('choix_propose')) { document = PROPOSITION_CHOIX; compter('redaction_choix_propose'); } // CHOIX-CLIENTE-1225
     const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document,
@@ -1806,9 +1835,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         // Flux manquants : choix du moteur sur un code nouveau, texte actif relu, prénom relu dans Shopify ; un marqueur restant refuse le rendu.
         : estChoixMoteurNouveau(l) ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande, pays_livraison: paysLivraison })
+        : code === 'T4' && l.variante?.startsWith(VARIANTE_MANQUANT) === true ? rendreArticleManquant(await modeles('T200'), prenom) // PRODUIT-MANQUANT-1228
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
+      if (code === 'T4' && l.variante?.endsWith(VARIANTE_SANS_DELAI) === true) rendu = { ...rendu, corps: sansDejaRecu(rendu.corps, [FAIT_DELAI_PASSE]) }; // PRODUIT-MANQUANT-1228 : délai passé, non écrit
       // CHOIX-CLIENTE-1225 : T5 après un ticket ouvert par le service : la même proposition, juste avant la formule de fin.
       if (code === 'T5' && geste === undefined && await ticketDePreuvePour(l.filId)) {
         const fin = rendu.corps.search(/\n+Bien cordialement/);
@@ -2063,8 +2094,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (brouillon.a.length !== 1 || brouillon.a[0]!.adresse !== o.boite.toLowerCase() || brouillon.entetes.cc || brouillon.entetes.bcc) return annuler('brouillon_destinataire');
     if (brouillon.threadId !== l.filId) return annuler('brouillon_hors_fil');
     if (empreinteTexte(texte) !== l.empreinte) return annuler('brouillon_modifie');
-    // FACTURES-1219 : documents de la commande joints par l'application (facture, avoir…), repris tels quels ; toute autre pièce refuse.
-    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece);
+    // FACTURES-1219, DOCUMENTS-EQUIPE-1228 : documents de l'application et fichiers choisis par l'équipe, repris tels quels ; toute autre pièce refuse.
+    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece, brouillon.pieces?.length ? await m.depot.pieces?.(l.id) : []);
     if (!documents.ok && documents.raison === 'brouillon_piece_inconnue') return annuler('brouillon_piece_inconnue');
     if (!documents.ok) return annuler('brouillon_piece_illisible');
     // Fil relu (C4), destinataire relu et même demandeur, rebond, réponse automatique : mêmes contrôles que executerUn (jobs/envoi-manuel.ts).
@@ -2210,7 +2241,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   // Faits relus juste avant l'appel (§8.2) : fil (Gmail, état en base, conversation), suivi Futurlog, commande Shopify. null : une lecture a échoué, le
   // geste attend le passage suivant ; un refus d'accès est relancé. 'introuvable' : commande absente de Shopify.
-  async function relireGeste(g: Gestes, geste: GesteAExecuter): Promise<{ fil: FilRelu; futurlog: FaitsFuturlogGeste; shopify: FaitsShopifyGeste; commande: CommandeGeste; texte: string | null } | null | 'introuvable'> {
+  async function relireGeste(g: Gestes, geste: GesteAExecuter): Promise<{ fil: FilRelu; futurlog: FaitsFuturlogGeste; shopify: FaitsShopifyGeste; commande: CommandeGeste; texte: string | null; renvoyee: boolean } | null | 'introuvable'> {
     let fil: FilGmail;
     try {
       fil = await o.outils.lireFil(geste.filId);
@@ -2261,6 +2292,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       },
       commande,
       texte,
+      renvoyee: suivi?.renvoi === true, // RENVOI-SUIVI-1223 : `#19387BIS`
     };
   }
 
@@ -2463,7 +2495,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // cherché par sa source (`sav-geste-<id>`). Recherche sûre : aucune intention n'existe (garde ci-dessus), donc aucun renvoi de ce geste ne peut exister.
     let renvoi: { lignes: { variante: string; quantite: number }[]; valeurCentimes: number | null; relu: NonNullable<Parameters<typeof gestePermis>[0]['renvoi']> } | null = null;
     if (etape === 'ordercreate') {
-      const l = lignesDuRenvoi(geste.lignes ?? [], faits.commande.lignes);
+      // RENVOI-ARTICLES-1228 : articles qu'une personne a ajoutés à la commande, ou brouillon de renvoi déjà demandé pour elle : jamais sans son clic.
+      const ajoutes = horsCommande(geste.lignes ?? [], faits.commande.lignes);
+      const parPersonne = geste.preparePar !== null && geste.preparePar !== PREPARE_PAR_SERVICE && geste.preparePar !== PREPARE_PAR_CONSTAT_LU;
+      if (geste.confirmePar === null && ((parPersonne && ajoutes.length > 0) || (await g.depot.brouillons.deLaCommande(geste.commande)))) {
+        await g.depot.rendreAConfirmer(geste.id, 'ordercreate');
+        return void compter('geste_renvoi_attente_clic');
+      }
+      const ajouts = geste.confirmePar === null ? [] : await articlesAjoutes(g, ajoutes);
+      if (ajouts === null) return;
+      const l = lignesDuRenvoi(geste.lignes ?? [], faits.commande.lignes, ajouts);
       if (!l.ok) return clore(g, geste, 'lignes_hors_commande');
       let trouve: string | null;
       try {
@@ -2472,7 +2513,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (e instanceof ErreurAuthShopify) throw e;
         return void compter('geste_lecture_renvoi_en_echec');
       }
-      renvoi = { lignes: l.lignes, valeurCentimes: l.valeurCentimes, relu: { stockSuffisant: l.stockSuffisant, renvoiTrouve: trouve !== null, rechercheSure: true, lignesRemboursees: l.lignesRemboursees } };
+      renvoi = { lignes: l.lignes, valeurCentimes: l.valeurCentimes, relu: { stockSuffisant: l.stockSuffisant, renvoiTrouve: trouve !== null, rechercheSure: true, lignesRemboursees: l.lignesRemboursees, dejaRenvoyee: faits.renvoyee } };
     }
     // FACTURE-1201 : le n° de TVA est re-extrait du message relu (un seul candidat valide), comparé à l'attribut relu ; la valeur reste en mémoire.
     const valeurTva = etape === 'orderupdate' && faits.texte !== null ? extraireTva(faits.texte) : null;
@@ -2572,6 +2613,65 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       apres: etapeSuivante('orderupdate', issue.issue === 'refuse' ? 'refuse_sur' : 'ambigu'),
       exception: exceptionGeste(geste, issue.issue === 'refuse' ? 'orderupdate_refuse' : 'orderupdate_ambigu', issue.issue !== 'refuse'),
     });
+  }
+
+  // RENVOI-ARTICLES-1228 : articles hors de la commande d'origine, retrouvés par le relevé des variantes puis relus dans Shopify (référence, stock, prix) ;
+  // null : lecture en échec, la fiche attend le passage suivant.
+  async function articlesAjoutes(g: Gestes, skus: readonly string[]): Promise<VarianteRelue[] | null> {
+    if (skus.length === 0) return [];
+    try {
+      const ids = await g.depot.variantesDesReferences(skus);
+      return ids.length === 0 ? [] : await g.outils.variantes(ids);
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      compter('geste_lecture_variantes_en_echec');
+      return null;
+    }
+  }
+
+  // RENVOI-ARTICLES-1228 : brouillons demandés par l'équipe. Même porte qu'un geste cliqué (réglage du renvoi, pause, envois depuis l'application). Commande et
+  // articles relus, demande réservée AVANT l'unique appel, issue écrite ; issue inconnue : `ambigu`, jamais rejouée. Rien n'est expédié ni écrit à la cliente.
+  async function traiterBrouillonsRenvoi(g: Gestes): Promise<void> {
+    for (let i = await g.depot.brouillons.couper(); i > 0; i--) compter('brouillon_renvoi_coupe');
+    const demandes = await g.depot.brouillons.aFaire();
+    if (demandes.length === 0) return;
+    const porte = porteDe(await g.depot.reglages('renvoi'), true);
+    if (!porte.ouverte) return void compter(`brouillon_renvoi_porte_${porte.motif}`);
+    for (const b of demandes) {
+      let commande: CommandeGeste | null;
+      try {
+        commande = await g.outils.commande(b.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthShopify) throw e;
+        compter('geste_lecture_commande_en_echec');
+        continue;
+      }
+      const ajouts = commande === null ? [] : await articlesAjoutes(g, horsCommande(b.lignes, commande.lignes));
+      if (ajouts === null) continue;
+      const lignes = commande === null ? null : variantesDuBrouillon(b.lignes, commande.lignes, ajouts);
+      if (commande === null || lignes === null) {
+        await g.depot.brouillons.issue(b.id, { etat: 'refuse', code: commande === null ? 'commande_introuvable' : 'article_introuvable' });
+        compter('brouillon_renvoi_refuse');
+        continue;
+      }
+      if (!(await g.depot.brouillons.reserver(b.id))) continue;
+      let issue: IssueEcriture<{ id: string }>;
+      try {
+        issue = await g.outils.creerBrouillon({
+          brouillon: b.id, origine: b.commande, client: commande.client, lignes, adresse: commande.adresse,
+          modeLivraison: commande.modesLivraison?.[0]?.title ?? null, attributs: commande.attributs,
+        });
+      } catch (e) {
+        if (e instanceof ErreurAuthShopify) { // jeton refusé avant l'appel : rien n'est créé
+          await g.depot.brouillons.issue(b.id, { etat: 'refuse', code: 'acces_shopify' });
+          throw e;
+        }
+        issue = e instanceof ErreurArgumentEcriture ? { issue: 'refuse', code: e.code } : { issue: 'ambigu', code: erreurCourte(e).slice(0, 60) };
+      }
+      await g.depot.brouillons.issue(b.id, issue.issue === 'ok' ? { etat: 'cree', brouillonShopify: issue.valeur.id } : { etat: issue.issue, code: issue.code });
+      compter(`brouillon_renvoi_${issue.issue === 'ok' ? 'cree' : issue.issue}`);
+      if (issue.issue !== 'ok') journal(`brouillon de renvoi ${b.id} : draftOrderCreate ${issue.issue === 'refuse' ? 'refusé' : 'ambigu, jamais rejoué'} (${issue.code})`);
+    }
   }
 
   // orderCreate (H13, fin, §2.3 c à e) : plafonds relus à l'intention sous verrou (automatique sans clic refusé : la fiche revient à confirmer avec son
@@ -3135,6 +3235,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (coupe) break;
       await avancerUnGeste(g, geste);
     }
+    if (!coupe) await traiterBrouillonsRenvoi(g);
     if (!coupe) await traiterRemboursements(g);
     if (!coupe) await envoyerApresRemboursement();
     if (!coupe) await envoyerReponsesGestes(g);
@@ -3782,6 +3883,7 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
     aReconcilier: (depuis) => requeteManuelsAReconcilier(db, depuis),
     orphelins: (avant) => requeteManuelsOrphelins(db, avant),
     faitsFreres: (id, depuis) => faitsFreresDuManuel(db, id, depuis),
+    pieces: (id) => requetePiecesAdmises(db, id),
     async cloreOrpheline(id, e) {
       await db.transaction(async (tx) => {
         if ((await requeteCloreOrpheline(tx, id)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
@@ -3909,6 +4011,14 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         if (change) await ecrireDecision(tx, decisionException(exception, passageId, versionRouteur));
         return change;
       });
+    },
+    variantesDesReferences: (skus) => variantesDesReferences(db, skus),
+    brouillons: {
+      deLaCommande: async (commande) => (await brouillonDeLaCommande(db, commande)) !== null,
+      aFaire: () => brouillonsAFaire(db),
+      couper: async () => ((await tableBrouillonsPresente(db)) ? brouillonsCoupes(db, new Date()) : 0),
+      reserver: (id) => reserverBrouillon(db, id, new Date()),
+      issue: (id, i) => issueBrouillon(db, id, i),
     },
     rattacherFiche: (f) => rattacherFicheAnnulation(db, f),
     async reglagesRemboursement() {
@@ -4083,6 +4193,12 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
       },
       async creerRenvoi(d) {
         return creerRenvoi(a.shopify, await jetonShopify(), d);
+      },
+      async variantes(ids) {
+        return lireVariantesRenvoi(a.shopify, await jetonShopify(), ids);
+      },
+      async creerBrouillon(d) {
+        return creerBrouillon(a.shopify, await jetonShopify(), d);
       },
       async poserTva(d) {
         return poserTva(a.shopify, await jetonShopify(), d);

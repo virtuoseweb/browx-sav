@@ -16,7 +16,7 @@ import { statut } from '../../../../lib/libelles.ts';
 import { lireCommandeShopify, lireLivraisonShopify } from '../../../../lib/lecture-directe.ts';
 import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vue-client.ts';
 import { envoisDeLaCommande } from '../../../../../store/emails-auto.ts';
-import { retoursDesCommandes } from '../../../../../store/logistique.ts';
+import { retoursDesCommandes, titresDesReferences } from '../../../../../store/logistique.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { BlocRetourCommande } from '../../../../components/retour-commande.tsx';
 import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
@@ -130,9 +130,10 @@ async function retourDeLaCommande(numero: string): Promise<RetourDeCommande[]> {
   return (await retoursDesCommandes(base().db, [numero]).catch(() => new Map<string, RetourDeCommande[]>())).get(numero) ?? [];
 }
 
-function SectionRetour({ numero, retours }: { numero: string; retours: RetourDeCommande[] }) {
+async function SectionRetour({ numero, retours }: { numero: string; retours: RetourDeCommande[] }) {
   if (retours.length === 0) return null;
-  return <Section titre={RETOUR_FICHE.titre} id="titre-retour"><BlocRetourCommande numero={numero} retours={retours} /></Section>;
+  const titres = await titresDesReferences(base().db).catch(() => new Map<string, string>());
+  return <Section titre={RETOUR_FICHE.titre} id="titre-retour"><BlocRetourCommande numero={numero} retours={retours} titres={titres} /></Section>;
 }
 
 export default async function Commande({ params }: { params: Promise<{ numero: string }> }) {

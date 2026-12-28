@@ -208,6 +208,7 @@ export function evolutionProduits(courants: ProduitVendu[], precedents: ProduitV
 export type CibleShopify =
   | { type: 'commande'; id: string } // identifiant numérique de la commande
   | { type: 'commande_numero'; numero: string } // '#15400'
+  | { type: 'brouillon'; id: string } // identifiant numérique d'une commande provisoire
   | { type: 'cliente'; id: string }
   | { type: 'segment'; id?: string } // identifiant numérique du segment créé dans Shopify ; absent : liste des clientes
   | { type: 'shopify_email' };
@@ -229,6 +230,8 @@ export function adresseShopify(handle: string, cible: CibleShopify): string | nu
       const m = /^#?(\d{1,12})$/.exec(typeof cible.numero === 'string' ? cible.numero.trim() : '');
       return m ? `${base}/orders?query=${m[1]}` : null;
     }
+    case 'brouillon': // commande provisoire (RENVOI-ARTICLES-1228)
+      return ID_NUMERIQUE.test(cible.id) ? `${base}/draft_orders/${cible.id}` : null;
     case 'cliente':
       return ID_NUMERIQUE.test(cible.id) ? `${base}/customers/${cible.id}` : null;
     case 'segment':

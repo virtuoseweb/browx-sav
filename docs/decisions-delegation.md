@@ -538,7 +538,7 @@ donne son numéro ; le service le relit (même cliente, 0 €, articles) avant T
 deux jours ouvrés sans envoi chez Futurlog : une exception, une fois. La position automatique du renvoi est acceptée ; elle part toujours du constat d'une
 personne (S-R0).
 Choix de cette délégation : un seul renvoi par commande (contrainte `gestes_commande_type`) ; adresse et mode de livraison de la commande d'origine,
-jamais une adresse gardée ; T47 dit « le produit commandé » ou « les produits commandés », jamais un nom de produit ; origine sans compte client (achat
+jamais une adresse gardée ; T47 dit « votre produit » ou « vos produits » (depuis le 2026-12-28), jamais un nom de produit ; origine sans compte client (achat
 invité) : un renvoi créé à la main n'est jamais jugé conforme, une personne vérifie ; un n° de renvoi déjà noté sur une autre fiche est refusé (deux
 réponses n'annoncent jamais le même renvoi) ; un renvoi déjà traité sur la commande (refusé, fait, clos) se dit tel quel, jamais « déjà ouvert ».
 
@@ -643,7 +643,7 @@ Un article manquant prouvé par les lignes de Futurlog (R10b : `manque_prouve_pa
 
 - **Réglage** `renvoi_sur_manque_lignes` (`non` par défaut) : administration seule, dans les deux sens, panneau et journal. Il n'a d'effet que si `geste_renvoi` n'est pas coupé (sinon le routeur le lit fermé : T4 comme avant, jamais une décision muette). Il entre dans `empreinteConfiguration` seulement ouvert.
 - **Conditions de fait** (`core/route.ts` `manqueRenvoyable`, relues par `core/preparation.ts` `renvoiDeDecision`) : manque pur, voie 1, pays de livraison dans l'Union (`PAYS_UE`), date de livraison lue (Shopify `deliveredAt`, sinon la borne basse tirée de nos observations, voir « Date de livraison bornée par nos observations »), au plus 2 jours ouvrés avant le premier message, premier message du fil seulement (jamais de seconde réponse). Les photos du premier message gardent la priorité (fiche P3b).
-- **Préparation** (`jobs/actions.ts` `preparer`) : la fiche de renvoi est préparée par le service (`prepare_par = service`), à la position de `geste_renvoi` (à confirmer ou automatique sous les trois plafonds de renvoi, vides par défaut : rien ne part seul). Un renvoi impossible à préparer (position coupée entre-temps, plus de cinq articles, fiche déjà ouverte) lève une exception `geste_renvoi_manque_*` : jamais un silence.
+- **Préparation** (`jobs/actions.ts` `preparer`) : la fiche de renvoi est préparée par le service (`prepare_par = service`), à la position de `geste_renvoi` (à confirmer ou automatique sous les trois plafonds de renvoi, vides par défaut : rien ne part seul). Un renvoi impossible à préparer (position coupée entre-temps, plus de vingt articles depuis le 2026-12-28, fiche déjà ouverte) lève une exception `geste_renvoi_manque_*` : jamais un silence.
 - **Réponse** : T64 pour un renvoi préparé par le service, T47 pour celui d'une personne ; la marque est `prepare_par`, la seule colonne que ni l'étape, ni l'issue, ni l'ambiguïté ne réécrivent (le constat est interdit à la création par `gestes_traces`, `detail` est remplacé par `ordercreate_ambigu`). Écart au plan : pas de constat `manque_prouve_lignes` ni de migration. T64 passe du rôle `reponse` au rôle `confirmation` (elle annonce un suivi) : sans cela T48 serait annulée `conversation_sujet_pris` (D10, `sujetDeSuite`).
 - **Ombre** (vague 4, `V2-OMBRE-REGLAGE` soldée) : elle lit les réglages de décision du passage par la fonction même du passage (`store/modeles.ts` `lireReglagesDuRouteur`, une fois par exécution, `jobs/ombre-humain.ts` `parametresDesReglages`) : `manque_prouve_par_lignes`, `renvoi_sur_manque_lignes`, les brouillons ouverts et les deux positions de réponse ; ils règlent chaque simulation et la version de l'ombre. Une fiche de renvoi née en ombre est simulée, jamais lue par l'exécuteur.
 
@@ -2146,3 +2146,110 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
 - **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
   demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
 - **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.
+
+## Renvoyer des articles, préremplis, et brouillon Shopify (`RENVOI-ARTICLES-1228`, 2026-12-28)
+
+Brow.X (#17754) : « L'idéal serait que les produits de la commande concernée apparaissent automatiquement […] ajouter ou supprimer des produits facilement, et que chaque modification permette de générer
+automatiquement une commande en brouillon dans Shopify. » Tranché par délégation, à vérifier par Simon :
+
+- **Brouillon au clic, pas à chaque modification** : un brouillon par changement de quantité en créerait des dizaines. Un clic « Préparer un brouillon dans Shopify » l'enregistre (`brouillons_renvoi`, migration 0109), le passage
+  `manuels` le crée (`draftOrderCreate`, seule mutation de brouillon ; jamais validé, envoyé ni supprimé par le service). Rien n'est expédié ni réservé, aucun e-mail.
+- **« L'équipe décide de renvoyer »** : toujours un clic « Créer le renvoi », même si le renvoi est « automatique ».
+- **Commande** : celle que la personne voit et choisit, si la demande la cite (relu en base) ; le n° du routeur ne la remplace jamais en silence.
+- **Article hors de la commande** : relu dans Shopify (référence, stock, prix), jamais sans le clic d'une personne. Vingt articles au plus (cinq avant), pour le service aussi, dans ses plafonds.
+- **Jamais deux colis, ni un colis chez une autre personne, sans le dire** : un brouillon et un renvoi de la même commande se signalent l'un l'autre, sur la fiche aussi, comme une commande d'une autre adresse e-mail (case à cocher, relue au clic) ; une commande déjà renvoyée par Futurlog (`#17754BIS`) est refusée avant et après le clic.
+- **Protections gardées** : conversation reprise par l'équipe, nouveau message de la cliente ou réponse de l'équipe après la préparation : le service ne crée pas le renvoi. Le formulaire dit la première avant le clic ; le brouillon
+  reste possible dans tous les cas.
+- **Adresse** : relue dans Shopify à l'affichage, jamais gardée ; une commande passée avec une autre adresse e-mail ne la montre pas dans le formulaire.
+
+## Retours de Brow.X du 28 décembre, côté écran (`RECHERCHE-REPONSES-1228`, `ENVOI-VISIBLE-1228`, `RETOUR-DETAIL-1228`, `REVENDEURS-1228`, 2026-12-28)
+
+- **Recherche d'une réponse type** : elle ne lisait que le titre et les 140 premiers caractères. Elle lit le texte entier, sans accents, apostrophes ni pluriel, titres d'abord ;
+  les mots proches se trouvent l'un l'autre (cassé, endommagé, abîmé ; manquant, incomplet ; revendeur, distribution), et chaque résultat montre l'extrait surligné. Sans résultat, la touche Entrée envoyait le
+  formulaire « Répondre » ; elle ne fait plus rien.
+- **Facture envoyée invisible** (#19965) : elle était partie avec son PDF. La page montrait jusqu'à dix minutes la conversation lue avant l'envoi. Une réponse partie depuis la lecture gardée fait relire Gmail avant d'afficher.
+- **Nombre d'articles d'un retour** (#18708) : Futurlog liste trois articles et n'en compte que deux ; le troisième (colle GLUE002) porte la quantité 0. Le total reste celui de Futurlog, chaque article est montré avec son sort, et
+  celui qui n'est pas compté est « à vérifier ». Un second retour de la même commande porte cette colle, encore en livraison. Aucune adresse connue vers un retour précis dans MyFuturLog : le lien ouvre le portail, avec le n° à chercher.
+  L'état 210 se dit « Retour en cours de livraison ». Alerte de lecture ancienne à 40 heures : aucune tournée le samedi.
+- **Revendeurs** : Brow.X Professionnel et PURE K seulement, 1 000 € minimum, SIREN et TVA, dans T70, T161 et les trois fiches. En production, T69 porte encore un texte du 7/12 qui masque celui validé le 15/12.
+
+## Article manquant : la réponse de Brow.X, mot pour mot (`PRODUIT-MANQUANT-1228`, 2026-12-28)
+
+Brow.X, sur #19451 (demande 926) : « réponse par le service non conforme à notre politique », avec le bon texte. Simon : « la bonne réponse a été enregistrée […] mais elle n'en tient pas compte ».
+
+- **Réponse type T200** (`templates/client-article-manquant-justificatifs.fr.md`), modifiable par l'équipe : photo des articles, photo de l'étiquette, attestation de non-détention jointe, 7 jours après la livraison. Le mauvais produit garde
+  T4 et ses deux attestations.
+- **La réponse type fait foi** : premier message qui ne parle que de cette erreur (liste fermée, `seulementCetteErreur`) : le service envoie la réponse type active (T200, T4 ou T183), sans rédacteur ni juge. Il en retire la photo déjà reçue.
+  Une autre demande, une question d'un autre ordre, une plainte, un remboursement ou un lien vidéo : l'IA répond et son juge relit.
+- **Article manquant** : les deux lectures le disent, ou le message le dit et aucune lecture ne dit autre chose (ni « il ne manque rien », ni un produit reçu à la place d'un autre).
+- **Délai de 7 jours** partout (T4, T183, T200), au lieu de 2 semaines. Passé, ou date de livraison inconnue et colis parti depuis plus de 14 jours : la phrase est retirée.
+- **Colis renvoyé** (« BIS ») et livré : l'erreur dans le second colis se documente, même si le premier a un ticket. Encore en route : rien ne part, le renvoi est la solution. L'attestation de non-réception, le ticket et le renvoi gardent leurs règles.
+
+## Attestation jointe par l'équipe (`ATTESTATION-EQUIPE-1228`, 2026-12-28)
+
+Signalé par Brow.X : « ma réponse ne s'envoie pas » (826, commande #19618 ; 926, #19451).
+
+- **Cause** : depuis le 23/12 l'application propose de joindre une attestation vierge, mais le passage qui envoie n'admettait que les factures et documents de commande. Quatre réponses annulées les 27 et 28/12
+  (`brouillon_piece_inconnue`), aucune attestation jointe par l'équipe n'est jamais partie.
+- **Règle** (`jobs/pieces-manuel.ts documentAdmis`) : la même fonction juge le document quand l'équipe clique et quand il part. Une attestation passe si elle est la nôtre, à l'octet près. Un test envoie chaque document proposé.
+
+## Fichiers et documents de l'équipe (`DOCUMENTS-EQUIPE-1228`, 2026-12-28)
+
+Brow.X : « je veux pouvoir envoyer des documents format pdf ou autres à des clientes », « que les filles puissent avoir le guide PURE K en pièce jointe », « l'équipe doit pouvoir les ajouter elle-même dans la liste ».
+
+- **Dans « Répondre »** : fichiers de l'ordinateur (4 Mo au plus ensemble), guide PURE K, documents de l'équipe, attestations, factures. Dix documents et 15 Mo au plus par réponse. Types en liste fermée, jugés au contenu
+  (`core/fichiers-joints.ts`) ; jamais d'exécutable, page web, dessin SVG, archive ni macros d'un fichier Word ou Excel récent. Refus dans la page avant l'envoi, puis contrôle refait par le serveur.
+- **Liste de l'équipe** (`/modeles/documents`, table `documents_equipe`, 40 documents au plus) : n'importe quel membre ajoute, renomme et retire.
+- **Départ** : au clic, la ligne d'envoi garde l'empreinte, le type et la taille de chaque fichier (`envois_manuels_pieces`, jamais le nom ni les octets). Le passage n'envoie que ces fichiers, pour cette réponse ; une pièce
+  ajoutée à la main dans Gmail reste refusée. Un document retiré de la liste ne change rien à une réponse qui attend.
+- **Gros messages** : au-delà de 2 Mo, brouillon et envoi passent par l'adresse `/upload` de Gmail (35 Mo documentés) ; en dessous, rien ne change.
+
+## Facture demandée : préparée, un clic pour l'envoyer (`FACTURE-PREPAREE-1228`, 2026-12-28)
+
+Brow.X, sur #19988 : « pourquoi le service n'a pas pu le faire automatiquement alors que la demande est simple, avec toutes les infos fournies ».
+
+- **Cause** : une facture corrigée était toujours à remplir à la main, et les deux lectures se partageaient entre « facture » et « modification ».
+- **Règle** : la demande porte l'étiquette « facture », attend l'équipe et n'a qu'une commande, jamais trouvée par la seule adresse : la facture est cochée, la réponse type (T197) est posée et la correction (nom, société, adresse, TVA) se
+  remplit d'après le message, à l'ouverture du formulaire. Chaque valeur figure dans le message, sinon elle n'est pas reprise.
+- **Jamais** la facture d'une autre personne : Shopify doit dire que la commande est la sienne. L'envoi attend que la correction soit lue, et ce qui est déjà écrit reste.
+- **Reste** : une personne relit et envoie. L'envoi sans clic est une décision de Simon.
+
+## Enregistrer une réponse type sans être arrêté (`ENREGISTRER-TEXTE-1228`, 2026-12-28)
+
+Brow.X, sur #19618 : « je suis allé dans réglages pour essayer de modifier la réponse, et après je peux rien faire ». Aucun texte n'avait été enregistré depuis le 7 décembre.
+
+- **Cause** : un texte qui ne finit pas exactement par la signature était refusé (le leur finit par « L'équipe Service Client »), et une case « Je confirme » bloquait « Enregistrer ».
+- **Règle** : la signature se remet seule à l'enregistrement et à l'aperçu ; le clic sur « Enregistrer » suffit. L'historique permet de revenir à l'ancien texte.
+- **Liste des réponses types** : elle débordait à droite sur un écran d'ordinateur portable et cachait « Insérer ce texte » ; elle s'ouvre au milieu de la fenêtre. Une recherche montre tout de suite le texte du premier résultat.
+
+## La commande nommée par son jour d'achat (`COMMANDE-DATEE-1227`, 2026-12-27)
+
+Relevé du passage 319 (demande 394) : la cliente écrit « une commande passée sur votre site le 22 décembre », sans numéro. Le service ne connaissait en base que le numéro d'un échange du début du mois : il a lu cette
+ancienne commande, déjà livrée, et laissé la demande à l'équipe avec une réponse préparée qui la disait livrée.
+
+- **Règle** (`core/commande-seule.ts entreeDeLaCommandeDatee`) : premier message, aucun numéro écrit, un seul jour d'achat écrit (« commande du », « commande passée le », « commandé le »), une seule commande non annulée de l'adresse ce
+  jour-là (heure de Paris), depuis 45 jours au plus : la rédaction reçoit l'état et le lien de celle-ci, comme si elle était seule. Élargit `ETAT-SANS-NUMERO-1225` (« une seule commande ») à plusieurs commandes ; toutes ses autres
+  gardes restent, dont l'expéditrice authentifiée et la phrase « Si votre message concerne une autre commande… ».
+- **Jamais une date de livraison ou d'envoi** : « commande livrée le », « expédiée le », « devait arriver le » ne désignent rien. Deux jours, deux commandes le même jour ou aucune : comme avant.
+- **L'état seul** : la décision garde l'ancien numéro, la rédaction ne voit ni l'un ni l'autre ; aucun ticket, geste ni document.
+- **À l'envoi** (`jobs/actions.ts`) : la ligne reprenait l'ancien numéro de la décision et aurait relu son état. Le numéro porté par la rédaction passe d'abord, et la ligne d'envoi n'en porte aucun. Vu en répétition, jamais en production.
+- **Fêtes et date de livraison** (`JOURS-FERIES-1227`) : à « êtes-vous fermés pendant les fêtes ? », la rédaction répond par la fiche des jours fériés ; à une question de date, par une vérification nommée. Le juge et ses consignes n'ont pas changé.
+- **Limite** : si la réponse est retenue, celle préparée pour l'équipe s'appuie encore sur la commande du dossier, donc sur l'ancienne.
+
+## La nouvelle demande après une réponse du service (`SUITE-NOUVELLE-DEMANDE-1227`, 2026-12-27)
+
+Relevé du passage 321 (demande 909) : le service répond à une cliente que son colis est fermé ; elle demande alors un remboursement. L'IA a écrit une réponse qui redemandait le n° de commande, donné dans le premier message,
+et ce texte n'est pas parti.
+
+- **Cause** : la suite est lue « nouvelle demande », le routeur reprend la chaîne ordinaire et la rend sous un autre motif que `reponse_apres_modele` (ici une divergence). La voie C la traitait comme un premier message : ni les
+  échanges ni le n° écrit plus haut, puis `redaction_envoi_non_replanifie`, car une conversation ne porte qu'une ligne `REDACTION`.
+- **Règle** (`core/redaction.ts motifDeReprise`) : une suite typée « nouvelle demande » ou « relance » après un envoi du service et laissée en exception est une reprise, comme `reponse_apres_modele` et comme une réponse avec photo (`SUITE-AVEC-PIECE-1224`).
+- **Inchangé** : `suite_envoi = envoi` exigé, une réponse au plus par message, relecture de Gmail avant l'envoi, juge, santé, consigne, pièce d'identité et réclamation ouverte fermées. Un remboursement reste décidé par une personne.
+- **La date de la cliente** (`DATE-DE-LA-CLIENTE-1227`, demande 909) : la réécriture recopiait la date de la cliente et retombait sur le refus `date_delai`. Sa consigne nomme maintenant ce refus et `etat_livre` ;
+  le contrôle du code et le juge n'ont pas changé.
+- **Demande reçue** (`DEMANDE-RECUE-1227`, vu en répétition) : « nous avons bien reçu votre demande de remboursement » est une réponse d'attente, la demande revient à l'équipe. Sans cette règle, elle quittait sa liste.
+
+## Guide PURE K (`GUIDE-PURE-K-1228`, 2026-12-28)
+
+Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L'équipe le joint en une case (`DOCUMENTS-EQUIPE-1228`). Cinq fiches en sont tirées : ordre des étapes, sourcils, poudre, kits, entretien. Les temps de pose n'y sont pas
+(aucun chiffre dans une fiche générale) : ils se lisent dans le guide. Il ne dit pas si, sur les sourcils, la lotion couvre tout le poil : la question de la demande 866 reste à poser à Brow.X.

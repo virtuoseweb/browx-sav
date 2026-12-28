@@ -141,7 +141,7 @@ describe('pages « Stocks » et « Colis revenus » rendues pour de vrai', { ski
     assert.deepEqual(lignes(html, 'data-retour'), ['#29803', '#29801', '#29802']);
     assert.deepEqual(lignes(html, 'data-etat-retour'), ['livre', 'en_stock', 'annonce']);
     const t = texte(html);
-    for (const m of ['Retour livré à l’entrepôt', 'Remis en stock', 'Retour annoncé', '2 articles, dont 1 abîmé', 'pas encore', 'non précisé']) assert.ok(t.includes(m), m);
+    for (const m of ['Retour livré à l’entrepôt', 'Remis en stock', 'Retour annoncé', '2 articles reçus, dont 1 abîmé', 'pas encore', 'non précisé']) assert.ok(t.includes(m), m);
     assert.doesNotMatch(t, /COL_RET/, 'un code de transporteur n\'est jamais montré à l\'équipe');
     assert.match(html, /href="\/commandes\/29801"/);
     assert.match(html, new RegExp(`href="/dossiers/${demande}"`));
@@ -165,7 +165,7 @@ describe('pages « Stocks » et « Colis revenus » rendues pour de vrai', { ski
     assert.equal(renderToStaticMarkup(composants.CelluleRetour({ numero: '#29999', retours: lus.get('#29999') })), '', 'aucun retour : cellule vide');
     const bloc = renderToStaticMarkup(composants.BlocRetourCommande({ numero: '#29801', retours: lus.get('#29801')! }));
     const t = texte(bloc);
-    for (const m of ['Annoncé le', 'Revenu le', 'Colissimo retour', '8R000000001', '2 articles, dont 1 abîmé', 'Lu à l’entrepôt']) assert.ok(t.includes(m), m);
+    for (const m of ['Annoncé le', 'Revenu le', 'Colissimo retour', '8R000000001', '2 articles reçus, dont 1 abîmé', 'Lu à l’entrepôt']) assert.ok(t.includes(m), m);
     assert.match(bloc, /data-lecture-retour="[^"]+"/);
     assert.doesNotMatch(texte(renderToStaticMarkup(composants.BlocRetourCommande({ numero: '#29802', retours: lus.get('#29802')! }))), /COL_RET/, 'un code de transporteur n\'est jamais montré');
     assert.equal(compterRetoursEnCours(lus), 2, 'annoncé et livré à l\'entrepôt : en cours ; remis en stock : non');

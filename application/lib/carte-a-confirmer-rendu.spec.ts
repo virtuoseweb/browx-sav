@@ -37,7 +37,7 @@ const carte = (p: Partial<DemandeAConfirmer> = {}): DemandeAConfirmer => ({
   gestes: [], question: null, ecritLe: null, reponse: null, faits: [], filId: 'fil-1', vu: 111, vuFil: 222, ...p,
 });
 const FUTURLOG: Partial<DemandeAConfirmer> = { quoi: 'futurlog', ticket: '482913', futurlog: { texte: 'L’erreur vient de nous. Souhaitez-vous un renvoi ?', le: h(20) }, depuisQuoi: 'futurlog', depuis: h(20), question: 'Il me manque un flacon.', ecritLe: h(80) };
-const envoi = { ouvert: true, coupure: null, pro: false, modeles: new Map(), textes: new Map(), rembourser: async () => {}, lienShopify: (c: string) => `https://admin.shopify.com/store/boutique-fictive/orders?query=${c.slice(1)}` };
+const envoi = { ouvert: true, coupure: null, pro: false, documentsEquipe: null, modeles: new Map(), textes: new Map(), rembourser: async () => {}, lienShopify: (c: string) => `https://admin.shopify.com/store/boutique-fictive/orders?query=${c.slice(1)}` };
 const rendre = (...demandes: DemandeAConfirmer[]): string => renderToStaticMarkup(createElement(M.DemandesAConfirmer as ComponentType<Props>, { demandes, envoi, maintenant: T })).replace(/<script[\s\S]*?<\/script>/g, '');
 const compte = (html: string, motif: RegExp): number => (html.match(motif) ?? []).length;
 const principaux = (html: string): number => compte(html.replace(/<form[\s\S]*?<\/form>/g, ''), /bouton-principal/g); // hors formulaire replié (« Envoyer »)

@@ -20,7 +20,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { FAITS_DOCUMENT, documentAJoindre } from './documents-ia.ts';
+import { FAITS_DOCUMENT, FAITS_PHOTO, documentAJoindre, reponseTypeDuDocument, seulementCetteErreur } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
@@ -737,6 +737,9 @@ export const SYSTEME_SECONDE = [
   '- remplace tout délai, toute date, tout montant, tout lien et toute valeur que tu ne connais pas par « [à personnaliser : ce qui manque] » (lettres seulement) ;',
   '- retire toute promesse d\'un acte futur et toute affirmation de l\'état d\'une commande, d\'un remboursement ou d\'un paiement que <faits> ne donne pas ;',
   '  un code etat_<x> nomme l\'état refusé (etat_expedie, etat_livre, etat_annule, etat_preparation, etat_recu) : n\'écris plus ce mot ni ses synonymes ;',
+  // DATE-DE-LA-CLIENTE-1227 (demande 909) : la réécriture recopiait la date écrite par la cliente et tombait sur le même refus.
+  '- code date_delai : n\'écris aucune date, aucun jour ni aucun délai, même ceux que la cliente a écrits ; écris « à partir de cette date », « à ce moment-là » ou rien ;',
+  '- code etat_livre : n\'écris pas non plus « sera livré » ni où le colis arrivera ; dis seulement ce que le fait de <faits> dit du colis (par exemple qu\'il est déjà préparé et fermé) ;',
   '- code montant : n\'écris aucun montant, aucun prix, aucun symbole « € » ni « % », même un montant cité par la cliente ; écris « [à personnaliser : montant] »',
   '  ou « votre demande » sans chiffre ;',
   '- code fuite ou nom_client : n\'écris aucun nom propre (ni personne, ni nom de produit, de gamme ou de marque en majuscules), aucun numéro ni adresse ;',
@@ -1236,6 +1239,10 @@ export const SYSTEME_ENVOI = [
   '- n\'écris jamais qu\'une commande est expédiée, envoyée, livrée, préparée ou annulée si <faits> ne le dit pas : parle de « votre commande » ;',
   '- les mots échange, renvoi, remplacement, retour, garantie et remboursement ne s\'écrivent que derrière « votre demande de » (ou « la réception de votre retour ») :',
   '  n\'explique jamais quand ni comment un remboursement, un échange ou un retour se fait, même si <base> le dit ;',
+  // JOURS-FERIES-1227 (demande 394 : « vos services sont-ils fermés pendant les fêtes ? ») : la règle est dans la base, le texte la taisait et le juge refusait, à raison.
+  '- elle demande si vous êtes fermés, ou si les envois ralentissent, pendant des fêtes ou des jours fériés : réponds par ce que <base> dit des jours fériés (services fermés ces jours-là,',
+  '  ce qui décale préparation, expédition et livraison), sans nommer de date ni dire que vous êtes ouverts ou fermés les autres jours ;',
+  '- elle demande une date de livraison, même à côté d\'autres questions : « Nous vérifions l\'avancement de votre commande pour répondre à votre question sur la date de livraison. » ;',
   '- n\'écris aucun prénom ni nom, ni de la cliente ni d\'une personne de l\'équipe.',
 ].join('\n');
 
@@ -1649,8 +1656,11 @@ export const MOTIFS_REPRISE: ReadonlySet<string> = new Set(['fil_humain', 'repon
 // SUITE-AVEC-PIECE-1224 (dossier 853) : la réponse de la cliente au service porte une photo non demandée ; le routeur s'arrête sur la pièce avant
 // `reponse_apres_modele`, et la voie C fermait au rang 2. C'est la même suite : même reprise, mêmes exclusions de pièces (identité, consigne, non lue). Un premier
 // message avec photo n'a aucun envoi du service : son chemin ne change pas. Les échanges ne sont remis que sous `suite_envoi` (jobs/passage.ts).
-export const motifDeReprise = (sortie: Pick<Sortie, 'motif'>, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
-  MOTIFS_REPRISE.has(sortie.motif) || (sortie.motif === 'piece_jointe_inattendue' && fil.messagesSortants > 0);
+// SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite typée « nouvelle demande » ou « relance » reprend la chaîne ordinaire et sort sous le motif de celle-ci (divergence de A et B, annulation
+// sans flux…). La voie C la rédigeait alors sans les échanges (elle redemandait le n° déjà donné), et le texte ne partait pas : une seule ligne `REDACTION` par conversation.
+// Exception seulement : une suite à laquelle un modèle ou la base répond garde son chemin.
+export const motifDeReprise = (sortie: { motif: string; route?: Sortie['route']; diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, fil: Pick<Entree['fil'], 'messagesSortants'>): boolean =>
+  MOTIFS_REPRISE.has(sortie.motif) || ((sortie.motif === 'piece_jointe_inattendue' || (sortie.route === 'exception' && (sortie.diagnostic?.suite?.type === 'nouvelle_demande' || sortie.diagnostic?.suite?.type === 'relance'))) && fil.messagesSortants > 0);
 export function entreeDeReprise(entree: Readonly<Entree>): Entree {
   return structuredClone({
     ...entree, historiqueEnvois: [], contexte: { ...entree.contexte, relanceDossierSuivi: false }, constatRecours: true,
@@ -1839,6 +1849,12 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     // Le paragraphe du code demande le n° s'il manque : le rédacteur ne le demande pas une seconde fois.
     if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
     compter(`redaction_document_${document.code}`);
+    // PRODUIT-MANQUANT-1228 : premier message, une seule demande : la réponse type de l'équipe part telle quelle, relue à l'envoi ; ni rédacteur ni juge.
+    if (d.echanges === undefined && d.entree.fil.messagesSortants === 0 && absent === null && reponseTypeDuDocument(document.faits) !== null && seulementCetteErreur(d.texte, levees)) {
+      compter('redaction_reponse_type');
+      await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'question_precision', gabarit: GABARIT_JUSTIFICATIFS, juge: null, jugeCodes: [], faitsCites: document.faits }, null);
+      return 'ok';
+    }
   }
   // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
   const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && d.commandeSeule !== 'ailleurs' && !etatDejaDonne(d.echanges) && commandeConnue(d.entree, f)
@@ -1846,7 +1862,9 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (seule !== null) compter('redaction_commande_seule');
   const suivi = seule !== null || (document === null && !faits.includes('choix_propose') && !annulee && suiviJoignable(d.entree, f, deuxieme));
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
+  // Gardés sur la ligne par le code, six au plus (contrainte `redactions_codes`) : au-delà, les photos déjà reçues cèdent en premier (le texte les redemande, rien de plus).
+  const tousPoses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])];
+  const poses = tousPoses.length <= 6 ? tousPoses : [...tousPoses.filter((x) => !FAITS_PHOTO.includes(x)), ...tousPoses.filter((x) => FAITS_PHOTO.includes(x))].slice(0, 6);
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),
@@ -1958,9 +1976,11 @@ const AVIS = String.raw`(?:remarque|suggestion|ressenti|avis)`;
 const SUR_LES_PRIX = String.raw`(?: (?:sur|concernant) (?:l['’](?:évolution|augmentation) de |la hausse de )?(?:nos|les) (?:tarifs|prix)(?: par rapport à la concurrence)?)?`;
 const AVIS_PRIS_EN_COMPTE = new RegExp(String.raw`(?<!\p{L})nous (?:prenons (?:bien )?en compte|avons bien noté|notons(?: bien)?) votre ${AVIS}${SUR_LES_PRIX}(?=\s*(?:[.!]|$))`, 'giu');
 const AVIS_QUE_NOUS_PRENONS = new RegExp(String.raw`(?<=(?:^|[.!?}]|\n)[\s,]*)merci pour votre (?:message et (?:pour )?votre )?${AVIS}${SUR_LES_PRIX},? que nous prenons (?:bien )?en compte(?=\s*(?:[.!]|$))`, 'giu');
+// DEMANDE-RECUE-1227 (demande 909, répétition) : « nous avons bien reçu votre demande de remboursement » ne tranche rien : une personne décide. Sans cette ligne, la demande quittait sa liste.
+const DEMANDE_RECUE = /(?<!\p{L})(?:re[çc]u|compris|enregistr[ée]e?|pris en compte) votre demande (?:de |d['’])(?:remboursement|annulation|renvoi|remplacement|retour|avoir|[ée]change|modification|changement)(?!\p{L})/iu;
 const promesseDeSuite = (gabarit: string): boolean => {
   const t = gabarit.normalize('NFC').replace(AVIS_PRIS_EN_COMPTE, ' ').replace(AVIS_QUE_NOUS_PRENONS, ' ');
-  return PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
+  return DEMANDE_RECUE.test(t) || PROMESSE_DE_SUITE.test(t.includes('?') ? t.replace(PIECE_PRISE_EN_COMPTE, ' ') : t);
 };
 // VERIFICATION-REPONDUE-1225 (867) : question de suivi, état joint : « nous vérifions l'avancement de votre commande » est retiré à l'envoi et l'état y répond. Cette phrase seule,
 // sans rien d'autre dedans, n'est pas une suite ; « …et étudions votre demande », « …afin de trouver une solution » (908) en restent une.
@@ -2019,6 +2039,9 @@ export const estAnnonceLivraison = (l: Pick<LigneRedactionLue, 'versionOmbre'> |
 // complementADemander). Une par conversation (clé `complement-<fil>` unique), puis l'équipe ; jamais une reprise.
 export const PREFIXE_COMPLEMENT = 'complement-';
 export const GABARIT_COMPLEMENT = `${SALUTATION}\n\nMerci pour votre envoi.`;
+// Réponse type de l'équipe envoyée à la place d'un texte de l'IA (core/documents-ia.ts reponseTypeDuDocument) : ce gabarit n'est qu'un repère, le texte est relu à l'envoi.
+export const GABARIT_JUSTIFICATIFS = `${SALUTATION}\n\nNous vous demandons les photos et l’attestation nécessaires à la réclamation.`;
+export const estReponseType = (l: Pick<LigneRedactionLue, 'gabarit'> | null | undefined): boolean => l?.gabarit === GABARIT_JUSTIFICATIFS;
 export const estComplement = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_COMPLEMENT) === true;
 // Code d'envoi : `REDACTION` pour la première rédaction d'un fil ; `REDACTION:<id de la rédaction>` pour une reprise (l'index unique fil + code de la table
 // `envois` ne laisse qu'une ligne `REDACTION` par fil : une reprise, plus tard dans la même conversation, en prend une à elle).
@@ -2027,6 +2050,7 @@ export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTI
 export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
   if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
   if (estComplement(l) && l.issue === 'ok' && l.gabarit === GABARIT_COMPLEMENT) return null;
+  if (estReponseType(l) && l.issue === 'ok') return null; // écrite par l'équipe
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';

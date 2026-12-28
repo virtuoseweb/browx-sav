@@ -993,3 +993,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .dm-details[open] > .dm-details-resume::before { transform: rotate(45deg); }
 .dm-details-resume:hover { color: var(--ink); }
 .dm-details-corps { display: grid; gap: var(--e-6); padding-top: var(--e-4); }
+
+/* Articles d'un retour (components/detail-retour.tsx, RETOUR-DETAIL-1228) : « Colis revenus » et la page d'une commande. */
+.lg-detail-retour > summary { cursor: pointer; }
+.lg-detail-liste { margin: var(--e-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--e-1); max-width: 44ch; text-align: left; }

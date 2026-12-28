@@ -77,7 +77,7 @@ const deps = {
     lireFilReel = k.ecriture.lireFil;
     return ecritureSurConnecteurs(db, {
       ...k,
-      gestes: { ...k.gestes, annuler: refuser('annuler'), rembourser: refuser('rembourser'), creerRenvoi: refuser('creerRenvoi'), poserTva: refuser('poserTva') },
+      gestes: { ...k.gestes, annuler: refuser('annuler'), rembourser: refuser('rembourser'), creerRenvoi: refuser('creerRenvoi'), creerBrouillon: refuser('creerBrouillon'), poserTva: refuser('poserTva') },
       manuel: { ...k.manuel, supprimerBrouillon: refuser('supprimerBrouillon') },
       ecriture: {
         ...k.ecriture,

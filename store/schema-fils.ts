@@ -1,8 +1,9 @@
 // Fils Gmail gardés en base, en clair (migration 0082, store/fils-gardes.ts). Fichier à part de store/schema.ts : ni le routeur ni un envoi ne lisent
 // cette table (store/schema.ts entre dans la version du routeur, celui-ci non).
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
+const octets = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => 'bytea' });
 const instant = (colonne: string) => timestamp(colonne, { withTimezone: true, mode: 'date' });
 
 export const filsGardes = pgTable('fils_gardes', {
@@ -188,4 +189,32 @@ export const modelesFuturlogEquipe = pgTable('modeles_futurlog_equipe', {
   check('modeles_futurlog_equipe_sujet', sql`${t.sujet} is null or char_length(btrim(${t.sujet})) between 1 and 200`),
   check('modeles_futurlog_equipe_contenu', sql`char_length(btrim(${t.texte})) between 1 and 5000`),
   check('modeles_futurlog_equipe_cree_par', sql`char_length(${t.creePar}) between 1 and 200`),
+]);
+
+// DOCUMENTS-EQUIPE-1228 (migration 0108) : documents que l'équipe joint à ses réponses (store/documents-equipe.ts).
+export const documentsEquipe = pgTable('documents_equipe', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  titre: text('titre').notNull(),
+  type: text('type').notNull(),
+  taille: integer('taille').notNull(),
+  contenu: octets('contenu').notNull(),
+  ajoutePar: text('ajoute_par').notNull(),
+  ajouteLe: instant('ajoute_le').notNull().defaultNow(),
+}, (t) => [
+  check('documents_equipe_titre', sql`char_length(btrim(${t.titre})) between 1 and 80`),
+  check('documents_equipe_type', sql`${t.type} ~ '^[a-z]+/[a-z0-9.+-]{1,100}$'`),
+  check('documents_equipe_taille', sql`${t.taille} between 1 and 4000000 and octet_length(${t.contenu}) = ${t.taille}`),
+  check('documents_equipe_ajoute_par', sql`char_length(${t.ajoutePar}) between 1 and 200`),
+]);
+// Même migration : ce que l'équipe a joint à une réponse, pour que le passage n'envoie rien d'autre. Jamais le nom ni les octets d'un fichier.
+export const envoisManuelsPieces = pgTable('envois_manuels_pieces', {
+  envoiManuelId: integer('envoi_manuel_id').notNull(),
+  sha256: text('sha256').notNull(),
+  type: text('type').notNull(),
+  taille: integer('taille').notNull(),
+}, (t) => [
+  primaryKey({ name: 'envois_manuels_pieces_pk', columns: [t.envoiManuelId, t.sha256] }),
+  check('envois_manuels_pieces_sha256', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+  check('envois_manuels_pieces_type', sql`${t.type} ~ '^[a-z]+/[a-z0-9.+-]{1,100}$'`),
+  check('envois_manuels_pieces_taille', sql`${t.taille} between 1 and 4000000`),
 ]);

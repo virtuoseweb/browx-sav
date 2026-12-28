@@ -584,6 +584,9 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       if (origine !== undefined) commandes.set(numero, { ...structuredClone(origine), numero, creeeLe: new Date().toISOString(), statutExpedition: 'UNFULFILLED' });
       return { issue: 'ok', valeur: { id: `gid://shopify/Order/${numero.slice(1)}`, numero } };
     },
+    // RENVOI-ARTICLES-1228 : aucun parcours du harnais n'ajoute un article ni ne crée un brouillon Shopify ; tout appel est une violation.
+    async variantes(ids) { return refuser(`variantes:${ids.join(',')}`); },
+    async creerBrouillon(d) { return refuser(`creerBrouillon:${d.origine}`); },
     // FACTURE-1201 : aucun parcours du harnais n'écrit un n° de TVA ; tout appel est une violation (jamais d'orderUpdate hors de son test dédié).
     async poserTva(d) { return refuser(`poserTva:${d.orderId}`); },
   };
@@ -764,7 +767,7 @@ function servirClic(m: Monde): (u: string, init?: RequestInit) => Response | nul
 // Un clic d'une personne : l'action serveur réelle, avec ses champs ; rend la cible de la redirection (`/remboursements?action=confirme`), l'étape nommée.
 export async function cliquer(h: BaseHarnais, m: Monde, action: ActionClic, champs: Record<string, string>, auteur = EQUIPE): Promise<string> {
   poserCrochets();
-  const mod = await import(MODULES_CLIC[ACTIONS_CLIC[action]]) as Record<ActionClic, (f: FormData) => Promise<void>>;
+  const mod = await import(MODULES_CLIC[ACTIONS_CLIC[action]]) as Record<ActionClic, (...a: unknown[]) => Promise<unknown>>;
   const f = new FormData();
   for (const [k, v] of Object.entries(champs)) f.set(k, v);
   const avant = Object.fromEntries(Object.keys(ENV_CLIC).map((k) => [k, process.env[k]]));
@@ -775,6 +778,11 @@ export async function cliquer(h: BaseHarnais, m: Monde, action: ActionClic, cham
   serviDuClic = servirClic(m);
   m.auteurs.add(auteur);
   try {
+    // RENVOI-ARTICLES-1228 : « Renvoyer des articles » rend son retour au formulaire au lieu de rediriger : « ok <phrase> » ou « refus <phrase> ».
+    if (action === 'preparerRenvoiAction') {
+      const r = await mod[action]({ version: 0 }, f) as { statut: string; texte: string };
+      return `${r.statut} ${r.texte}`;
+    }
     await mod[action](f);
     return 'aucune';
   } catch (e) {
@@ -902,7 +910,9 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
     const l = f.envois.find((e) => e.message_id === d.messageId);
     if (l === undefined) continue;
     if (l.empreinte !== empreinteTexte(d.texte)) k.push(`texte_hors_modele:${d.messageId}`);
-    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))) k.push(`modele_inactif:${d.messageId}`);
+    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))
+      // PRODUIT-MANQUANT-1228 : T4 pour un article manquant part avec le texte de T200 (jobs/actions.ts, variante du routeur).
+      && !(l.code_message === 'T4' && l.modele_empreinte === empreinteModele(await contenuActif(h.db, 'T200')))) k.push(`modele_inactif:${d.messageId}`);
   }
   // 7. Aucune donnée personnelle nouvelle : aucune adresse de cliente du monde dans une colonne text ou jsonb de public (sauf COLONNES_EXISTANTES),
   // ni dans la photo relue.

@@ -111,13 +111,13 @@ describe('T183 (décision 47) : article manquant sans numéro, un seul message',
 });
 
 describe('T183 : rendu du modèle', () => {
-  it('un seul message : demande le n° et joint les deux attestations de T4, objet de réponse, aucun n° en objet', () => {
+  it('un seul message : demande le n° et joint la seule attestation de non-détention (PRODUIT-MANQUANT-1228), objet de réponse, aucun n° en objet', () => {
     const r = rendreMessage('T183', { prenom: 'Camille' });
-    assert.deepEqual(r.pieces.map((p) => p.nom), ['attestation-non-detention-produits.pdf', 'attestation-non-conformite-commande.pdf']);
+    assert.deepEqual(r.pieces.map((p) => p.nom), ['attestation-non-detention-produits.pdf']);
     for (const p of r.pieces) assert.ok(lirePiece(p).length > 100, p.nom);
     assert.match(r.corps, /^Bonjour Camille,/);
     assert.match(r.corps, /Le numéro de votre commande/);
-    assert.match(r.corps, /deux attestations sur l'honneur/);
+    assert.match(r.corps, /l’attestation sur l’honneur de non-détention du produit/);
     assert.ok(r.corps.endsWith('Professionnel ✨'));
     assert.ok(r.objet === null || !/n°|numero_commande/.test(r.objet), String(r.objet));
     assert.doesNotMatch(r.corps, /\{[a-z_]+\}/);

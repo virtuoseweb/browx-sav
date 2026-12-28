@@ -639,6 +639,11 @@ Réponses types / Réponse colis en attente                    Suivi de colis
 La signature est ajoutée à l'envoi.                [Enregistrer]  Annuler
 ```
 
+### 3.8 ter Documents à joindre (`/modeles/documents`, DOCUMENTS-EQUIPE-1228)
+
+Liste tenue par toute l'équipe : ajouter (un fichier, un nom proposé d'après lui), « Voir », renommer, retirer (case de confirmation). Accès par « Documents à joindre » en haut des réponses types et par « Gérer les
+documents » dans « Répondre », dans un nouvel onglet pour garder le texte écrit. Tant que la liste n'est pas ouverte, une phrase le dit.
+
 ### 3.9 Espace Simon
 
 **But.** Garder à Simon tous les écrans techniques, sans qu'ils encombrent l'équipe.
@@ -724,8 +729,8 @@ d'adresse, renvoi, remboursement), chacune avec sa position et une phrase de l'e
 coupe, l'administration ouvre et passe en automatique depuis « Détails techniques ». Fiche née en automatique : « Lancé par le service » ; si
 l'automatique ne joue plus, la fiche le dit et attend un clic. Étapes dites : « Annulez la commande dans Shopify, sans rembourser » (avec le lien),
 annulation lancée dans Shopify, attente d'un transporteur connu avant la réponse à la cliente. Renvoi (H13, fin) : bloc « Renvoyer des articles » sur la
-page d'une demande quand le renvoi n'est pas coupé (constat en boutons radio, « perte » seulement si « Renvoi après une perte » est ouvert, cinq lignes
-référence et quantité, la première visible et requise, les autres sous « Ajouter d'autres articles », case « Je confirme », UN bouton « Préparer le renvoi ») ; la fiche montre les articles, puis, sans preuve
+page d'une demande quand le renvoi n'est pas coupé (constat en boutons radio, « perte » seulement si « Renvoi après une perte » est ouvert ; depuis le 2026-12-28, RENVOI-ARTICLES-1228 :
+articles de la commande cochés avec leur quantité, « Ajouter un article » par nom ou référence, vingt articles au plus, adresse montrée, motif d'un refus sous sa ligne, « L'équipe décide de renvoyer », « Préparer le renvoi » et, à côté, « Préparer un brouillon dans Shopify ») ; la fiche montre les articles, puis, sans preuve
 du premier appel, « Créez le renvoi dans Shopify à 0 € » avec le lien et le champ « Numéro du renvoi créé dans Shopify » (« C'est créé dans Shopify »),
 l'attente de l'expédition et l'alerte « pas encore expédié » une fois posée. Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
 jamais « geste », « ticket » ni un code à l'écran (garde des mots et `lib/fiche-geste-rendu.spec.ts`).

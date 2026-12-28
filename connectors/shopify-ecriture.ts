@@ -17,6 +17,7 @@
 // - Codes sûrs seulement (/^[A-Za-z0-9_]{1,60}$/), jamais un message de Shopify. Les adresses lues restent en mémoire : ce module n'écrit rien en base.
 // - Aucun tagsAdd ; orderUpdate admis pour le SEUL attribut de commande `vat_number` (décision n° 20 de Simon du 2026-12-01, FACTURE-1201) ; jamais `tags`,
 //   `note`, adresse ni autre champ sur une commande existante.
+// - draftOrderCreate (RENVOI-ARTICLES-1228) : un brouillon n'expédie, ne réserve et n'envoie rien ; une personne l'ouvre, le corrige et le valide dans Shopify.
 // Importé par jobs/actions.ts seul (lot D) ; connectors/shopify-ecriture.test.ts garde la liste des importeurs.
 import { graphql, noeuds } from './shopify.ts';
 import type { ConfigShopify } from './shopify.ts';
@@ -302,6 +303,71 @@ export async function creerRenvoi(config: ConfigShopify, jeton: string, d: Deman
   const numero = estObjet(o) ? normaliserNumero(typeof o.name === 'string' ? o.name : '') : null;
   if (!estObjet(o) || typeof o.id !== 'string' || !GID_COMMANDE.test(o.id) || numero === null) return { issue: 'ambigu', code: 'commande_illisible' };
   return { issue: 'ok', valeur: { id: o.id, numero } };
+}
+
+// Variantes d'articles hors de la commande d'origine (RENVOI-ARTICLES-1228), relues par leur identifiant (celui du relevé des variantes, store/logistique.ts) :
+// référence, stock et prix du moment. Prix : Money de la boutique (EUR). Variante absente : non rendue.
+export const REQUETE_VARIANTES_RENVOI = `query VariantesDuRenvoi($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on ProductVariant { id sku inventoryQuantity price } }
+}`;
+export interface VarianteRelue { variante: string; sku: string; stock: number | null; prixCentimes: number | null; devise: string }
+export async function lireVariantesRenvoi(config: ConfigShopify, jeton: string, ids: readonly number[]): Promise<VarianteRelue[]> {
+  if (ids.length === 0 || ids.length > 50 || !ids.every((i) => Number.isSafeInteger(i) && i > 0)) throw new ErreurArgumentEcriture('variantes_invalides');
+  const data = await graphql(config, jeton, REQUETE_VARIANTES_RENVOI, { ids: ids.map((i) => `gid://shopify/ProductVariant/${i}`) });
+  return (estObjet(data) && Array.isArray(data.nodes) ? data.nodes : []).flatMap((n) => {
+    if (!estObjet(n) || typeof n.id !== 'string' || !GID_VARIANTE.test(n.id) || texte(n.sku) === null) return [];
+    return [{ variante: n.id, sku: texte(n.sku)!, stock: entier(n.inventoryQuantity), prixCentimes: centimesDe(texte(n.price)), devise: 'EUR' }];
+  });
+}
+
+// ---------- draftOrderCreate (RENVOI-ARTICLES-1228) ----------
+// Documentation Admin GraphQL 2026-10 (pages .md de shopify.dev, lues le 2026-12-28) : mutations/draftOrderCreate (« Requires write_draft_orders access scope » ;
+// payload `draftOrder`, `userErrors [UserError : field, message]`, sans `code` ; « you can't reserve or hold inventory […] by default » : reserveInventoryUntil
+// n'est jamais posé), input-objects/DraftOrderInput (`customerId` déprécié : `purchasingEntity.customerId` ; `appliedDiscount`, `lineItems`, `shippingAddress`,
+// `shippingLine`, `customAttributes`, `note`, `tags`, `visibleToCustomer`, `useCustomerDefaultAddress`, `acceptAutomaticDiscounts`), DraftOrderLineItemInput (`variantId`,
+// `quantity!`), DraftOrderAppliedDiscountInput (`value: Float!`, `valueType!`), ShippingLineInput (`title`, `priceWithCurrency` : UN mode, sans code ni source,
+// d'où la consigne à l'équipe de vérifier le mode de livraison). La remise porte sur les articles : le port est posé à 0 à part.
+export const DOCUMENT_BROUILLON = `mutation CreerBrouillon($input: DraftOrderInput!) {
+  draftOrderCreate(input: $input) {
+    draftOrder { id }
+    userErrors { field }
+  }
+}`;
+const GID_BROUILLON = /^gid:\/\/shopify\/DraftOrder\/(\d{1,20})$/;
+export interface DemandeBrouillon {
+  brouillon: number; // id de la demande (store/brouillons-renvoi.ts)
+  origine: string;
+  client: string | null;
+  lignes: { variante: string; quantite: number }[];
+  adresse: AdresseLue | null; // absente : l'équipe la saisit dans le brouillon
+  modeLivraison: string | null; // titre du mode de la commande d'origine
+  attributs: { key: string; value: string }[]; // point relais compris
+}
+export async function creerBrouillon(config: ConfigShopify, jeton: string, d: DemandeBrouillon): Promise<IssueEcriture<{ id: string }>> {
+  if (!Number.isSafeInteger(d.brouillon) || d.brouillon <= 0) throw new ErreurArgumentEcriture('brouillon_invalide');
+  if (!/^#\d{4,7}$/.test(d.origine)) throw new ErreurArgumentEcriture('commande_invalide');
+  if (d.client !== null && !GID_CLIENT.test(d.client)) throw new ErreurArgumentEcriture('client_invalide');
+  if (d.lignes.length === 0 || d.lignes.length > 50 || !d.lignes.every((l) => GID_VARIANTE.test(l.variante) && Number.isSafeInteger(l.quantite) && l.quantite > 0 && l.quantite <= 20)) {
+    throw new ErreurArgumentEcriture('lignes_invalides');
+  }
+  const input: Record<string, unknown> = {
+    lineItems: d.lignes.map((l) => ({ variantId: l.variante, quantity: l.quantite })),
+    appliedDiscount: { title: 'Renvoi SAV', description: 'Renvoi SAV', value: 100, valueType: 'PERCENTAGE' },
+    customAttributes: d.attributs.map((a) => ({ key: a.key, value: a.value })),
+    note: `Renvoi SAV de ${d.origine}`,
+    tags: ['sav-renvoi', `sav-brouillon-${d.brouillon}`],
+    acceptAutomaticDiscounts: false, useCustomerDefaultAddress: false, visibleToCustomer: false,
+  };
+  if (d.adresse !== null) input.shippingAddress = d.adresse;
+  if (d.modeLivraison !== null) input.shippingLine = { title: d.modeLivraison, priceWithCurrency: ZERO.shopMoney };
+  if (d.client !== null) input.purchasingEntity = { customerId: d.client };
+  const r = await muter(config, jeton, DOCUMENT_BROUILLON, { input }, 'draftOrderCreate');
+  if (r.issue !== 'ok') return r;
+  const erreurs = erreursUtilisateur(r.valeur.userErrors);
+  if (erreurs !== null) return erreurs;
+  const o = r.valeur.draftOrder;
+  const id = estObjet(o) && typeof o.id === 'string' ? GID_BROUILLON.exec(o.id)?.[1] ?? null : null;
+  return id === null ? { issue: 'ambigu', code: 'brouillon_illisible' } : { issue: 'ok', valeur: { id } };
 }
 
 // ---------- refundCreate (H13, lot X, `h12/h13-fonctionnel.md` §5 et corrections 1, 14) ----------

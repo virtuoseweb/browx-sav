@@ -274,4 +274,26 @@ export const estPieceOmbre = (regle: string): boolean => regle.startsWith(`${MAR
 // Article manquant lu par A ET B (docs/flux-erreur-produit.md §1) : intention erreur de préparation et un sous-type d'article manquant chacun, lu brut.
 const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
 const manqueLu = (x: Entree['A']): boolean => x !== null && x.intention === 'erreur_preparation' && SOUS_TYPES_ARTICLE_MANQUANT.includes(x.sousType?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '');
+// PRODUIT-MANQUANT-1228 : délai de réclamation de Brow.X, à compter de la livraison ; passé, il n'est pas écrit. Date de livraison inconnue (tous les transporteurs sauf UPS) :
+// il court encore à coup sûr ou presque quand le colis est parti depuis deux semaines au plus ; au-delà, on ne sait pas, il n'est pas écrit.
+export const DELAI_RECLAMATION_JOURS = 7;
+const EXPEDITION_RECENTE_JOURS = 14;
+interface Ages { livreeIlYaJours?: number | null; expedieeIlYaJours?: number | null }
+export const delaiPasse = (c: Ages): boolean => (c.livreeIlYaJours != null ? c.livreeIlYaJours > DELAI_RECLAMATION_JOURS : (c.expedieeIlYaJours ?? Infinity) > EXPEDITION_RECENTE_JOURS);
+// Variantes de T4 posées par le routeur, lues à l'envoi (jobs/actions.ts) : article manquant (T200), et phrase du délai retirée.
+export const VARIANTE_MANQUANT = 'article_manquant';
+export const VARIANTE_SANS_DELAI = 'sans_delai';
+export const varianteT4 = (manquant: boolean, c: Ages): string | undefined =>
+  [...(manquant ? [VARIANTE_MANQUANT] : []), ...(delaiPasse(c) ? [VARIANTE_SANS_DELAI] : [])].join('_') || undefined;
 export const articleManquantLu = (e: Pick<Entree, 'A' | 'B'>): boolean => manqueLu(e.A) && manqueLu(e.B);
+// PRODUIT-MANQUANT-1228 : le choix du texte et de l'attestation seulement (jamais une décision). Les lectures laissent souvent le sous-type vide (926 : « il y a pas tous les
+// produits ») : le message le dit alors, et aucune lecture ne dit autre chose (mauvais produit, article en trop).
+// Ni « il ne manque rien », ni « j'ai manqué le livreur », ni le sujet choisi dans le formulaire du site, ni un produit reçu à la place d'un autre.
+const MANQUE_ECRIT = /\bmanqu\p{L}*|\bincompl[eè]te?s?\b|\bpas (?:tou[ts]|toutes?) (?:les |mes |ma |la |le )?(?:produits?|articles?|commande|contenu)/iu;
+const PAS_UN_MANQUE = /produit manquant ou erreur de commande|\brien ne (?:me |nous )?manqu\p{L}*|\bne (?:me |nous )?manqu\p{L}* (?:rien|pas|plus|aucun\p{L}*)|\bmanqu\p{L}* (?:le |la |mon |votre |son |l[’'])?(?:livreur|livraison|passage|facteur|appel|rendez)/giu;
+const AUTRE_PRODUIT = /\bmauvais\p{L}*|\bau lieu\b|[àa] la place\b|\bpas (?:le |la |les |du |de la )?bon\p{L}*|\berreur d[e’'] ?(?:produit|teinte|taille|article|r[ée]f)/iu;
+export const articleManquant = (e: Pick<Entree, 'A' | 'B'>, texte: string): boolean => {
+  if (articleManquantLu(e)) return true;
+  const net = texte.replace(PAS_UN_MANQUE, ' ');
+  return [e.A, e.B].every((x) => x === null || x.intention !== 'erreur_preparation' || x.sousType == null || manqueLu(x)) && MANQUE_ECRIT.test(net) && !AUTRE_PRODUIT.test(net);
+};

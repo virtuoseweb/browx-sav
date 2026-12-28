@@ -7,7 +7,7 @@ import { fichierDuModele, lireMd } from '../../core/modeles.ts';
 import { suiteReponse } from '../../core/remboursement.ts';
 
 registerHooks({ resolve: (specifier, context, suite) => (specifier === 'server-only' ? { url: 'data:text/javascript,export {}', shortCircuit: true } : suite(specifier, context)) });
-const { REPONSE_DU_GESTE, gesteADire, reponsesProposees, texteDuModele } = await import('./reponses-gestes.ts');
+const { REPONSE_DU_GESTE, commandeAFacturer, gesteADire, reponsesProposees, texteDuModele } = await import('./reponses-gestes.ts');
 const { MONTANT_A_VENIR } = await import('./reponse-remboursement.ts');
 const { VARIABLE_RESTANTE } = await import('./envoi-manuel.ts');
 
@@ -31,6 +31,9 @@ describe('réponse type d’un geste', () => {
     assert.equal(gesteADire({ gestes: [], sujet: 'facture' }), 'facture');
     assert.equal(gesteADire({ gestes: ['remboursement'], sujet: 'facture' }), null);
     assert.equal(gesteADire({ gestes: [], sujet: 'autre_sav' }), null);
+    // FACTURE-PREPAREE-1228 (#19988) : une lecture disait « facture », l'autre « modification ».
+    assert.equal(gesteADire({ gestes: [], sujet: 'modification', etiquettes: ['modification', 'facture'] }), 'facture');
+    assert.equal(gesteADire({ gestes: ['annulation'], sujet: 'facture', etiquettes: ['facture'] }), 'annulation');
   });
 });
 
@@ -47,5 +50,12 @@ describe('e-mail d’un remboursement', () => {
     assert.equal(f('faite'), 'remboursement_non_relu');
     assert.equal(f('faite', 1200), 'remboursement_different');
     assert.equal(f('faite', 1250, null), 'remboursement_different');
+  });
+  it('FACTURE-PREPAREE-1228 : facture cochée d\'avance seulement pour la commande de la cliente', () => {
+    const d = { attend: true, etiquettes: ['modification', 'facture'], numeros: ['#15400'], retrouvee: null, fiches: [{ numero: '#15400', duClient: true }] };
+    assert.equal(commandeAFacturer(d), '#15400');
+    assert.equal(commandeAFacturer({ ...d, fiches: [{ numero: '#15400', duClient: false }] }), null, 'commande d\'une autre personne');
+    assert.equal(commandeAFacturer({ ...d, fiches: null }), null, 'Shopify illisible');
+    for (const autre of [{ attend: false }, { etiquettes: ['modification'] }, { numeros: [] }, { numeros: ['#15400', '#15401'] }, { retrouvee: 'adresse' }]) assert.equal(commandeAFacturer({ ...d, ...autre }), null, JSON.stringify(autre));
   });
 });

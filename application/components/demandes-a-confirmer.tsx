@@ -21,6 +21,7 @@ import { repondre } from '../app/(app)/dossiers/[id]/commandes-envoi-manuel.ts';
 import { regler } from '../app/(app)/notifications/commandes-notifications.ts';
 import { BoutonAction, ChampReponse } from './conversation-client.tsx';
 import { DocumentsCommande } from './documents-commande.tsx';
+import type { DocumentPropose } from './documents-commande.tsx';
 import { euros } from '../../core/remboursement.ts';
 import { lireNomsDesDemandes } from './dossiers-nommes.tsx';
 import { ChoixReponseType } from './choix-reponse-type.tsx';
@@ -28,7 +29,7 @@ import { REPONSE_DU_GESTE, gesteADire, reponsesProposees } from '../lib/reponses
 import { RembourserIci } from '../app/(app)/dossiers/[id]/rembourser.tsx';
 
 // Lu une fois pour la page : ce qui coupe l'envoi, les réponses types des gestes, l'action qui rembourse en une étape et la page Shopify d'une commande.
-export interface EnvoiEquipe { ouvert: boolean; coupure: string | null; pro: boolean; modeles: ReadonlyMap<string, string>; textes: ReadonlyMap<number, string>; rembourser: (f: FormData) => Promise<void>; lienShopify: (commande: string) => string | null }
+export interface EnvoiEquipe { ouvert: boolean; coupure: string | null; pro: boolean; documentsEquipe: readonly DocumentPropose[] | null; modeles: ReadonlyMap<string, string>; textes: ReadonlyMap<number, string>; rembourser: (f: FormData) => Promise<void>; lienShopify: (commande: string) => string | null }
 
 const teinte = (principal: boolean): string => (principal ? 'bouton-principal' : 'bouton-secondaire');
 
@@ -38,7 +39,7 @@ function Repondre({ d, envoi, principal }: { d: DemandeAConfirmer; envoi: EnvoiE
   const geste = d.quoi === 'geste' ? gesteADire(d) : null;
   const types = reponsesProposees(envoi.modeles, d.commande);
   const pose = types.find((t) => geste !== null && t.code === REPONSE_DU_GESTE[geste]) ?? null;
-  const facture = d.commande !== null && geste === 'facture';
+  const facture = d.commande !== null && geste === 'facture' && d.autreCliente !== true;
   return (
     <details className="ac-repondre" data-repondre-ici={d.id}>
       <summary className={`bouton ${teinte(principal)}`}>{A_CONFIRMER.repondre}</summary>
@@ -51,7 +52,7 @@ function Repondre({ d, envoi, principal }: { d: DemandeAConfirmer; envoi: EnvoiE
         <ChoixReponseType champ={`ac-texte-${d.id}`} modeles={types} defaut={pose?.code ?? null} libre={TEXTE_PREREMPLI} etiquette={A_CONFIRMER.reponseTypeChoix} vide={A_CONFIRMER.reponseLibre} />
         {/* Même brouillon gardé que sur la page de la demande : un envoi refusé y mène, avec le texte écrit ici. */}
         <ChampReponse cle={`reponse-demande-${d.id}`} id={`ac-texte-${d.id}`} nom="texte" etiquette={DEMANDE.champ} defaut={(d.rembourse === null ? undefined : envoi.textes.get(d.id)) ?? pose?.texte ?? TEXTE_PREREMPLI} max={5000} decrit={`ac-aide-${d.id}`} />
-        <DocumentsCommande dossierId={d.id} commandes={d.commande === null ? [] : [d.commande]} tvaLue={null} ouvert={facture} dejaCoches={facture ? ['facture'] : []} pro={envoi.pro} />
+        <DocumentsCommande documentsEquipe={envoi.documentsEquipe} dossierId={d.id} commandes={d.commande === null ? [] : [d.commande]} tvaLue={null} ouvert={facture} dejaCoches={facture ? ['facture'] : []} pro={envoi.pro} />
         <p id={`ac-aide-${d.id}`} className="caption secondaire marge-nulle">{A_CONFIRMER.aideRepondre}</p>
         <BoutonAction className="bouton bouton-principal" disabled={!envoi.ouvert} decrit={envoi.coupure === null ? undefined : raison} attributs={{ 'data-envoyer-ici': String(d.id) }}>{A_CONFIRMER.envoyer}</BoutonAction>
         {envoi.coupure !== null && <p id={raison} className="dm-raison marge-nulle">{envoi.coupure}</p>}

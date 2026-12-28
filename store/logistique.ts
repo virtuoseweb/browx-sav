@@ -158,6 +158,13 @@ export async function variantesGardees(db: Pick<Db, 'select'>): Promise<Releve<V
   return { lignes, luLe: await derniereLecture(db, CLE_RELEVE_VARIANTES) };
 }
 
+// Identifiants Shopify des variantes de ces références (RENVOI-ARTICLES-1228) : une référence inconnue du relevé n'en a pas.
+export async function variantesDesReferences(db: Pick<Db, 'select'>, skus: readonly string[]): Promise<number[]> {
+  const cles = [...new Set(skus.map(normaliserSku).filter((x): x is string => x !== null))];
+  if (cles.length === 0) return [];
+  return (await db.select({ id: variantesShopify.varianteId }).from(variantesShopify).where(inArray(variantesShopify.sku, cles))).map((l) => l.id);
+}
+
 // --- Retour du colis demandé par le service (F9-TICKET-RETOUR-1202, décision 28 de Simon du 2026-12-02) ---
 
 // Un retour de la commande est déjà annoncé chez Futurlog (une ligne du relevé, quel que soit son état) : l'exécuteur ne demande jamais un second retour
@@ -250,6 +257,12 @@ export async function retoursDesCommandes(db: Pick<Db, 'select'>, numeros: reado
     if (deja === undefined) par.set(l.commande, [l]); else deja.push(l);
   }
   return par;
+}
+
+// Titre Shopify d'une référence Futurlog, pour dire « Step 1 » et non « NOEMINNVOSTEP1 » (RETOUR-DETAIL-1228). Clé : référence normalisée ; inconnue : absente.
+export async function titresDesReferences(db: Pick<Db, 'select'>): Promise<Map<string, string>> {
+  const l = await db.select({ sku: variantesShopify.sku, produit: variantesShopify.titreProduit, variante: variantesShopify.titreVariante }).from(variantesShopify);
+  return new Map(l.flatMap((v) => { const cle = normaliserSku(v.sku); return cle === null ? [] : [[cle, v.variante === null ? v.produit : `${v.produit} (${v.variante})`] as const]; }));
 }
 
 // COLIS-BLOQUE-RUPTURE-1202 (décision 37) : variantes Shopify d'un produit et leur stock Futurlog relié par SKU (core/sku.ts normaliserSku, même clé que

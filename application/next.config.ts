@@ -17,6 +17,9 @@ const config: NextConfig = {
   // next dev écrit sinon un AGENTS.md dans application/ (option agentRules, node_modules/next/dist/server/config-shared.d.ts) : le
   // dépôt a déjà le sien à la racine.
   agentRules: false,
+  // DOCUMENTS-EQUIPE-1228 : fichiers joints par l'équipe (4 Mo au plus, core/fichiers-joints.ts), dans la limite de 4,5 Mo par requête de Vercel ; 1 Mo par défaut.
+  // node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/serverActions.md
+  experimental: { serverActions: { bodySizeLimit: '4.5mb' } },
   // Lot L13 : pas d'en-tête X-Powered-By, et des en-têtes de sûreté sur toute réponse (https://nextjs.org/docs/app/api-reference/config/next-config-js/headers,
   // https://nextjs.org/docs/app/api-reference/config/next-config-js/poweredByHeader) : aucune page dans un cadre (clickjacking : X-Frame-Options pour les
   // anciens navigateurs, frame-ancestors pour les autres), pas de devinette du type de contenu, le référent n'est envoyé qu'au même site.

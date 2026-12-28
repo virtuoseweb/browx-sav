@@ -19,6 +19,7 @@ import type { CodeRefusModele } from '../../store/modeles.ts';
 import type { PeriodeDerniere } from '../../connectors/shopify.ts';
 import type { CodeRefusTraitement } from '../../store/traitement.ts';
 import type { CodeRefusManuel } from './envoi-manuel.ts';
+import { REFUS_FICHIER } from './vocabulaire-factures.ts';
 import type { MotifClic } from './gestes-ecran.ts';
 import type { DetailClos, DetailEchec, VoieGeste } from '../../core/gestes.ts';
 
@@ -728,7 +729,12 @@ export const REFUS_MANUEL = {
   reponse_en_cours_autre_fil: 'Une réponse est déjà en cours pour cette cliente. Attendez qu’elle soit partie.',
   reponse_deja_partie_autre_fil: 'Une réponse est déjà partie pour cette cliente depuis son dernier message.',
   brouillon_equipe_autre_fil: 'Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord.',
-  attestation_indisponible: 'L’attestation n’a pas pu être lue. Rien n’est envoyé, prévenez Simon.',
+  attestation_indisponible: 'Le guide ou l’attestation n’a pas pu être lu. Rien n’est envoyé, prévenez Simon.',
+  ...REFUS_FICHIER,
+  document_refuse: 'Un des documents préparés n’est pas valable. Rien n’est envoyé, prévenez Simon.',
+  document_retire: 'Un document choisi vient d’être retiré de la liste. Rien n’est envoyé : choisissez-en un autre.',
+  fichiers_pas_prets: 'L’envoi de vos propres fichiers n’est pas encore disponible. Rien n’est envoyé : renvoyez votre réponse sans eux.',
+  fichiers_non_joints: 'Vos fichiers n’ont pas pu être joints. Rien n’est envoyé, réessayez.',
   facture_indisponible: 'La facture n’a pas pu être préparée : Shopify ne répond pas ou la commande est introuvable. Rien n’est envoyé, réessayez.',
 } as const satisfies Record<CodeRefusManuel, string>;
 
@@ -1574,7 +1580,7 @@ export const REPONSES_TYPES = {
   // Parcours réel (2026-11-18, défaut 6) : les cases « À renseigner » sont orange, et se remplissent par leur champ, pas dans le texte.
   aideValeurs: 'Les cases orange « À renseigner » ne se tapent pas non plus : écrivez leur valeur dans son champ, sous le texte.',
   ajouter: 'Ajouter un champ',
-  confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
+  effet: 'Ce texte remplacera l’ancien pour les prochaines réponses, y compris celles du service. La signature se remet toute seule.',
   enregistrer: 'Enregistrer',
   enregistrement: 'Enregistrement…',
   annuler: 'Annuler',
@@ -1671,7 +1677,7 @@ export const CATALOGUE_EQUIPE = {
   plusTardListe: 'À préciser plus tard, par Simon :',
   pretSaufValeur: 'Tant qu’une case « à renseigner » reste dans le texte, cette réponse ne part jamais.',
   // Ces réponses ne partent pas encore : jamais « les prochaines réponses utilisent ce texte ».
-  enregistre: 'Enregistré et validé. Cette réponse ne part pas encore.',
+  enregistre: 'Enregistré et validé. Le nouveau texte est proposé dans « Répondre ».',
 } as const;
 
 export const VALEURS_EQUIPE = {
@@ -2293,6 +2299,7 @@ const PLUS_POSSIBLE_DE: Readonly<Record<DetailClos, string>> = {
   pays_change: 'Le pays de livraison a changé dans Shopify, donc les frais et les taxes aussi : rien n’est demandé à Futurlog.',
   renvoi_non_relu: 'Je n’ai pas pu relire la commande d’origine : rien n’est créé.',
   recherche_incertaine: 'Je ne peux pas vérifier qu’aucun renvoi n’existe déjà : rien n’est créé.',
+  deja_renvoyee: 'Cette commande a déjà été renvoyée par Futurlog : rien n’est créé une seconde fois.',
   stock: 'Le stock ne suffit pas : rien n’est créé.',
   lignes_hors_commande: 'Les articles demandés ne correspondent plus à la commande d’origine : rien n’est créé.',
   commande_introuvable: 'Je ne trouve plus la commande dans Shopify : rien n’est fait.',
@@ -2443,7 +2450,7 @@ export const GESTE = {
   pourquoi: {
     annulation: 'La cliente demande l’annulation de sa commande.',
     adresse: 'La cliente demande à changer l’adresse de livraison.',
-    renvoi: 'Futurlog reconnaît une erreur : le service prépare un renvoi gratuit.',
+    renvoi: 'Un renvoi gratuit est préparé pour cette commande.',
     tva: 'La cliente donne son numéro de TVA pour la facture : seul ce numéro est ajouté à la commande.',
     retour: 'La cliente veut annuler, mais le colis est déjà parti : le service demande son retour à Futurlog.',
   },
@@ -2460,7 +2467,7 @@ export const GESTE = {
     ticket_f6: ['Demander à Futurlog d’arrêter la commande.', 'Envoyer à la cliente la réponse prête ci-dessous.', 'Relire chez Futurlog à chaque créneau si la commande est arrêtée.',
       'Faire annuler la commande dans Shopify, sans la rembourser.', 'Le remboursement a sa propre fiche.'],
     ticket_f7: ['Vous changez l’adresse dans Shopify.', 'Je relis l’adresse dans Shopify, puis je demande le changement à Futurlog.', 'Quand Futurlog répond, vous me dites ce qu’il a fait.'],
-    ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les mêmes articles.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
+    ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les articles ci-dessous.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
     orderupdate: ['Relire la commande dans Shopify : si elle porte déjà un autre numéro de TVA, rien n’est changé et la demande vous revient.', 'Ajouter le numéro de TVA écrit par la cliente à la commande, sans toucher à l’adresse, au nom ni au montant.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois l’ajout confirmé.'],
     ticket_f9: ['Relire la commande chez Futurlog et dans Shopify : si un retour est déjà annoncé, rien n’est redemandé.', 'Demander à Futurlog le retour du colis à l’entrepôt, une seule fois.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois la demande faite.', 'Vous prévenir quand le colis est revenu : le remboursement reste à vous.'],
   },
@@ -2528,15 +2535,9 @@ export const GESTE = {
   },
   // H13, fin : renvoi (constat sur la page d'une demande, n° d'un renvoi créé à la main, envoi en retard chez Futurlog).
   renvoi: {
-    titre: 'Renvoyer des articles',
-    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le-moi ici avec les articles à renvoyer.',
-    ensuite: { confirme: 'Je prépare le renvoi ; il attend ensuite votre clic sur « Créer le renvoi ».', auto: 'Je prépare le renvoi ; il peut ensuite partir seul, selon Réglages.' },
-    autres: 'Ajouter d’autres articles',
-    constat: { futurlog_reconnait_erreur: 'Futurlog reconnaît l’erreur de préparation', perte_confirmee: 'Futurlog confirme la perte du colis' },
-    reference: (i: number) => `Référence de l’article ${i}`,
-    quantite: (i: number) => `Quantité de l’article ${i}`,
-    confirme: 'Je confirme ce que Futurlog a dit et les articles à renvoyer',
-    bouton: 'Préparer le renvoi',
+    // Le formulaire : lib/vocabulaire-renvoi.ts (RENVOI-ARTICLES-1228).
+    ensuite: { confirme: 'Je prépare le renvoi ; il attend ensuite votre clic sur « Créer le renvoi ».', auto: 'Je prépare le renvoi ; il attend votre clic sur « Créer le renvoi », ou part seul selon Réglages si Futurlog a reconnu l’erreur ou la perte.' },
+    adresse: 'Il partira à cette adresse',
     articles: 'Articles à renvoyer',
     article: (sku: string, quantite: number) => `${sku} : ${quantite}`,
     numero: 'Numéro du renvoi créé dans Shopify',
@@ -2607,6 +2608,7 @@ export const GESTE = {
     essai: { texte: 'Cette action est un essai : aucun clic n’est possible.', erreur: true },
     introuvable: { texte: 'Cette action n’existe plus.', erreur: true },
     confirmation_requise: { texte: 'Cochez la confirmation avant de cliquer.', erreur: true },
+    renvoi_a_verifier: { texte: 'Rien n’est parti : un brouillon existe déjà, ou la commande est celle d’une autre adresse e-mail. Vérifiez, cochez la case sur la fiche, puis recommencez.', erreur: true },
     motif_invalide: { texte: 'Écrivez pourquoi vous refusez, en 3 à 500 caractères.', erreur: true },
     constat_inconnu: { texte: 'Je n’ai pas compris ce que Futurlog a fait. Rechargez la page.', erreur: true },
     position_coupee: { texte: 'Cette action est coupée dans Réglages : rien n’est fait.', erreur: true },
@@ -2622,9 +2624,13 @@ export const GESTE = {
     renvoi_sans_commande: { texte: 'Je ne sais pas encore quelle commande renvoyer : rien n’est préparé.', erreur: true },
     renvoi_perte_non_reglee: { texte: 'Le renvoi après une perte n’est pas ouvert dans Réglages : rien n’est préparé.', erreur: true },
     renvoi_sans_lignes: { texte: 'Donnez au moins un article à renvoyer.', erreur: true },
-    renvoi_lignes_invalides: { texte: 'Chaque article demande une référence différente et une quantité de 1 à 20, cinq articles au plus.', erreur: true },
+    renvoi_lignes_invalides: { texte: 'Chaque article demande une référence différente et une quantité de 1 à 20, vingt articles au plus.', erreur: true },
     renvoi_deja_ouvert: { texte: 'Un renvoi ou une autre action est déjà ouvert pour cette commande : rien n’est préparé.', erreur: true },
-    renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et il n’y en a qu’un par commande : rien n’est préparé.', erreur: true },
+    renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et le service n’en crée qu’un par commande : rien n’est préparé. S’il faut encore renvoyer, préparez un brouillon dans Shopify.', erreur: true },
+    renvoi_commande_inconnue: { texte: 'Cette commande n’est pas celle de la demande : rien n’est préparé.', erreur: true },
+    renvoi_conversation_reprise: { texte: 'L’équipe a pris cette conversation en main : le service n’y crée pas de renvoi. Préparez un brouillon dans Shopify, ou cliquez d’abord sur « Le service peut reprendre ».', erreur: true },
+    renvoi_deja_renvoyee: { texte: 'Futurlog a déjà renvoyé cette commande : rien n’est préparé. S’il faut un autre colis, préparez un brouillon dans Shopify.', erreur: true },
+    renvoi_brouillon_existe: { texte: 'Un brouillon Shopify existe déjà pour cette commande : rien n’est préparé.', erreur: true },
     renvoi_dossier_introuvable: { texte: 'Cette demande n’existe plus.', erreur: true },
     renvoi_note: { texte: 'C’est noté. Je relis le renvoi dans Shopify dans les minutes qui suivent.', erreur: false },
     renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h ou à 19 h 30, du dimanche au vendredi.', erreur: false },

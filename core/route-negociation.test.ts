@@ -239,8 +239,8 @@ describe('NEGO-1201 : rendu des gabarits', () => {
       const r = rendreMessageDe(c as 'T160', lireMd(f), { prenom: 'Camille', numero_commande: null, variante: null, transporteur: null, colis: undefined, lien_suivi: null });
       assert.ok(r.corps.startsWith('Bonjour Camille,'), r.corps);
       assert.ok(r.corps.endsWith('L’équipe Brow.X Professionnel ✨'), r.corps);
-      // T162 reprend la pratique de l'équipe (10 % à l'inscription à la newsletter) ; aucun autre modèle ne chiffre ni prix ni délai.
-      assert.doesNotMatch(c === 'T162' ? r.corps.replace('10 %', '') : r.corps, /\d\s*(?:%|€|euros?)|\d+\s*(?:jours?|heures?)/i);
+      // T162 reprend la pratique de l'équipe (10 % à l'inscription à la newsletter) ; T161 dit le minimum de redistribution (REVENDEURS-1228) ; aucun autre modèle ne chiffre ni prix ni délai.
+      assert.doesNotMatch(c === 'T162' ? r.corps.replace('10 %', '') : c === 'T161' ? r.corps.replace('Minimum de commande : 1 000 €.', '') : r.corps, /\d\s*(?:%|€|euros?)|\d+\s*(?:jours?|heures?)/i);
     });
   }
   it('T163 : renvoie à la page retours et échanges', () => {

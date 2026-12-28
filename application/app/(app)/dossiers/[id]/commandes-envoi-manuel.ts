@@ -53,6 +53,10 @@ function documentsJoints(f: FormData, mode: ModeFactures): DocumentJoint[] {
   return [...new Set(types)].map((type) => ({ numero: numero.startsWith('#') ? numero : `#${numero}`, type, correction: type === 'facture' || type === 'recu' ? correction : {}, mode }));
 }
 
+// Un champ sans choix poste un fichier vide et sans nom : ignoré.
+const fichiersChoisis = (f: FormData): Promise<{ nom: string; contenu: Uint8Array }[]> =>
+  Promise.all(f.getAll('fichiers').filter((v): v is File => v instanceof File && v.name !== '').map(async (v) => ({ nom: v.name, contenu: new Uint8Array(await v.arrayBuffer()) })));
+
 export async function repondre(f: FormData): Promise<void> {
   const auteur = await membre();
   const dossierId = entier(f, 'dossier');
@@ -69,6 +73,9 @@ export async function repondre(f: FormData): Promise<void> {
   const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outils, {
     auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine, documents: documentsJoints(f, await modeFactures(db).catch((): ModeFactures => 'simple')),
     attestations: [...new Set(f.getAll('attestations').filter(estAttestation))],
+    // DOCUMENTS-EQUIPE-1228 : fichiers choisis (contrôlés de nouveau par preparerEnvoiManuel) et documents de la liste de l'équipe, par leur numéro.
+    fichiers: await fichiersChoisis(f),
+    documentsEquipe: f.getAll('documents_equipe').filter((v): v is string => typeof v === 'string' && /^\d{1,9}$/.test(v)).map(Number),
     // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.
     ...(/^\d{1,15}$/.test(champ(f, 'vu')) ? { vu: Number(champ(f, 'vu')) } : {}),
     // SUITE-EQUIPE-1221 : dernier message du fil que la page montrait ; notre réponse déjà partie, le message devient une suite.

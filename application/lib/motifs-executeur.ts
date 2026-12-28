@@ -76,7 +76,7 @@ const CAUSES_MANUEL: Record<string, readonly [string, string]> = {
   remboursement_different: ['la somme remboursée dans Shopify n’est pas celle annoncée', 'la somme remboursée n’est pas celle qu’il annonçait'],
   brouillon_modifie: ['le brouillon a changé dans Gmail depuis la préparation', 'le brouillon a changé dans Gmail'],
   brouillon_piece_inconnue: ['le brouillon porte une pièce jointe qui ne vient pas de l\'application', 'une pièce jointe ajoutée dans Gmail n’est pas un document de l’application'],
-  brouillon_piece_illisible: ['la facture jointe au brouillon n\'a pas pu être relue', 'la facture jointe n’a pas pu être relue'],
+  brouillon_piece_illisible: ['un document joint au brouillon n\'a pas pu être relu', 'un document joint n’a pas pu être relu'],
 };
 
 const motsEnvoi = (r: string, [a, e]: readonly [string, string]): [string, MotDeMotif] => [
@@ -141,6 +141,7 @@ const GESTES: Record<string, readonly [string, string]> = {
   pays_change: ['le pays de livraison a changé', 'le pays de livraison a changé'],
   renvoi_non_relu: ['renvoi introuvable dans Shopify', 'le renvoi est introuvable dans Shopify'],
   recherche_incertaine: ['recherche incertaine dans Shopify', 'la recherche dans Shopify est incertaine'],
+  deja_renvoyee: ['commande déjà renvoyée', 'cette commande a déjà été renvoyée'],
   stock: ['stock insuffisant', 'le stock est insuffisant'],
   commande_introuvable: ['commande introuvable dans Shopify', 'la commande est introuvable dans Shopify'],
   ticket_rendu_impossible: ['demande à Futurlog impossible à préparer', 'la demande à Futurlog n’a pas pu être préparée'],
