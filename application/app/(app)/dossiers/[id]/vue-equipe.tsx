@@ -26,6 +26,9 @@ import { DocumentsCommande } from '../../../../components/documents-commande.tsx
 import { listerDocumentsEquipe } from '../../../../../store/documents-equipe.ts';
 import { extraireTva } from '../../../../../core/tva.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
+import { contenuActif } from '../../../../../store/modeles.ts';
+import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
+import { REPONSE_DU_GESTE, texteDuModele } from '../../../../lib/reponses-gestes.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
 import { resumeDemande, resumeVide } from '../../../../lib/resume-demande.ts';
 import type { EnqueteEquipe } from '../../../../lib/enquete-equipe.ts';
@@ -497,7 +500,9 @@ export async function ReponseSimuleeLue({ x, fil }: { x: DonneesDemande; fil: st
 async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
   const d = x.d;
   const prete = await lireReponsePrete(base().db, d.id).catch(() => null);
-  let defaut = TEXTE_PREREMPLI;
+  const facture = prete === null ? factureAPreparer(x) : null;
+  const modele = facture === null ? null : await contenuActif(base().db, REPONSE_DU_GESTE.facture as never, DOSSIER_MODELES_APP).catch(() => null);
+  let defaut = (modele === null ? null : texteDuModele(modele, facture)) ?? TEXTE_PREREMPLI;
   if (prete !== null) {
     const [lecture, shopify] = await Promise.all([
       x.lecture === null ? null : x.lecture.catch(() => null),
@@ -523,6 +528,12 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
   );
 }
 
+// FACTURE-PREPAREE-1228 (#19988 : « la demande est simple, avec toutes les infos ») : elle parle de facture, la demande attend l'équipe et sa seule commande est nommée (jamais
+// trouvée par la seule adresse, arbitrage 9) : la facture est cochée, sa correction se remplit seule et la réponse type est posée. Il reste à relire et envoyer.
+const FACTURE_COCHEE = ['facture'] as const; // même référence à chaque rendu
+const factureAPreparer = (x: DonneesDemande): string | null =>
+  attendLEquipe(x.groupe) && x.etiquettes?.includes('facture') === true && x.verifiees.numeros.length === 1 && (x.verifiees.retrouvee ?? null) !== 'adresse' ? x.verifiees.numeros[0]! : null;
+
 // FACTURES-1219 : factures et documents des commandes de la demande, à voir, corriger et joindre à la réponse. Le n° de TVA écrit par la cliente
 // (core/tva.ts, un seul candidat valide) est proposé dans la correction ; l'équipe le vérifie.
 async function DocumentsLus({ x }: { x: DonneesDemande }) {
@@ -532,7 +543,7 @@ async function DocumentsLus({ x }: { x: DonneesDemande }) {
   const demande = derniere !== null && /factur|invoice|rechnung|fattura|factura/i.test(derniere.texte);
   const pro = (await modeFactures(base().db).catch(() => 'simple')) === 'pro';
   const documentsEquipe = await listerDocumentsEquipe(base().db).catch(() => null); // migration 0108 pas encore passée : dit dans le bloc
-  return <DocumentsCommande documentsEquipe={documentsEquipe?.map(({ id, titre, taille }) => ({ id, titre, taille })) ?? null} dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} pro={pro} />;
+  return <DocumentsCommande documentsEquipe={documentsEquipe?.map(({ id, titre, taille }) => ({ id, titre, taille })) ?? null} dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} dejaCoches={factureAPreparer(x) !== null ? FACTURE_COCHEE : []} pro={pro} />;
 }
 
 function Repondre({ x }: { x: DonneesDemande }) {

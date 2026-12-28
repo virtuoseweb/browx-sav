@@ -2165,3 +2165,12 @@ Brow.X : « je veux pouvoir envoyer des documents format pdf ou autres à des cl
 - **Départ** : au clic, la ligne d'envoi garde l'empreinte, le type et la taille de chaque fichier (`envois_manuels_pieces`, jamais le nom ni les octets). Le passage n'envoie que ces fichiers, pour cette réponse ; une pièce
   ajoutée à la main dans Gmail reste refusée. Un document retiré de la liste ne change rien à une réponse qui attend.
 - **Gros messages** : au-delà de 2 Mo, brouillon et envoi passent par l'adresse `/upload` de Gmail (35 Mo documentés) ; en dessous, rien ne change.
+
+## Facture demandée : préparée, un clic pour l'envoyer (`FACTURE-PREPAREE-1228`, 2026-12-28)
+
+Brow.X, sur #19988 : « pourquoi le service n'a pas pu le faire automatiquement alors que la demande est simple, avec toutes les infos fournies ».
+
+- **Cause** : une facture corrigée était toujours à remplir à la main, et les deux lectures se partageaient entre « facture » et « modification ».
+- **Règle** : la demande porte l'étiquette « facture », attend l'équipe et n'a qu'une commande, jamais trouvée par la seule adresse : la facture est cochée, la réponse type (T197) est posée et la correction (nom, société, adresse, TVA) se
+  remplit d'après le message, à l'ouverture du formulaire. Chaque valeur figure dans le message, sinon elle n'est pas reprise.
+- **Reste** : une personne relit et envoie. L'envoi sans clic est une décision de Simon.

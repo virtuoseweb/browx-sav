@@ -74,6 +74,25 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
     startTransition(() => lancerIa(f));
   };
 
+  // FACTURE-PREPAREE-1228 (#19988) : facture cochée d'avance : la correction qu'elle demande se remplit seule, une fois, quand le formulaire s'ouvre à l'écran (jamais pour une
+  // page seulement parcourue). La personne relit, ouvre le PDF et envoie en un clic.
+  const demande = useRef(false);
+  const facturePreparee = dejaCoches.includes('facture') && commandes.length > 0;
+  useEffect(() => {
+    const e = racine.current;
+    if (!facturePreparee || e === null || typeof IntersectionObserver === 'undefined') return;
+    const o = new IntersectionObserver((vus) => {
+      if (demande.current || !vus.some((v) => v.isIntersecting)) return;
+      demande.current = true;
+      o.disconnect();
+      const f = new FormData();
+      f.set('dossier', String(dossierId));
+      startTransition(() => lancerIa(f));
+    });
+    o.observe(e);
+    return () => o.disconnect();
+  }, [facturePreparee, dossierId, lancerIa]);
+
   const url = (type: Type): string => {
     const q = new URLSearchParams({ commande, type });
     if (type === 'facture' || type === 'recu') for (const [k, v] of Object.entries(corr)) if (v.trim() !== '') q.set(k, v.trim());

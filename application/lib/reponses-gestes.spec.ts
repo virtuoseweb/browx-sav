@@ -31,6 +31,9 @@ describe('réponse type d’un geste', () => {
     assert.equal(gesteADire({ gestes: [], sujet: 'facture' }), 'facture');
     assert.equal(gesteADire({ gestes: ['remboursement'], sujet: 'facture' }), null);
     assert.equal(gesteADire({ gestes: [], sujet: 'autre_sav' }), null);
+    // FACTURE-PREPAREE-1228 (#19988) : une lecture disait « facture », l'autre « modification ».
+    assert.equal(gesteADire({ gestes: [], sujet: 'modification', etiquettes: ['modification', 'facture'] }), 'facture');
+    assert.equal(gesteADire({ gestes: ['annulation'], sujet: 'facture', etiquettes: ['facture'] }), 'annulation');
   });
 });
 
