@@ -160,7 +160,7 @@ describe('JUSTIFICATIFS-SUITE-1225', () => {
 
 describe('GESTES-REELS-1225', () => {
   const s = (motif: string): Sortie => ({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif, regle: 'x', actions: [], diagnostic: { etape: 'x', numeroRetenu: N, numeroFaible: false, numerosStricts: [N] } }) as unknown as Sortie;
-  const dire = (texte: string, c: Partial<CommandeLue> = {}): Entree => e(c, { messages: [{ texte, recuLe: '2026-11-13T09:00:00+01:00' }] as Entree['messages'] });
+  const dire = (texte: string, c: Partial<CommandeLue> = {}): Entree => e(c, { messages: [{ texte, recuLe: '2026-11-13T09:00:00+01:00' }] as Entree['messages'], historiqueLu: true });
   it('article manquant prouvé par les colis : renvoi à confirmer ; seulement nommé, ou remboursement demandé : rien', () => {
     const livree = { etat: 90, etatsColis: [90], fulfillment: 'FULFILLED', expedieeIlYaJours: 5 } as Partial<CommandeLue>;
     const manque = { ...livree, manque: [{ sku: 'ABC-1', quantite: 1 }] } as Partial<CommandeLue>;
@@ -184,6 +184,7 @@ describe('GESTES-REELS-1225', () => {
     assert.equal(autre(1), null, 'laquelle ?');
     assert.equal(autre(1, 'Cancelen mi pedido 15432, por favor.')?.commande, '#15432', 'n° écrit');
     for (const etat of [6, 90]) assert.equal(autre(etat)?.commande, '#15432', `l'autre est annulée ou livrée (${etat})`);
+    assert.equal(gesteAConfirmerDeDecision({ ...dire(texte, prete), historiqueLu: false }, s('langue_non_concordante'), 'annulation', 'annulation'), null, 'historique illisible, aucun n° écrit');
     // Ce qui exige une personne, quel que soit l'avis de l'IA.
     const lecture = { intention: 'annulation', sousType: null, numero: null, langue: 'es', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [], articlesCites: [], passages: [] } as unknown as NonNullable<Entree['A']>;
     const e0 = { ...dire(texte, prete), A: lecture, B: lecture };
@@ -191,6 +192,11 @@ describe('GESTES-REELS-1225', () => {
     for (const motif of ['veto_sante', 'consigne_ia', 'piece_jointe_inattendue', 'mixed', 'fil_humain']) assert.equal(annulationReserveeAUnePersonne(e0, s(motif)), true, motif);
     assert.equal(annulationReserveeAUnePersonne({ ...e0, piecesJointes: 1 }, s('veto_autoErreur')), true, 'pièce jointe');
     assert.equal(annulationReserveeAUnePersonne({ ...e0, A: { ...lecture, instructionDetectee: true } }, s('veto_autoErreur')), true, 'consigne détectée');
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, A: { ...lecture, signaux: ['sante'] } }, s('veto_autoErreur')), true, 'santé');
+    for (const t of ['Annulez ma commande 15432, c\'est une arnaque, je porte plainte.', 'Annulez ma commande 15432 ou je saisis un avocat.', 'Annulez ma commande 15432, le produit m\'a brûlé la peau.']) {
+      assert.equal(annulationReserveeAUnePersonne({ ...dire(t, prete), A: lecture, B: lecture }, s('veto_autoErreur')), true, t);
+    }
+    assert.equal(annulationReserveeAUnePersonne({ ...dire('Bonjour, je souhaite annuler ma commande 15432 et être remboursée.', prete), A: lecture, B: lecture }, s('remboursement_demande')), false);
     assert.equal(annulationReserveeAUnePersonne({ ...e0, B: null }, s('veto_autoErreur')), true, 'une seule lecture');
     // RETOUR-COLIS-PRET-1228 : colis prêt, pas parti : Futurlog n'annule plus, il propose le retour. Fiche « retour » à confirmer.
     const colis = { etat: 30, colise: true, etatsColis: [35], expedieeIlYaJours: null } as Partial<CommandeLue>;

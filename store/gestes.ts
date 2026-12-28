@@ -281,10 +281,11 @@ export async function gestesAExecuter(db: Lecteur): Promise<GesteAExecuter[]> {
 // gestes_traces refuse). Commencé = étape différente de la première, ticket réservé, constat posé ou intention d'appel écrite (intentions_action
 // `geste:<id>:…`) : il ne revient jamais en arrière. Rend vrai si la ligne a changé.
 // H13, fin : `motif` (facultatif) dit pourquoi une fiche automatique attend un clic (plafond vide, atteint, valeur inconnue).
-export async function rendreGesteAConfirmer(db: Pick<Db, 'update'>, id: number, etapeInitiale: EtapeGeste, motif?: MotifAttente): Promise<boolean> {
+// `sansClic` : seulement une fiche que personne n'a cliquée (un clic donné entre-temps n'est jamais effacé).
+export async function rendreGesteAConfirmer(db: Pick<Db, 'update'>, id: number, etapeInitiale: EtapeGeste, motif?: MotifAttente, sansClic = false): Promise<boolean> {
   const r = await db.update(gestes).set({ etat: 'a_confirmer', confirmePar: null, confirmeLe: null, ...(motif === undefined ? {} : { motifAttente: motif }) })
     .where(and(eq(gestes.id, id), eq(gestes.etat, 'confirme'), eq(gestes.simule, false), eq(gestes.etape, etapeInitiale), isNull(gestes.ticketId),
-      isNull(gestes.constat), sql`not exists (select 1 from intentions_action i where i.type like ${`geste:${id}:%`})`))
+      isNull(gestes.constat), ...(sansClic ? [isNull(gestes.confirmePar)] : []), sql`not exists (select 1 from intentions_action i where i.type like ${`geste:${id}:%`})`))
     .returning({ id: gestes.id });
   return r.length > 0;
 }

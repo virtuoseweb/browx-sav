@@ -400,7 +400,7 @@ export interface OptionsEcriture {
   // juste avant la demande à Futurlog. Absent (passage d'une seule conversation, tests d'avant) : un clic.
   annulationSansClic?: {
     permise(d: { commande: string; filId: string; messages: readonly string[]; strict: boolean }): Promise<'permise' | ObstacleAnnulation | 'doute' | 'en_echec'>;
-    obstacle(d: { commande: string; filId: string }): Promise<ObstacleAnnulation | null>;
+    obstacle(d: { commande: string; filId: string; demandeeLe?: Date }): Promise<ObstacleAnnulation | null>;
   };
   // K8 (H13, fin, §3.2) : réponse tirée de la base en position automatique, à la place de T15. Absent (tests d'avant) : rien n'est tenté, T15 part
   // comme avant (compte `base_auto_absent`). Le branchement réel (ecritureReelle) le pose avec le client Claude du service, ou null sans clé.
@@ -521,7 +521,7 @@ export interface DepotGestes {
   aExecuter(): Promise<GesteAExecuter[]>;
   reglages(type: TypeGeste): Promise<ReglagesGeste>; // relus juste avant chaque geste, jamais gardés
   conversationGelee(dossierId: number): Promise<boolean>;
-  rendreAConfirmer(id: number, etapeInitiale: EtapeGeste): Promise<boolean>;
+  rendreAConfirmer(id: number, etapeInitiale: EtapeGeste, sansClic?: boolean): Promise<boolean>;
   reserverTicket(g: { id: number; etape: EtapeGeste; filId: string }, ligne: { decisionId: number; commande: string; codeAction: 'F6' | 'F7' | 'F9'; modeleEmpreinte: string }): Promise<ReservationTicketGeste>;
   // F9-TICKET-RETOUR-1202 : un retour de la commande est déjà annoncé chez Futurlog (`retours_futurlog`, relevé des passages). Absente (doublure) : non relu, le
   // geste « retour » est clos sans appel (`retour_non_relu`), jamais un ticket sur une lecture manquante.
@@ -2503,8 +2503,17 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const obstacle = await o.annulationSansClic?.obstacle({ commande: geste.commande, filId: geste.filId }).catch(() => 'en_echec' as const);
       if (obstacle !== null) {
         compter(`geste_annulation_${obstacle ?? 'sans_controle'}`);
-        if (await g.depot.rendreAConfirmer(geste.id, 'ticket_f6')) await lever(exceptionGeste(geste, 'annulation_a_confirmer'));
+        if (await g.depot.rendreAConfirmer(geste.id, 'ticket_f6', true)) await lever(exceptionGeste(geste, 'annulation_a_confirmer'));
         return;
+      }
+    }
+    // Futurlog a annulé, reste Shopify, et personne n'a cliqué : la cliente a écrit depuis, ou l'équipe tient la conversation : une personne annule dans Shopify, prévenue.
+    if (etape === 'ordercancel_apres_f6' && geste.confirmePar === null && geste.type === 'annulation' && r.preuves.ordercancel) {
+      if (!apresDecisions) return void compter('geste_annulation_attend_les_decisions');
+      const obstacle = await o.annulationSansClic?.obstacle({ commande: geste.commande, filId: geste.filId, demandeeLe: geste.creeLe }).catch(() => 'en_echec' as const);
+      if (obstacle !== null) {
+        compter(`geste_annulation_shopify_${obstacle ?? 'sans_controle'}`);
+        return issueGeste(g, geste, { apres: etapeSuivante(etape, 'sans_preuve'), exception: exceptionGeste(geste, 'annulation_a_confirmer') });
       }
     }
     // 5. Faits relus juste avant l'appel (§8.2), puis la règle pure.
@@ -4001,7 +4010,7 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
     async conversationGelee(dossierId) {
       return (await lireConversation(db, dossierId))?.etat.gelee ?? false;
     },
-    rendreAConfirmer: (id, initiale) => rendreGesteAConfirmer(db, id, initiale),
+    rendreAConfirmer: (id, initiale, sansClic) => rendreGesteAConfirmer(db, id, initiale, undefined, sansClic),
     reserverTicket: (g, ligne) => reserverTicketGeste(db, g, { ...ligne, passageId }),
     retourAnnonce: (commande) => retourAnnonce(db, commande),
     ticket: (id) => ticketDuGeste(db, id),

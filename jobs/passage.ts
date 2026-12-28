@@ -3171,7 +3171,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // Réunion du 21/12 (dossier resté 1 h 30 « en cours d'envoi ») : un message de l'équipe écrit PENDANT ce passage (son passage `manuels` a trouvé le
         // verrou pris et s'est arrêté) part maintenant, pas au créneau suivant. Mêmes contrôles (executerUnManuel : fil relu, jamais deux réponses).
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterManuels();
-        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes({ apresDecisions: true });
+        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes({ apresDecisions: bilan.reussi }); // lecture partielle : un « finalement je la garde » a pu échapper, aucune annulation sans clic
         // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog restés en attente (passage `manuels` arrêté par le verrou), mêmes passages que les gestes.
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterTicketsManuels?.();
         // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, jobs/actions.ts relancerFuturlog) : après les décisions, donc après la lecture des

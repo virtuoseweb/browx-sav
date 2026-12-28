@@ -1412,6 +1412,31 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
       sansClic = SANS_OBSTACLE;
     }
   });
+  it('ANNULATION-AUTO-1228 : Futurlog a annulé, puis la cliente écrit : Shopify n\'est pas touché, une personne prévenue ; sans nouveau message, le service annule', async () => {
+    for (const nouveau of [true, false]) {
+      await base.sql`truncate gestes, tickets, intentions_action restart identity cascade`;
+      await base.sql`delete from decisions where message_gmail like 'geste:%'`;
+      await reglages(OUVERT_AUTO);
+      decorH13();
+      appels = [];
+      const id = await annulation(true);
+      await base.sql`update gestes set etape = 'ordercancel_apres_f6', cree_le = now() - interval '1 hour' where id = ${id}`;
+      await base.sql`update fils set dernier_auteur = 'cliente', dernier_message_le = now() - ${nouveau ? '10 minutes' : '2 hours'}::interval where id = ${FIL}`;
+      suivi = { etats: [6], colise: false, colis: [] };
+      sansClic = annulationSansClicReelle(base.db, null, passageId, VITE);
+      try {
+        const e = ecriture('envoi');
+        await e.traiterGestes();
+        assert.equal(appels.includes('annuler'), !nouveau, nouveau ? 'orderCancel retenu' : 'orderCancel appelé');
+        if (nouveau) {
+          assert.equal(await gesteA(id), 'confirme:annulation_shopify_main');
+          assert.deepEqual(await exceptionsH13(), ['geste_annulation_a_confirmer']);
+        }
+      } finally {
+        sansClic = SANS_OBSTACLE;
+      }
+    }
+  });
   it('ANNULATION-AUTO-1228 : colis préparé entre-temps : aucun ticket d\'annulation, une personne reprend', async () => {
     await reglages(OUVERT_AUTO);
     decorH13();

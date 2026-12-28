@@ -588,7 +588,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_renvoi_manque_sans_dossier: 'Article manquant prouvé, demande introuvable : à vous de répondre à la cliente',
   geste_renvoi_manque_deja_ouvert: 'Article manquant prouvé, une action est déjà ouverte : à vous de répondre à la cliente',
   geste_trop_tard: 'Trop tard chez Futurlog : à vous de répondre à la cliente',
-  geste_annulation_a_confirmer: 'Annulation à relire avant de cliquer : la cliente, l’équipe ou Futurlog a écrit entre-temps',
+  geste_annulation_a_confirmer: 'Annulation à relire avant d’aller plus loin : la cliente, l’équipe ou Futurlog a écrit entre-temps',
   // Relances Futurlog (décision de Brow.X du 2026-11-30) : la relance ne repart plus, l'équipe regarde.
   relance_futurlog_ambigue: 'Une relance à Futurlog n’a peut-être pas abouti : vérifiez dans MyFuturLog',
   relance_futurlog_refusee: 'Futurlog a refusé la relance : à vous de relancer à la main',
