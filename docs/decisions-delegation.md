@@ -2146,3 +2146,11 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
 - **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
   demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
 - **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.
+
+## Attestation jointe par l'équipe (`ATTESTATION-EQUIPE-1228`, 2026-12-28)
+
+Signalé par Brow.X : « ma réponse ne s'envoie pas » (826, commande #19618 ; 926, #19451).
+
+- **Cause** : depuis le 23/12 l'application propose de joindre une attestation vierge, mais le passage qui envoie n'admettait que les factures et documents de commande. Quatre réponses annulées les 27 et 28/12
+  (`brouillon_piece_inconnue`), aucune attestation jointe par l'équipe n'est jamais partie.
+- **Règle** (`jobs/pieces-manuel.ts documentAdmis`) : la même fonction juge le document quand l'équipe clique et quand il part. Une attestation passe si elle est la nôtre, à l'octet près. Un test envoie chaque document proposé.

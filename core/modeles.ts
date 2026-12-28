@@ -146,6 +146,11 @@ export function pieceAttestation(nom: string, dossier: URL = DOSSIER_MODELES): P
   return piece(nom, dossier);
 }
 
+// ATTESTATION-EQUIPE-1228 : pièce relue dans un brouillon de l'équipe : une de nos attestations vierges, octet pour octet.
+export const estAttestationVierge = (nom: string, octets: Uint8Array): boolean =>
+  Object.hasOwn(EMPREINTES, nom) && createHash('sha256').update(octets).digest('hex') === EMPREINTES[nom];
+export const nomDAttestation = (nom: string): boolean => Object.hasOwn(EMPREINTES, nom);
+
 // Table de docs/flux-livre-non-recu.md §5 (réunion Brow.X du 2026-11-30) : GLS son formulaire, DPD le sien (confirmé), Mondial Relay et les autres
 // transporteurs connus l'attestation générique (« tous les transporteurs, exception GLS / DPD »). Plusieurs colis : permis seulement si `transporteur`
 // est le code commun à tous les colis (null sinon) ; que tous soient livrés est jugé par le routeur, qui seul voit les états. Code inconnu ou absent,

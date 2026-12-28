@@ -1,6 +1,9 @@
 // Documents joints à un message de l'équipe (FACTURES-1219) : l'application fabrique le PDF de la commande (facture, avoir…) et le joint au
 // brouillon manuel ; le passage, au moment d'envoyer, relit le brouillon et reprend ces pièces telles quelles. Seuls les documents de
 // l'application passent : un nom de la liste fermée, un PDF (signature %PDF-), 5 Mo au plus. Toute autre pièce refuse l'envoi (l'équipe relit).
+// ATTESTATION-EQUIPE-1228 (demandes 826 et 926) : les attestations vierges que l'application propose de joindre depuis le 2026-12-23 étaient refusées ici, et la réponse
+// de l'équipe annulée. Elles passent, à l'octet près (core/modeles.ts EMPREINTES). Tout document proposé par l'application est admis ici : égalité testée (pieces-manuel.test.ts).
+import { estAttestationVierge, nomDAttestation } from '../core/modeles.ts';
 import type { PieceBrouillon } from '../connectors/gmail-brouillons.ts';
 import type { MessageGmail } from '../connectors/gmail.ts';
 
@@ -9,6 +12,10 @@ export const DOCUMENT_MAX_OCTETS = 5 * 1024 * 1024;
 export const DOCUMENTS_MAX = 5;
 
 const estPdf = (o: Uint8Array): boolean => o.length > 5 && o[0] === 0x25 && o[1] === 0x50 && o[2] === 0x44 && o[3] === 0x46 && o[4] === 0x2d;
+
+// Même règle à la demande (application/lib/envoi-manuel.ts) et à l'envoi : un document que le passage refuserait est dit tout de suite à l'équipe.
+export const documentAdmis = (nom: string, contenu: Uint8Array): boolean =>
+  estPdf(contenu) && contenu.length <= DOCUMENT_MAX_OCTETS && (nomDAttestation(nom) ? estAttestationVierge(nom, contenu) : NOM_DOCUMENT.test(nom));
 
 // Rend les pièces à joindre, ou la raison du refus (code court, pour annuler la ligne).
 export async function piecesDuManuel(
@@ -21,14 +28,14 @@ export async function piecesDuManuel(
   if (lire === undefined) return { ok: false, raison: 'brouillon_piece_illisible' };
   const rendues: PieceBrouillon[] = [];
   for (const p of pieces) {
-    if (!NOM_DOCUMENT.test(p.nom) || p.emailJoint || p.attachmentId === null) return { ok: false, raison: 'brouillon_piece_inconnue' };
+    if (!(NOM_DOCUMENT.test(p.nom) || nomDAttestation(p.nom)) || p.emailJoint || p.attachmentId === null) return { ok: false, raison: 'brouillon_piece_inconnue' };
     let contenu: Uint8Array;
     try {
       contenu = await lire(brouillon.id, p.attachmentId, DOCUMENT_MAX_OCTETS);
     } catch {
       return { ok: false, raison: 'brouillon_piece_illisible' };
     }
-    if (!estPdf(contenu)) return { ok: false, raison: 'brouillon_piece_inconnue' };
+    if (!documentAdmis(p.nom, contenu)) return { ok: false, raison: 'brouillon_piece_inconnue' };
     rendues.push({ nom: p.nom, type: 'application/pdf', contenu });
   }
   return { ok: true, pieces: rendues };

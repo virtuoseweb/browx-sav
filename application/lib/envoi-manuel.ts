@@ -16,6 +16,7 @@ import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
 import { controlerFilManuel, sansBrouillons } from '../../jobs/envoi-manuel.ts';
+import { DOCUMENTS_MAX, documentAdmis } from '../../jobs/pieces-manuel.ts';
 import { relireFreres } from '../../jobs/freres-gmail.ts';
 import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel, requeteEnvoisAutoEnAttenteDuFil, requeteRemplacerEnvoiAuto } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
@@ -229,6 +230,8 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
       return refus('attestation_indisponible', cle);
     }
   }
+  // ATTESTATION-EQUIPE-1228 : ce que le passage refuserait est refusé ici, avant d'écrire : l'équipe le voit tout de suite.
+  if (pieces.length > DOCUMENTS_MAX || pieces.some((p) => !documentAdmis(p.nom, p.contenu))) return refus('attestation_indisponible', 'piece_refusee');
   if (remplace && !(await d.annulerAuto?.(q.filId))) return refus('reponse_automatique_en_attente'); // prise par un passage entre-temps : elle part
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({

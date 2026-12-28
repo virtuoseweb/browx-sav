@@ -201,7 +201,7 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     const documents = [{ numero: '#19749', type: 'facture' as const, correction: { societe: 'Institut SAS' } }];
     assert.deepEqual(await preparerEnvoiManuel(d, avec(null), { ...q, documents }), { issue: 'refus', code: 'facture_indisponible', detail: '#19749' });
     assert.deepEqual([d.lignes.length, appels.filter((a) => /\/drafts$/.test(a.url)).length], [0, 0]);
-    assert.equal((await preparerEnvoiManuel(d, avec(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])), { ...q, documents })).issue, 'accepte');
+    assert.equal((await preparerEnvoiManuel(d, avec(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), { ...q, documents })).issue, 'accepte');
     const creation = appels.find((a) => a.init.method === 'POST' && /\/drafts$/.test(a.url))!;
     const brut = Buffer.from((JSON.parse(String(creation.init.body)) as { message: { raw: string } }).message.raw, 'base64url').toString('utf8');
     assert.match(brut, /Content-Type: multipart\/mixed/);
