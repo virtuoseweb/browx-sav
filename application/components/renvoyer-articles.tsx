@@ -51,7 +51,19 @@ export function RenvoyerArticles({ dossierId, constats, suite, bornes, commandes
   const [recherche, setRecherche] = useState('');
   const [trouves, setTrouves] = useState<{ etat: 'repos' | 'cherche' | 'panne' } | { etat: 'ok'; articles: ArticleRenvoi[] }>({ etat: 'repos' });
   const message = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (etat.version > 0) { message.current?.focus(); setMalgre(false); if (etat.statut === 'ok') setConfirme(false); } }, [etat]);
+  useEffect(() => {
+    if (etat.version === 0) return;
+    setMalgre(false);
+    if (etat.statut === 'ok') setConfirme(false);
+    // Un article refusé est au-dessus des boutons, souvent hors de l'écran : le curseur y va ; sinon au message.
+    const fautif = Object.keys(etat.erreurs).length === 0 ? null : message.current?.closest('form')?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    (fautif ?? message.current)?.focus();
+  }, [etat]);
+  // « Écrire une référence » : la personne tape tout de suite.
+  const derniere = lignes.at(-1);
+  const vide = useRef<HTMLInputElement>(null);
+  const cleLibre = derniere?.genre === 'libre' && derniere.cle >= 1000 ? derniere.cle : null;
+  useEffect(() => { if (cleLibre !== null) vide.current?.focus(); }, [cleLibre]);
 
   const commande = commandes.find((c) => c.numero === numero);
   const changer = (cle: number, p: Partial<Ligne>) => setLignes((l) => l.map((x) => (x.cle === cle ? { ...x, ...p } : x)));
@@ -119,7 +131,7 @@ export function RenvoyerArticles({ dossierId, constats, suite, bornes, commandes
                   <li key={l.cle} className="dm-renvoi-ligne" data-ligne-renvoi={l.genre} data-garde={l.garde ? '' : undefined}>
                     {l.genre === 'libre' ? (
                       <label className="champ-etiquete dm-renvoi-nom"><span className="dm-etiquette">{RENVOI.reference}</span>
-                        <input name="sku" className="champ" maxLength={80} value={l.sku} onChange={(e) => changer(l.cle, { sku: e.target.value })} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                        <input ref={l.cle === cleLibre ? vide : undefined} name="sku" className="champ" maxLength={80} value={l.sku} onChange={(e) => changer(l.cle, { sku: e.target.value })} autoCapitalize="characters" autoComplete="off" spellCheck={false}
                           aria-invalid={erreur !== undefined} aria-describedby={erreur === undefined ? undefined : idErreur} />
                       </label>
                     ) : (
