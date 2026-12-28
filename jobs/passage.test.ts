@@ -1619,13 +1619,13 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.match(main, /executerPassage\([^;]*\bmode, modesFlux, apresDecision,/);
     // Lot L6 : l'objet d'écriture existe dans tout mode non rejeu (les envois manuels partent quel que soit le mode), jamais en rejeu ; les envois
     // automatiques (debutDePassage, executerDusSousControle) restent réservés au mode envoi ; hors envoi, seuls les envois manuels sont traités.
-    assert.match(main, /ecriture = rejeu === null \? await d\.ecriture\(base\.db, config, mode, \{ passageId, versionRouteur \}, d\.claude\(config\)\) : null;/);
+    assert.match(main, /ecriture = rejeu === null \? await d\.ecriture\(base\.db, config, mode, \{ passageId, versionRouteur, uneConversation: filCible !== null \}, d\.claude\(config\)\) : null;/);
     // Lot L7a : les étapes viennent de planDuPassage (testé à part) : debut 'envoi' en mode envoi, 'manuels' sinon, 'rien' pour le passage fil.
     assert.match(main, /const plan = planDuPassage\(choix, mode, rejeu\);/);
     assert.match(main, /if \(ecriture !== null && plan\.debut === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
     // Revue de H13 : en `manuels`, les actions laissées en cours par un passage mort sont reprises AVANT tout geste (jobs/actions.ts reconcilierGestes).
     assert.match(main, /else if \(ecriture !== null && plan\.debut === 'manuels'\) \{\s*(\/\/[^\n]*\n\s*)?await ecriture\.reconcilierGestes\?\.\(\);\s*await ecriture\.traiterManuels\(\);\s*await ecriture\.traiterGestes\(\);/);
-    assert.match(main, /if \(ecriture !== null && \(plan\.debut === 'envoi' \|\| plan\.debut === 'manuels'\)\) await ecriture\.traiterGestes\(\);/, 'gestes repris après les envois dus, jamais en passage fil ni campagne');
+    assert.match(main, /if \(ecriture !== null && \(plan\.debut === 'envoi' \|\| plan\.debut === 'manuels'\)\) await ecriture\.traiterGestes\(\{ apresDecisions: true \}\);/, 'gestes repris après les envois dus, jamais en passage fil ni campagne');
     assert.match(main, /if \(ecriture !== null && plan\.dusApres\) ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
     assert.match(main, /const filsManuels = rejeu === null \? filsBloques\(await requeteFilsManuelsEnAttente\(/);
     assert.match(main, /executerPassage\([^;]*\bapresDecision, rejeu, filsManuels,/);

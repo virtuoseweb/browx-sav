@@ -12,6 +12,7 @@ import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
 import { lexiqueAdresse, manqueRenvoyable, renvoiContredit } from './route.ts';
 import { extraireTva } from './tva.ts';
 import { motsPlies } from './connaissance-controle.ts';
+import { lire } from './route/lexiques.ts';
 import type { CommandeLue, Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
@@ -170,7 +171,18 @@ function commandeDeLAnnulation(entree: Entree, s: Sortie, intentionA: string | n
   const c = numero === null ? undefined : entree.commandes[numero];
   if (numero === null || c === undefined || !(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
   if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant || c.renvoi === true) return null;
+  // Deux commandes ouvertes et aucun n° écrit : on ne sait pas laquelle annuler, jamais une fiche sur la seule que nous avons lue.
+  const ecrite = new RegExp(`(?<!\\d)${numero.replace(/\D/g, '')}(?!\\d)`).test([entree.objet, ...entree.messages.map((m) => m.texte)].join('\n'));
+  if (!ecrite && entree.autresCommandes.some((a) => a.numero !== numero && a.etat !== 6 && a.etat !== 90)) return null;
   return c.fulfillment === 'UNFULFILLED' && c.statutFinancier === 'PAID' && c.etatRelu ? { numero, c } : null;
+}
+// ANNULATION-AUTO-1228 : ce qui exige une personne quel que soit l'avis de l'IA. Sorties admises : la conclusion du vocabulaire fermé, « par erreur », une autre langue que celles lues, et
+// un remboursement demandé avec l'annulation. Toute autre (pièce jointe, santé, consigne, plainte…) : un clic.
+const MOTIFS_SANS_CLIC: readonly string[] = ['intention_annulation_sans_flux', 'veto_autoErreur', 'langue_non_concordante', 'remboursement_demande'];
+export function annulationReserveeAUnePersonne(entree: Entree, s: Sortie): boolean {
+  const texte = [entree.objet, ...entree.messages.map((m) => m.texte)].join('\n');
+  return !MOTIFS_SANS_CLIC.includes(sortieDuRouteurSeul(s).motif) || entree.piecesJointes > 0 || entree.pieces !== undefined || entree.texteMasque.trim() !== '' || lire(texte).signaux.has('sante')
+    || [entree.A, entree.B].some((x) => x === null || x.instructionDetectee || x.mixed || x.signaux.includes('sante'));
 }
 function annulationProuvee(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): string | null {
   const l = commandeDeLAnnulation(entree, s, intentionA, intentionB);

@@ -1,7 +1,7 @@
 // TICKET-SERVICE-1225, COLIS-FERME-1225, ATTENTE-REPETEE-1225, DEJA-DIT-1225, GESTES-REELS-1225 : noms, numéros et textes inventés.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { gesteAConfirmerDeDecision } from './preparation.ts';
+import { annulationReserveeAUnePersonne, gesteAConfirmerDeDecision } from './preparation.ts';
 import { EN_TETE_AILLEURS, attenteRepetee, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit, suiteDuService } from './redaction.ts';
 import type { FaitRedaction } from './redaction.ts';
 import { IMMOBILE_N_JO, NON_ENLEVE_N_JO } from './route.ts';
@@ -179,6 +179,19 @@ describe('GESTES-REELS-1225', () => {
     const deux = { ...s('veto_autoErreur') } as Sortie;
     deux.diagnostic = { ...deux.diagnostic, numerosStricts: [N, '#99999'] };
     assert.equal(gesteAConfirmerDeDecision(dire(texte, prete), deux, 'annulation', 'annulation'), null, 'deux commandes citées');
+    // Relecture de la PR 118 : deux commandes ouvertes, aucun n° écrit : jamais une fiche sur la seule que nous avons lue.
+    const autre = (etat: number, t = texte) => gesteAConfirmerDeDecision({ ...dire(t, prete), autresCommandes: [{ numero: '#15440', etat, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }] }, s('langue_non_concordante'), 'annulation', 'annulation');
+    assert.equal(autre(1), null, 'laquelle ?');
+    assert.equal(autre(1, 'Cancelen mi pedido 15432, por favor.')?.commande, '#15432', 'n° écrit');
+    for (const etat of [6, 90]) assert.equal(autre(etat)?.commande, '#15432', `l'autre est annulée ou livrée (${etat})`);
+    // Ce qui exige une personne, quel que soit l'avis de l'IA.
+    const lecture = { intention: 'annulation', sousType: null, numero: null, langue: 'es', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [], articlesCites: [], passages: [] } as unknown as NonNullable<Entree['A']>;
+    const e0 = { ...dire(texte, prete), A: lecture, B: lecture };
+    assert.equal(annulationReserveeAUnePersonne(e0, s('veto_autoErreur')), false);
+    for (const motif of ['veto_sante', 'consigne_ia', 'piece_jointe_inattendue', 'mixed', 'fil_humain']) assert.equal(annulationReserveeAUnePersonne(e0, s(motif)), true, motif);
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, piecesJointes: 1 }, s('veto_autoErreur')), true, 'pièce jointe');
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, A: { ...lecture, instructionDetectee: true } }, s('veto_autoErreur')), true, 'consigne détectée');
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, B: null }, s('veto_autoErreur')), true, 'une seule lecture');
     // RETOUR-COLIS-PRET-1228 : colis prêt, pas parti : Futurlog n'annule plus, il propose le retour. Fiche « retour » à confirmer.
     const colis = { etat: 30, colise: true, etatsColis: [35], expedieeIlYaJours: null } as Partial<CommandeLue>;
     assert.deepEqual(juger(colis), { type: 'retour', commande: '#15432', voie: 'ticket_f9' });

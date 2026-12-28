@@ -340,6 +340,9 @@ export function sujetDeSuite(precedentCode: string | null, evenement: string): s
   if (i <= 0 || !TYPES_SUITE.includes(type)) return null;
   const cle = cleEvenement(type, evenement.slice(i + 1)); // lève sur une référence invalide
   if (ANNONCES_ROUTEUR.includes(precedentCode)) return cle;
+  // SUITE-GESTE-1228 (relecture de la PR 118) : l'IA a déjà répondu au message (« nous étudions votre demande »), puis une personne a cliqué : « nous avons demandé le retour » ou
+  // « l'annulation est transmise » est la suite que la fiche promet. Sans cela la cliente n'apprenait jamais ce qui était fait. Une fois par geste (sujet unique).
+  if (precedentCode === 'REDACTION' && type === 'modification_confirmee') return cle;
   const precedent = MODELES_CATALOGUE.find((m) => m.code === precedentCode);
   if (precedent === undefined || (precedent.role !== 'attente' && precedent.role !== 'confirmation')) return null;
   return precedent.attenteDe === 'futurlog' || precedent.attenteDe === 'evenement' ? cle : null;

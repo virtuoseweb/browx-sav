@@ -588,6 +588,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_renvoi_manque_sans_dossier: 'Article manquant prouvé, demande introuvable : à vous de répondre à la cliente',
   geste_renvoi_manque_deja_ouvert: 'Article manquant prouvé, une action est déjà ouverte : à vous de répondre à la cliente',
   geste_trop_tard: 'Trop tard chez Futurlog : à vous de répondre à la cliente',
+  geste_annulation_a_confirmer: 'Annulation à relire avant de cliquer : la cliente, l’équipe ou Futurlog a écrit entre-temps',
   // Relances Futurlog (décision de Brow.X du 2026-11-30) : la relance ne repart plus, l'équipe regarde.
   relance_futurlog_ambigue: 'Une relance à Futurlog n’a peut-être pas abouti : vérifiez dans MyFuturLog',
   relance_futurlog_refusee: 'Futurlog a refusé la relance : à vous de relancer à la main',
@@ -2452,7 +2453,7 @@ export const GESTE = {
     adresse: 'La cliente demande à changer l’adresse de livraison.',
     renvoi: 'Un renvoi gratuit est préparé pour cette commande.',
     tva: 'La cliente donne son numéro de TVA pour la facture : seul ce numéro est ajouté à la commande.',
-    retour: 'La cliente veut annuler, mais le colis est déjà parti : le service demande son retour à Futurlog.',
+    retour: 'La cliente veut annuler, mais le colis est déjà prêt ou parti : Futurlog ne peut plus l’arrêter, seulement le faire revenir.',
   },
   // État Futurlog lu à la préparation (la voie en vient), avec son heure : jamais présenté comme lu à l'instant.
   situation: {
@@ -2460,7 +2461,7 @@ export const GESTE = {
     ticket_f7: (le: string) => `À la préparation, ${le}, la commande n’était pas encore en préparation chez Futurlog.`,
     ordercreate: (_le: string) => 'Le renvoi part à la même adresse que la commande d’origine.',
     orderupdate: (_le: string) => 'La commande n’a pas encore de numéro de TVA dans Shopify.',
-    ticket_f9: (le: string) => `À la préparation, ${le}, le colis était déjà parti de chez Futurlog : il ne peut plus être arrêté, seulement revenir.`,
+    ticket_f9: (le: string) => `À la préparation, ${le}, le colis était déjà prêt ou parti chez Futurlog : il ne peut plus être arrêté, seulement revenir.`,
   },
   ceQueJeVaisFaire: 'Ce que je vais faire',
   etapes: {

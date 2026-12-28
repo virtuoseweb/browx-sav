@@ -68,7 +68,7 @@ import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } f
 import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondRemboursementDeValeur, preuveDeValeur, SANS_PLAFOND } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement, PlafondRemboursement } from '../core/gestes-positions.ts';
-import { gesteAConfirmerDeDecision, gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
+import { annulationReserveeAUnePersonne, gesteAConfirmerDeDecision, gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
 import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, REGLE_EQUIPE, remboursementPermis, suiteReponse } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
@@ -79,7 +79,7 @@ import { brouillonDeLaCommande, brouillonsAFaire, brouillonsCoupes, issueBrouill
 import type { BrouillonRenvoi, IssueDuBrouillon } from '../store/brouillons-renvoi.ts';
 import {
   avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, leverTicketsDuGeste, noterResultatIntention, preparerGesteReel, rejeterRenvoiMain, rendreGesteAConfirmer, reserverIntentionGeste,
-  reserverIntentionRenvoi, reserverTicketGeste, resultatIntention, ticketDuGeste, ecritDansUneAutreConversation,
+  reserverIntentionRenvoi, reserverTicketGeste, resultatIntention, ticketDuGeste,
 } from '../store/gestes.ts';
 import type { GesteAExecuter, IssueCreation as IssueCreationGeste, ReservationRenvoi, ReservationTicketGeste } from '../store/gestes.ts';
 import { retourAnnonce, variantesDesReferences } from '../store/logistique.ts';
@@ -170,6 +170,9 @@ import { MODELE_REPONSE_BASE } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, dossierDeDecision, lirePlafondsBase, lirePositionGeste, planifierLigneBase, relireReponseBaseAuto } from '../store/connaissance.ts';
 import { enregistrerAppel, lireCouts } from '../store/appels-ia.ts';
 import { annulationSansReserve, jugerAnnulation, MODELE_ANNULATION } from '../core/annulation-sure.ts';
+import type { ClassifyOptions } from '../core/classify.ts';
+import { obstacleAnnulationAuto } from '../store/annulation-auto.ts';
+import type { ObstacleAnnulation } from '../store/annulation-auto.ts';
 import { nomsDesFormules, stripQuoted } from '../core/anonymize.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
 import { createHash } from 'node:crypto';
@@ -393,8 +396,12 @@ export interface OptionsEcriture {
   // Gestes de H12 b (lot D) ; absent : traiterGestes ne fait rien (le branchement réel le pose toujours). H13 : les preuves du premier appel sont des
   // réglages relus avec la position (DepotGestes.reglages), plus jamais une option.
   gestes?: { depot: DepotGestes; outils: OutilsGestes; passageId: number };
-  // ANNULATION-AUTO-1228 : dernier contrôle d'une annulation sans clic (aucun ticket sur la commande, puis relecture par l'IA : core/annulation-sure.ts) ; absent : un clic.
-  annulationSansClic?: (d: { commande: string; messages: readonly string[]; strict: boolean }) => Promise<'permise' | 'ticket_existant' | 'doute' | 'en_echec'>;
+  // ANNULATION-AUTO-1228 : derniers contrôles d'une annulation sans clic. `permise` à la préparation (obstacles en base, puis relecture par l'IA : core/annulation-sure.ts), `obstacle`
+  // juste avant la demande à Futurlog. Absent (passage d'une seule conversation, tests d'avant) : un clic.
+  annulationSansClic?: {
+    permise(d: { commande: string; filId: string; messages: readonly string[]; strict: boolean }): Promise<'permise' | ObstacleAnnulation | 'doute' | 'en_echec'>;
+    obstacle(d: { commande: string; filId: string }): Promise<ObstacleAnnulation | null>;
+  };
   // K8 (H13, fin, §3.2) : réponse tirée de la base en position automatique, à la place de T15. Absent (tests d'avant) : rien n'est tenté, T15 part
   // comme avant (compte `base_auto_absent`). Le branchement réel (ecritureReelle) le pose avec le client Claude du service, ou null sans clé.
   reponseBase?: { depot: DepotBase & DepotBaseAuto; client: ClientEnquete | null };
@@ -515,7 +522,6 @@ export interface DepotGestes {
   reglages(type: TypeGeste): Promise<ReglagesGeste>; // relus juste avant chaque geste, jamais gardés
   conversationGelee(dossierId: number): Promise<boolean>;
   rendreAConfirmer(id: number, etapeInitiale: EtapeGeste): Promise<boolean>;
-  ecritAilleurs?(dossierId: number, filId: string): Promise<boolean>; // message plus récent dans une autre conversation de la même demande ; absent : non
   reserverTicket(g: { id: number; etape: EtapeGeste; filId: string }, ligne: { decisionId: number; commande: string; codeAction: 'F6' | 'F7' | 'F9'; modeleEmpreinte: string }): Promise<ReservationTicketGeste>;
   // F9-TICKET-RETOUR-1202 : un retour de la commande est déjà annoncé chez Futurlog (`retours_futurlog`, relevé des passages). Absente (doublure) : non relu, le
   // geste « retour » est clos sans appel (`retour_non_relu`), jamais un ticket sur une lecture manquante.
@@ -594,10 +600,10 @@ export interface OutilsGestes {
 // Réponses d'un geste : modèle, clic qui vaut « texte vu » (§8.8 : le clic du geste pour T54, le constat pour T58) et événement de suite (D10).
 interface ReponseDeGeste { code: CodeNouveau | 'T13' | 'T170' | 'T180'; vu: 'confirme' | 'constat' | 'remboursement' | 'renvoi'; evenement: (geste: number) => string | null }
 const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
-  'ticket_f6:accepte': { code: 'T54', vu: 'confirme', evenement: () => null },
+  'ticket_f6:accepte': { code: 'T54', vu: 'confirme', evenement: (id) => `modification_confirmee:${id}` }, // SUITE-GESTE-1228
   'attente_constat_f7:futurlog_fait': { code: 'T58', vu: 'constat', evenement: (id) => `modification_confirmee:${id}` },
   // F9-TICKET-RETOUR-1202 (décision 28) : T180 annonce le retour du colis ; elle ne part qu'APRÈS le ticket F9 accepté (le texte s'appuie sur ce ticket).
-  'ticket_f9:accepte': { code: 'T180', vu: 'confirme', evenement: () => null },
+  'ticket_f9:accepte': { code: 'T180', vu: 'confirme', evenement: (id) => `modification_confirmee:${id}` },
 };
 // T53 (H13, H12-T53-PLANIFICATION) : annulation remboursée ; elle part sur le fil du geste d'annulation lié à la fiche, sous la porte du remboursement
 // (« texte vu » : la fiche validée par une personne, ou « Je l'ai fait dans Shopify ») ; montant = hausse relue, jamais le montant proposé.
@@ -791,7 +797,7 @@ export interface Ecriture {
   reclamationsCampagnes?(): Promise<void>;
   // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog (nouveau ticket ou réponse), sous la porte des envois de l'équipe ; tout passage non rejeu.
   traiterTicketsManuels?(): Promise<void>;
-  traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
+  traiterGestes(p?: { apresDecisions?: boolean }): Promise<void>; // `apresDecisions` : fin d'un passage, seul moment d'une annulation sans clic ; gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
   executerDus(o?: { relances?: boolean; fil?: string }): Promise<void>; // `fil` : les envois dus de cette seule conversation (passage `fil`)
@@ -2490,6 +2496,17 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (etape === 'ordercancel_apres_f6' && (await g.depot.intention(geste.id, 'ordercancel')) !== null) return void compter('geste_deja_pris');
     if (etape === 'ordercreate' && (await g.depot.intention(geste.id, 'ordercreate')) !== null) return void compter('geste_deja_pris');
     if (etape === 'orderupdate' && (await g.depot.intention(geste.id, 'orderupdate')) !== null) return void compter('geste_deja_pris');
+    // ANNULATION-AUTO-1228 : sans clic, la demande à Futurlog attend la fin des décisions d'un passage (conversations et tickets relus), puis repasse les obstacles. L'un d'eux : la fiche
+    // attend un clic, et l'équipe est prévenue (aucune réponse n'est partie à la cliente).
+    if (etape === 'ticket_f6' && geste.confirmePar === null) {
+      if (!apresDecisions) return void compter('geste_annulation_attend_les_decisions');
+      const obstacle = await o.annulationSansClic?.obstacle({ commande: geste.commande, filId: geste.filId }).catch(() => 'en_echec' as const);
+      if (obstacle !== null) {
+        compter(`geste_annulation_${obstacle ?? 'sans_controle'}`);
+        if (await g.depot.rendreAConfirmer(geste.id, 'ticket_f6')) await lever(exceptionGeste(geste, 'annulation_a_confirmer'));
+        return;
+      }
+    }
     // 5. Faits relus juste avant l'appel (§8.2), puis la règle pure.
     const faits = await relireGeste(g, geste);
     if (faits === null) return;
@@ -2562,11 +2579,6 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         return issueGeste(g, geste, { apres: { etape: geste.etape, etat: geste.etat, detail: 'saisie_adresse_attendue' }, exception: exceptionGeste(geste, 'saisie_adresse_attendue') });
       }
       return motif === 'porte_fermee' ? void compter('geste_porte_fermee') : clore(g, geste, motif);
-    }
-    // ANNULATION-AUTO-1228 : la cliente (ou l'équipe) a écrit depuis dans une AUTRE conversation de la demande : jamais sans clic (« finalement je la garde »).
-    if (etape === 'ticket_f6' && geste.confirmePar === null && (await g.depot.ecritAilleurs?.(geste.dossierId, geste.filId))) {
-      await g.depot.rendreAConfirmer(geste.id, 'ticket_f6');
-      return void compter('geste_annulation_ecrit_ailleurs');
     }
     // 6. Un appel : ticket F6 ou F7, orderCancel, orderCreate.
     if (etape === 'ticket_f6' || etape === 'ticket_f7' || etape === 'ticket_f9') return ticketDuGesteAppel(g, geste, etape, a);
@@ -3224,7 +3236,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
-  async function traiterGestes(): Promise<void> {
+  let apresDecisions = false;
+  async function traiterGestes(p: { apresDecisions?: boolean } = {}): Promise<void> {
+    apresDecisions = p.apresDecisions === true;
     const g = o.gestes;
     if (g === undefined) return;
     // Lot B : réclamations dont le colis est livré, avant les gestes (aucune écriture dehors : levée interne ou exception).
@@ -3270,14 +3284,19 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   // ANNULATION-AUTO-1228 (Simon, 2026-12-28) : sans clic seulement APRÈS une première annulation réussie avec un clic (preuve d'orderCancel posée), sous le plafond du jour, sans ticket sur
   // la commande. `strict` : conclue par le vocabulaire fermé du routeur ; sinon l'IA relit les messages, et au moindre doute la fiche attend un clic.
-  async function positionAnnulation(d: Pick<ContexteDecision, 'entree'>, commande: string, strict: boolean, r: ReglagesGeste): Promise<'confirme' | 'auto'> {
+  async function positionAnnulation(c: ContexteDecision, d: Pick<ContexteDecision, 'entree' | 'sortie'>, commande: string, strict: boolean, r: ReglagesGeste): Promise<'confirme' | 'auto'> {
     if (r.position !== 'auto') return 'confirme';
     if (r.plafondJour === null) return strict ? 'auto' : 'confirme'; // sans plafond, la fiche naît à confirmer et le dit (preparerGesteReel, `plafond_vide`)
     if (!r.preuves.ordercancel) {
       compter('annulation_auto_attend_premier_clic');
       return 'confirme';
     }
-    const avis = await o.annulationSansClic?.({ commande, messages: d.entree?.messages.map((m) => m.texte) ?? [], strict }).catch(() => 'en_echec' as const) ?? 'en_echec';
+    // Fermée à cet instant (arrêt, envoi coupé, disjoncteur des actions, passage hors envoi) : la fiche naît à confirmer et la réponse d'attente part, jamais un silence.
+    if (!porteDe(r, false).ouverte || d.entree === null || c.laisseALEquipe === true || annulationReserveeAUnePersonne(d.entree, d.sortie)) {
+      compter('annulation_auto_a_une_personne');
+      return 'confirme';
+    }
+    const avis = await o.annulationSansClic?.permise({ commande, filId: c.filId, messages: d.entree.messages.map((m) => m.texte), strict }).catch(() => 'en_echec' as const) ?? 'en_echec';
     compter(`annulation_auto_${avis}`);
     return avis === 'permise' ? 'auto' : 'confirme';
   }
@@ -3302,6 +3321,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // GESTES-REELS-1225 : rien de conclu par le routeur : fiche à confirmer si les faits la prouvent (jamais automatique, même si la position l'est).
       const pd = conclu !== null || fd !== null || rd !== null || d.intentions === undefined ? null : gesteAConfirmerDeDecision(d.entree, d.sortie, d.intentions.A, d.intentions.B);
       if (pd?.type === 'renvoi') return await preparerRenvoiAConfirmer(g, c, pd);
+      // Conversation que l'équipe tient déjà : le clic serait toujours refusé à la relecture (`fil_humain`). Aucune fiche, la demande lui reste.
+      if (pd !== null && (pd.type === 'annulation' || pd.type === 'retour') && (await o.depot.etatFil?.(c.filId)) === 'HUMAIN') return void compter('preparation_conversation_reprise');
       const gd = conclu ?? (pd === null ? null : { commande: pd.commande, type: pd.type, voie: pd.voie });
       if (gd === null && fd === null && rd === null) return;
       const r = await g.depot.reglages(gd?.type ?? (rd === null ? 'annulation' : 'renvoi'));
@@ -3340,7 +3361,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
           }
           adresse = { empreinteAdresse: empreinteAdresse(cmd.adresse), paysGarde: /^[A-Z]{2}$/.test(cmd.adresse.countryCode ?? '') ? cmd.adresse.countryCode : null };
         }
-        const position = gd.type === 'annulation' ? await positionAnnulation(d, gd.commande, pd === null, r) : pd === null ? r.position : 'confirme';
+        const position = gd.type === 'annulation' ? await positionAnnulation(c, d, gd.commande, pd === null, r) : pd === null ? r.position : 'confirme';
         const res = await g.depot.preparer({ decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, commande: gd.commande, type: gd.type, voie: gd.voie, ...adresse },
           position, r.plafondJour, o.outils.horloge());
         if (gd.type === 'annulation' && res !== 'sans_dossier' && res.issue === 'creee' && res.position === 'auto') etat.annulationAuto = true;
@@ -3981,7 +4002,6 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
       return (await lireConversation(db, dossierId))?.etat.gelee ?? false;
     },
     rendreAConfirmer: (id, initiale) => rendreGesteAConfirmer(db, id, initiale),
-    ecritAilleurs: (dossierId, filId) => ecritDansUneAutreConversation(db, dossierId, filId),
     reserverTicket: (g, ligne) => reserverTicketGeste(db, g, { ...ligne, passageId }),
     retourAnnonce: (commande) => retourAnnonce(db, commande),
     ticket: (id) => ticketDuGeste(db, id),
@@ -4270,9 +4290,25 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
   };
 }
 
+// ANNULATION-AUTO-1228 : obstacles en base d'abord (gratuits), puis l'IA relit les messages quand le vocabulaire fermé du routeur n'a pas conclu ; sans client ou budget atteint : un clic.
+export function annulationSansClicReelle(db: Db, client: ClientEnquete | null, passageId: number, appel?: ClassifyOptions): NonNullable<OptionsEcriture['annulationSansClic']> {
+  return {
+    async permise(d) {
+      const obstacle = await obstacleAnnulationAuto(db, { ...d, avantEnvoi: false }, new Date());
+      if (obstacle !== null) return obstacle;
+      if (d.strict) return 'permise';
+      if (client === null || (await lireCouts(db, new Date())).etat === 'atteint') return 'en_echec';
+      const l = await jugerAnnulation(client, d, appel);
+      await enregistrerAppel(db, { usage: 'suite', modele: MODELE_ANNULATION, jetons: l.usage, passageId }).catch(() => false);
+      return !l.ok ? 'en_echec' : annulationSansReserve(l.sortie) ? 'permise' : 'doute';
+    },
+    obstacle: (d) => obstacleAnnulationAuto(db, { ...d, avantEnvoi: true }, new Date()),
+  };
+}
+
 // Écriture du passage sur des connecteurs donnés, avec les dépôts réels de la base (H0.1).
 export async function ecritureSurConnecteurs(
-  db: Db, c: ConnecteursEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
+  db: Db, c: ConnecteursEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string; uneConversation?: boolean }, journal?: (ligne: string) => void,
   reponseBase?: ClientEnquete | null,
 ): Promise<Ecriture> {
   // Version d'API Shopify du passage (correction 7) : écrite sur la ligne du passage, relue par la règle du remboursement (versionApiPermise).
@@ -4288,15 +4324,7 @@ export async function ecritureSurConnecteurs(
     relances: depotRelancesReel(db, passage.passageId, passage.versionRouteur),
     campagnes: depotReclamationsCampagneReel(db, passage.passageId, passage.versionRouteur),
     ticketsManuels: db,
-    annulationSansClic: async (d) => {
-      const etat = (await ticketsDesCommandes(db, [d.commande], new Date()))[d.commande];
-      if (etat !== 'aucun' && etat !== 'ancien') return 'ticket_existant';
-      if (d.strict) return 'permise';
-      if (reponseBase == null || (await lireCouts(db, new Date())).etat === 'atteint') return 'en_echec';
-      const l = await jugerAnnulation(reponseBase, d);
-      await enregistrerAppel(db, { usage: 'suite', modele: MODELE_ANNULATION, jetons: l.usage, passageId: passage.passageId }).catch(() => false);
-      return !l.ok ? 'en_echec' : annulationSansReserve(l.sortie) ? 'permise' : 'doute';
-    },
+    ...(passage.uneConversation === true ? {} : { annulationSansClic: annulationSansClicReelle(db, reponseBase ?? null, passage.passageId) }),
     outils: c.ecriture,
   });
 }
@@ -4320,7 +4348,7 @@ export const sortirSpamReel = (token: string, messageId: string): Promise<void> 
 
 // `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
 export async function ecritureReelle(
-  db: Db, a: AccesEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
+  db: Db, a: AccesEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string; uneConversation?: boolean }, journal?: (ligne: string) => void,
   reponseBase?: ClientEnquete | null,
 ): Promise<Ecriture> {
   return ecritureSurConnecteurs(db, await connecteursReels(a), passageMode, passage, journal, reponseBase);

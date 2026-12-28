@@ -129,7 +129,7 @@ export function plafondNonFixe(
 }
 // Revue H13 (M12) : « Ce que je vais faire » d'une annulation suit les réglages lus à l'affichage : qui annule dans Shopify, et qui rembourse (position du
 // remboursement, même règle que la fiche de remboursement). Premier clic vaut preuve (Simon, 2026-11-23) : une fiche cliquée est annulée par le service même
-// sans preuve posée ; seule l'annulation automatique sans clic attend la preuve, sinon une personne annule dans Shopify.
+// sans preuve posée, et une annulation sans clic n'existe qu'une fois la preuve posée (jobs/actions.ts positionAnnulation) : c'est toujours le service qui annule dans Shopify.
 export interface SuiteAnnulation { annulation: 'service' | 'personne'; remboursement: 'coupe' | Exclude<ModeRemboursement, 'rendue'> }
 export function suiteAnnulation(
   r: Readonly<Record<string, { effective: string | null } | undefined>>, m: { arret: boolean; actif: boolean }, versionApi: string | null,
@@ -137,7 +137,7 @@ export function suiteAnnulation(
   const position = r.geste_remboursement?.effective ?? null;
   const mode = modeRemboursement({ gesteId: 0, regle: 'annulation_avant_expedition' }, r, m, versionApi);
   return {
-    annulation: r[CLES_PREUVES.ordercancel]?.effective === 'oui' || (r.geste_annulation?.effective ?? 'confirme') !== 'auto' ? 'service' : 'personne',
+    annulation: 'service', // ANNULATION-AUTO-1228 : sans preuve, chaque annulation attend un clic, et le clic fait agir le service
     remboursement: position === null || position === 'coupe' ? 'coupe' : mode === 'rendue' ? 'personne' : mode,
   };
 }

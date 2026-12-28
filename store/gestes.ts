@@ -277,13 +277,6 @@ export async function gestesAExecuter(db: Lecteur): Promise<GesteAExecuter[]> {
   return r as unknown as GesteAExecuter[];
 }
 
-// ANNULATION-AUTO-1228 : une autre conversation de la même demande porte un message plus récent que celle du geste (ou d'une date inconnue) : jamais d'annulation sans clic.
-export async function ecritDansUneAutreConversation(db: Pick<Db, 'execute'>, dossierId: number, filId: string): Promise<boolean> {
-  const l = await db.execute(sql`select 1 from dossiers_fils df join fils f on f.id = df.fil_id where df.dossier_id = ${dossierId} and df.fil_id <> ${filId}
-    and coalesce(f.dernier_message_le > (select g.dernier_message_le from fils g where g.id = ${filId}), true) limit 1`);
-  return [...l].length > 0;
-}
-
 // Position repassée à « Coupé » (§8.8) : un geste `confirme` qui n'a RIEN commencé redevient `a_confirmer` (traces du clic effacées, sinon le CHECK
 // gestes_traces refuse). Commencé = étape différente de la première, ticket réservé, constat posé ou intention d'appel écrite (intentions_action
 // `geste:<id>:…`) : il ne revient jamais en arrière. Rend vrai si la ligne a changé.
