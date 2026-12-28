@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { ticketsDesCommandes } from './tickets-commande.ts';
 
-const MERCIS = ['remerciement_apres_reponse', 'suite_remerciement'] as const; // motifs du routeur pour un merci sans demande (core/route.ts)
+const MERCIS = ['remerciement_apres_reponse', 'suite_remerciement', 'cloture_formule'] as const; // motifs du routeur pour un merci sans demande (core/route.ts)
 export type ObstacleAnnulation = 'ticket_existant' | 'conversation_reprise' | 'ecrit_ailleurs';
 
 // Un ticket ouvert, récent, ou une liste du portail trop ancienne pour le savoir ; une conversation que l'équipe tient ; et, avant l'envoi, un message plus récent que celui du geste (ou
