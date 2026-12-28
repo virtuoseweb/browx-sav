@@ -123,6 +123,11 @@ describe('réponses creuses', () => {
     assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, AVANT), true);
     assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: ['commande_identifiee', 'piece_recue'] }, AVANT), true);
     assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: ['suivi_joint'] }, AVANT), false);
+    // PIECE-DEMANDEE-RECUE-1228 (937) : nous demandions quels produits, elle envoie leurs photos.
+    const DEMANDE = 'Équipe : Nous vérifions ce point. Pourriez-vous nous indiquer les produits concernés ?\n\nCliente : Voici les photos.';
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: ['piece_recue'] }, DEMANDE), false);
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, DEMANDE), true, 'rien de reçu');
+    assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: ['piece_recue'] }, 'Service : Nous vérifions votre envoi : https://exemple.test/suivi?id=1\n\nCliente : Voici une photo.'), true, 'un lien n\'est pas une question');
     assert.equal(attenteRepetee({ gabarit: `${ATTENTE} Quel produit manque ?`, faitsCites: [] }, AVANT), false);
     assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, undefined), false);
     assert.equal(attenteRepetee({ gabarit: ATTENTE, faitsCites: [] }, 'Équipe : Votre colis est parti ce matin.'), false);
