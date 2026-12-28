@@ -4,7 +4,8 @@ import { articlesDuRetour, detailDuRetour } from '../lib/logistique.ts';
 import type { RetourEcran } from '../lib/logistique.ts';
 import { COLIS_REVENUS } from '../lib/vocabulaire-logistique.ts';
 import { normaliserSku } from '../../core/sku.ts';
-import { URL_PORTAIL_DEFAUT } from '../../connectors/futurlog-portail.ts';
+
+const PORTAIL_FUTURLOG = 'https://my.futurlog.com'; // le connecteur du portail n'est importé que par jobs/portail-futurlog.ts
 
 const D = COLIS_REVENUS.detail;
 
@@ -36,7 +37,7 @@ export function DetailRetour({ retour, titres }: { retour: RetourEcran & { numer
       </ul>
       {aVerifier > 0 && (
         <p className="caption marge-nulle">
-          <a href={URL_PORTAIL_DEFAUT} target="_blank" rel="noopener noreferrer">{D.futurlog}</a>{retour.numeroSuivi !== null && <> <span className="secondaire">{D.futurlogAide(retour.numeroSuivi)}</span></>}
+          <a href={PORTAIL_FUTURLOG} target="_blank" rel="noopener noreferrer">{D.futurlog}</a>{retour.numeroSuivi !== null && <> <span className="secondaire">{D.futurlogAide(retour.numeroSuivi)}</span></>}
         </p>
       )}
     </details>
