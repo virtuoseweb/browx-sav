@@ -910,7 +910,9 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
     const l = f.envois.find((e) => e.message_id === d.messageId);
     if (l === undefined) continue;
     if (l.empreinte !== empreinteTexte(d.texte)) k.push(`texte_hors_modele:${d.messageId}`);
-    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))) k.push(`modele_inactif:${d.messageId}`);
+    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))
+      // PRODUIT-MANQUANT-1228 : T4 pour un article manquant part avec le texte de T200 (jobs/actions.ts, variante du routeur).
+      && !(l.code_message === 'T4' && l.modele_empreinte === empreinteModele(await contenuActif(h.db, 'T200')))) k.push(`modele_inactif:${d.messageId}`);
   }
   // 7. Aucune donnée personnelle nouvelle : aucune adresse de cliente du monde dans une colonne text ou jsonb de public (sauf COLONNES_EXISTANTES),
   // ni dans la photo relue.
