@@ -16,9 +16,10 @@ const client = (phrases: string[], id: number) => ({ messages: { async create() 
 describe('fiches générales de la base', () => {
   // REPONSES-BROWX-1215 (2026-12-15) : deux fiches de plus (produits pH, comparaison de deux marques), 93 au total.
   // REPONSES-MANQUANTES-1221 (2026-12-21) : sept fiches de plus, 100 au total.
-  it('100 fiches, questions uniques, thèmes du brief tous couverts', () => {
-    assert.equal(FICHES_GENERALES.length, 100);
-    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 100);
+  // GUIDE-PURE-K-1228 : cinq fiches tirées du guide, 105.
+  it('105 fiches, questions uniques, thèmes du brief tous couverts', () => {
+    assert.equal(FICHES_GENERALES.length, 105);
+    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 105);
     const sujets = FICHES_GENERALES.map((f) => f.sujet.toLowerCase()).join(' | ');
     for (const t of ['facture', 'modification de commande', 'non retiré', 'livraison', 'utilisation', 'formation', 'professionnel', 'partenariat', 'code']) assert.ok(sujets.includes(t), t);
   });

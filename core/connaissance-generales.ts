@@ -35,6 +35,7 @@ const lienSimon = (url: string, titre: string) => ({ type: 'equipe', url, titre,
 const BROWX_1215 = { type: 'equipe', url: null, titre: 'Réponses validées par Brow.X, 2026-12-15', lu_le: '2026-12-15' } as const;
 // REVENDEURS-1228 : conditions de redistribution redites par Brow.X le 2026-12-28 (« on revend que PURE K et Brow.X et panier supérieur à 1000 € »). Seul montant admis hors page publique.
 const BROWX_1228 = { type: 'equipe', url: null, titre: 'Conditions de redistribution, Brow.X, 2026-12-28', lu_le: '2026-12-28' } as const;
+const GUIDE_PURE_K = { type: 'equipe', url: null, titre: 'Guide PURE K des clientes, Brow.X, reçu le 2026-12-28', lu_le: '2026-12-28' } as const; // GUIDE-PURE-K-1228 : sans les temps de pose (aucun chiffre dans une fiche) : le guide se joint
 // Lot REPONSES-MANQUANTES-1221 (Brow.X, 2026-12-21 : « écrire toi-même tout ce qu'il manque […] toutes les connaissances et infos ») : sept réponses
 // manquantes relevées sur les demandes laissées du 14 au 21 décembre 2026, tirées des conditions générales de vente du 17 décembre 2026 (lues le
 // 2026-12-21), du bandeau du site et des règles déjà données par Brow.X ; une valeur que rien ne donne reste un marqueur « à personnaliser ».
@@ -406,6 +407,36 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
     question: 'Faut-il être formée à la technique pour utiliser les produits de rehaussement de cils ?',
     reponse: 'Une formation à la technique est fortement recommandée pour maîtriser parfaitement le protocole, comme l’indique le site. Pour analyser les morphologies et gérer les attentes des clientes, l’équipe recommande aussi une formation continue dédiée au rehaussement de cils.',
     sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Protocole PURE K, ordre des étapes',
+    question: 'Dans quel ordre utiliser les produits PURE K ?',
+    reponse: 'Sur des cils propres et dégraissés, posez les Pure K Pads sous les yeux, puis les Dlux Pads sur la paupière. Appliquez ensuite la lotion Lift, le Reset, le baume, la lotion Fix, de nouveau le Reset, puis l’Élixir. La teinture vient à la fin, en option. La lotion Fix ne s’applique jamais juste après la lotion Lift, et le Reset se passe toujours deux fois.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'Protocole PURE K, sourcils',
+    question: 'Le protocole PURE K s’applique-t-il aux sourcils (brow lamination) ?',
+    reponse: 'Oui. Le même enchaînement s’applique aux sourcils, sans pads : Lift, Reset, Balm, Fix, Reset, puis Élixir.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'PURE K, poudre',
+    question: 'Faut-il ajouter de la poudre aux lotions PURE K ?',
+    reponse: 'Non. La poudre est déjà intégrée aux formules PURE K : il n’y a rien à ajouter ni à mélanger.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'Kits PURE K, contenu',
+    question: 'Que contiennent les kits PURE K Découverte, Intermédiaire et Experte ?',
+    reponse: 'Le Kit Découverte contient les lotions Lift et Fix et le Balm ; le Reset et l’Élixir n’y sont pas et se commandent séparément. Le Kit Intermédiaire ajoute le Reset pH Balance, l’Élixir, les Dlux Pads et le Pinceau. Le Kit Experte ajoute encore les Pure K Pads et le certificat digital « PURE K Experte ».',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'Accessoires PURE K, entretien',
+    question: 'Comment nettoyer les pads et le pinceau PURE K ?',
+    reponse: 'Les Dlux Pads se nettoient et se désinfectent après chaque cliente. Les Pure K Pads se nettoient après chaque utilisation et retrouvent leur adhérence. Le Pinceau se nettoie soigneusement après chaque prestation.',
+    sources: [GUIDE_PURE_K],
   },
   {
     sujet: 'Guide PURE K, où le trouver',
