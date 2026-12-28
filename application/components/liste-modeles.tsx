@@ -3,8 +3,11 @@
 // recherche dans le titre et le texte. Un clic sur une ligne montre le texte entier à côté (Brow.X, 2026-12-19 : « on ne peut pas voir et choisir
 // un message type avant de l'insérer ») ; seul « Insérer ce texte » le pose dans le champ (geste du parent). Rien n'est envoyé.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { chercherReponses } from '../lib/chercher-reponse.ts';
+import { chercherReponses, extrait, morceaux } from '../lib/chercher-reponse.ts';
 import { insecables } from '../lib/typographie.ts';
+
+// Mots trouvés par la recherche, surlignés.
+const Surligne = ({ texte, q }: { texte: string; q: string }) => <>{morceaux(texte, q).map((m, i) => (m.trouve ? <mark key={i} className="lm-trouve">{m.t}</mark> : m.t))}</>;
 
 export interface ElementListe { cle: string; rubrique: string; titre: string; apercu: string; texte: string; aCompleter?: boolean; alerte?: string }
 
@@ -70,8 +73,8 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
                     {vus.filter((e) => e.rubrique === r).map((e) => (
                       <li key={e.cle}>
                         <button type="button" className="lm-choix" aria-pressed={e.cle === vu} onClick={() => setVu(e.cle)} onDoubleClick={() => choisir(e.cle)} data-choix-modele={e.cle}>
-                          <span className="lm-titre">{e.titre}{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
-                          <span className="caption secondaire lm-apercu">{e.apercu}</span>
+                          <span className="lm-titre"><Surligne texte={e.titre} q={q} />{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
+                          <span className="caption secondaire lm-apercu"><Surligne texte={(q.trim() === '' ? null : extrait(e.texte, q)) ?? e.apercu} q={q} /></span>
                         </button>
                       </li>
                     ))}
@@ -84,7 +87,7 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
                 <>
                   <p className="fort marge-nulle">{montre.titre}</p>
                   {montre.alerte !== undefined && <p className="marge-nulle"><span className="marqueur etat-echec">{montre.alerte}</span></p>}
-                  <div className="lm-texte">{insecables(montre.texte)}</div>
+                  <div className="lm-texte"><Surligne texte={insecables(montre.texte)} q={q} /></div>
                   <div className="rangee lm-actions">
                     <button type="button" className="bouton bouton-principal" onClick={() => choisir(montre.cle)} data-inserer-modele>Insérer ce texte</button>
                     <span className="caption secondaire">{remplace}</span>

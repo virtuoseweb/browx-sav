@@ -2149,7 +2149,8 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
 
 ## Retours de Brow.X du 28 décembre, côté écran (`RECHERCHE-REPONSES-1228`, `ENVOI-VISIBLE-1228`, `RETOUR-DETAIL-1228`, `REVENDEURS-1228`, 2026-12-28)
 
-- **Recherche d'une réponse type** : elle ne lisait que le titre et les 140 premiers caractères. Elle lit le texte entier, sans accents, apostrophes ni pluriel, titres d'abord. Sans résultat, la touche Entrée envoyait le
+- **Recherche d'une réponse type** : elle ne lisait que le titre et les 140 premiers caractères. Elle lit le texte entier, sans accents, apostrophes ni pluriel, titres d'abord ;
+  les mots proches se trouvent l'un l'autre (cassé, endommagé, abîmé ; manquant, incomplet ; revendeur, distribution), et chaque résultat montre l'extrait surligné. Sans résultat, la touche Entrée envoyait le
   formulaire « Répondre » ; elle ne fait plus rien.
 - **Facture envoyée invisible** (#19965) : elle était partie avec son PDF. La page montrait jusqu'à dix minutes la conversation lue avant l'envoi. Une réponse partie depuis la lecture gardée fait relire Gmail avant d'afficher.
 - **Nombre d'articles d'un retour** (#18708) : Futurlog liste trois articles et n'en compte que deux ; le troisième (colle GLUE002) porte la quantité 0. Le total reste celui de Futurlog, chaque article est montré avec son sort, et

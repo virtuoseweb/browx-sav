@@ -384,6 +384,7 @@
 .lm-choix { display: grid; gap: 2px; width: 100%; text-align: left; padding: var(--e-2); border: 0; border-radius: var(--r-sm, 6px); background: none; cursor: pointer; font: inherit; color: inherit; }
 .lm-choix:hover, .lm-choix:focus-visible { background: var(--canvas-soft-2); }
 .lm-titre { display: inline-flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
+.lm-trouve { background: var(--warning-soft); color: inherit; border-radius: 2px; } /* mot trouvé par la recherche */
 .lm-apercu { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 760px) { .lm-corps { grid-template-columns: minmax(0, 1fr); } .lm-defile { max-height: 35vh; } .lm-vue { padding-left: 0; border-left: 0; border-top: 1px solid var(--hairline); padding-top: var(--e-3); max-height: 40vh; } }
 @media (max-width: 640px) { .lm-choix { min-height: var(--cible-tactile); } .lm-panneau { position: fixed; left: var(--e-2); right: var(--e-2); top: 8vh; width: auto; } .lm-bouton { width: 100%; justify-content: center; } }
