@@ -386,7 +386,7 @@ const DESCRIPTION_DU_PROBLEME = /\b(?:description|descriptif|decrire|detailler)\
 const RETOUR_A_VERIFIER = /\b(?:verifi|atten|suiv)\p{L}*\s+(?:\p{L}+\s+){0,4}?(?:reception|arrivee)\s+(?:de |du |des |d )(?:votre |vos |ce )?(?:colis de )?(?:retours?|produits|colis)\b/u;
 // 941 (2026-12-28) : « désolés que votre produit soit périmé » sur la seule parole de la cliente. Sur ces produits la date s'écrit parfois année, mois, jour (29/07/25 : juillet
 // 2029, réponse de l'équipe du 2026-11-30) : le texte peut dire ce qu'elle signale, jamais que c'est vrai ni que c'est faux.
-const DIT_PERIME = /\b(?:est|sont|soit|soient|etai(?:t|ent)|serait|seraient)(?: (?:pas|deja|bien|effectivement|malheureusement)){0,2} (?:perim|expir)e?e?s?\b/u;
+const DIT_PERIME = /\b(?:est|sont|soit|soient|etai(?:t|ent)|serait|seraient)(?: (?:pas|deja|bien|effectivement|malheureusement)){0,2} (?:perim|expir)e?e?s?\b|\bdates?\b(?: \p{L}+){0,4} depas+e+s?\b/u;
 const RAPPORTE = /\b(?:signal|indiqu|ecri|dites|pens|selon vous|vous semble|d apres vous)/u;
 export const affirmePerime = (corps: string): boolean => phrasesPliees(corps).some((ph) => DIT_PERIME.test(ph) && !RAPPORTE.test(ph));
 export function redemandeDuDejaDonne(corps: string, disponibles: ReadonlySet<string>): string[] {
@@ -680,7 +680,7 @@ export const SYSTEME_REDACTION = [
   '  du fait (« Pourriez-vous nous transmettre … ? »), acte question_precision, et cite ce fait. Ne demande jamais de décrire le problème : elle vient',
   '  de le faire. Avec casse_photo_recue, remercie pour la photo et ne redemande aucune photo du produit. N\'écris pas alors que nous vérifions sa demande :',
   '  dis que ces éléments nous permettent de l\'étudier. Si elle dit que le produit est périmé : « vous nous signalez une date de péremption dépassée », jamais',
-  '  que le produit est périmé ou ne l\'est pas, et demande une photo où la date se lit.',
+  '  que le produit est périmé, que sa date est dépassée ou qu\'elle ne l\'est pas, et demande une photo où la date se lit.',
   '- Si le fait remboursement_choisi est fourni : écris « Nous prenons bien en compte votre choix du remboursement » et cite remboursement_choisi. N\'écris ni',
   '  qu\'il est fait ou accordé, ni son montant, ni sa date, et ne repose pas la question du choix.',
   '- Si le fait relais_a_choisir est fourni : c\'est LA réponse à sa demande de point relais. Demande EN UNE SEULE phrase, avec un seul « ? », de choisir le point',
@@ -766,7 +766,7 @@ export const SYSTEME_SECONDE = [
   '- code remboursement_deja_prevu : nous l\'avons déjà promis ; n\'écris pas que nous étudions sa demande et, avec le fait remboursement_des_envoi, ni qu\'il dépend de',
   '  la réception ou d\'un contrôle du retour ; si elle écrit avoir expédié les produits, écris « Nous vérifions votre envoi pour donner suite au remboursement',
   '  prévu. » et rien d\'autre sur ce remboursement ;',
-  '- code perime_affirme : rien ne prouve que le produit est périmé, ni qu\'il ne l\'est pas ; écris que la cliente nous signale une date dépassée ;',
+  '- code perime_affirme : rien ne prouve que le produit est périmé ou sa date dépassée, ni le contraire ; écris seulement « vous nous signalez une date de péremption dépassée » ;',
   '- codes photo_deja_recue et description_deja_donnee : la cliente l\'a déjà envoyé ou écrit ; ne le redemande pas ;',
   '- code repond_partie : le juge du service a estimé que le modèle ne répondait qu\'à une partie du message ; nomme CHAQUE demande de la cliente,',
   '  réponds à celles que <faits>, <base> ou <modeles_proches> permettent et, pour les autres, écris au présent que nous les vérifions, sans marqueur ;',

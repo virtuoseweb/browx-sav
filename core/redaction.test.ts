@@ -1007,8 +1007,8 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
   });
 
   it('périmé : le texte rapporte ce que dit la cliente, il ne le confirme ni ne le nie (941)', () => {
-    for (const t of ['Nous sommes désolés que votre produit soit périmé.', 'Votre produit n’est pas périmé.', 'Les deux flacons étaient déjà périmés.']) assert.deepEqual(redemandeDuDejaDonne(t, new Set()), ['perime_affirme'], t);
-    for (const t of ['Nous sommes désolés, vous nous signalez une date de péremption dépassée.', 'Vous nous indiquez que votre produit est périmé.', 'Pourriez-vous nous envoyer une photo où la date se lit ?']) assert.deepEqual(redemandeDuDejaDonne(t, new Set()), [], t);
+    for (const t of ['Nous sommes désolés que votre produit soit périmé.', 'Votre produit n’est pas périmé.', 'Les deux flacons étaient déjà périmés.', 'Nous sommes désolés que votre flacon soit arrivé avec une date de péremption dépassée.', 'Votre commande contient un flacon dont la date de péremption est dépassée.', 'Le produit reçu a une date dépassée.']) assert.deepEqual(redemandeDuDejaDonne(t, new Set()), ['perime_affirme'], t);
+    for (const t of ['Nous sommes désolés, vous nous signalez une date de péremption dépassée.', 'Vous nous indiquez que votre produit est périmé.', 'Pourriez-vous nous envoyer une photo où la date se lit ?', 'Nous sommes désolés de lire que vous nous signalez une date de péremption dépassée sur votre flacon.']) assert.deepEqual(redemandeDuDejaDonne(t, new Set()), [], t);
   });
 
   it('casse : une photo déjà reçue ou un problème déjà décrit ne se redemandent pas (825, 834)', () => {
