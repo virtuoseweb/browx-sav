@@ -12,6 +12,7 @@ import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
 import { lexiqueAdresse, manqueRenvoyable, renvoiContredit } from './route.ts';
 import { extraireTva } from './tva.ts';
 import { motsPlies } from './connaissance-controle.ts';
+import { lire, litigeLu, signalementLu } from './route/lexiques.ts';
 import type { CommandeLue, Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
@@ -164,25 +165,54 @@ export function commandeDeLaProposition(entree: Entree, s: Sortie): { numero: st
 // ANNULATION-A-CONFIRMER-1228 (dossier 934 : cinq messages en espagnol, « commande passée par erreur », aucune fiche et le colis pouvait partir) : le vocabulaire fermé de T13
 // et la langue ne comptent que pour agir SEUL. Ici une personne lit le message et clique : il suffit que A et B lisent tous deux une annulation, sur une seule commande de la
 // cliente, payée, pas encore préparée (états 1, 25 et 30 sans colis, comme conclureGeste), ni annulée, ni remboursée, ni en retour.
-function annulationProuvee(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): string | null {
+function commandeDeLAnnulation(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): { numero: string; c: CommandeLue } | null {
   if (intentionA !== 'annulation' || intentionB !== 'annulation' || new Set(s.diagnostic.numerosStricts).size > 1) return null;
   const numero = commandeRetenue(entree, s);
   const c = numero === null ? undefined : entree.commandes[numero];
-  if (c === undefined || !(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
+  if (numero === null || c === undefined || !(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
   if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant || c.renvoi === true) return null;
-  if (c.fulfillment !== 'UNFULFILLED' || c.statutFinancier !== 'PAID' || c.colise || c.etatsColis.length > 0) return null;
-  return c.etatRelu && (c.etat === 1 || c.etat === 25 || c.etat === 30) ? numero : null;
+  // Deux commandes ouvertes et aucun n° écrit : on ne sait pas laquelle annuler, jamais une fiche sur la seule que nous avons lue.
+  const ecrite = new RegExp(`(?<!\\d)${numero.replace(/\D/g, '')}(?!\\d)`).test([entree.objet, ...entree.messages.map((m) => m.texte)].join('\n'));
+  // Historique Shopify trop long ou illisible (`historiqueLu` faux) : une autre commande peut exister sans que nous l'ayons vue.
+  if (!ecrite && (entree.historiqueLu !== true || entree.autresCommandes.some((a) => a.numero !== numero && a.etat !== 6 && a.etat !== 90))) return null;
+  return c.fulfillment === 'UNFULFILLED' && c.statutFinancier === 'PAID' && c.etatRelu ? { numero, c } : null;
+}
+// ANNULATION-AUTO-1228 : ce qui exige une personne quel que soit l'avis de l'IA. Sorties admises : la conclusion du vocabulaire fermé, « par erreur », une autre langue que celles lues,
+// un remboursement demandé avec l'annulation, un mot d'adresse lu par le code seul (662, l'IA dit si elle veut modifier), un extrait mal recopié par A ou B (407). Toute autre (pièce jointe,
+// santé, consigne, n° qui diffère, deux demandes…) : un clic. Un ton mécontent n'arrête rien (508 : « je vous demande de procéder à l'annulation ») ; une menace ou un litige, si.
+const MOTIFS_SANS_CLIC: readonly string[] = ['intention_annulation_sans_flux', 'veto_autoErreur', 'langue_non_concordante', 'remboursement_demande', 'changement_adresse_ou_relais', 'preuve_invalide'];
+export function annulationReserveeAUnePersonne(entree: Entree, s: Sortie): boolean {
+  const texte = [entree.objet, ...entree.messages.map((m) => m.texte)].join('\n');
+  const lu = lire(texte);
+  return !MOTIFS_SANS_CLIC.includes(sortieDuRouteurSeul(s).motif) || entree.piecesJointes > 0 || entree.pieces !== undefined || entree.texteMasque.trim() !== '' || lu.familles.sante || lu.signaux.has('sante') || lu.menace || lu.ia || litigeLu(texte) || signalementLu(texte) === 'menace'
+    || [entree.A, entree.B].some((x) => x === null || x.instructionDetectee || x.mixed || x.signaux.includes('sante'));
+}
+function annulationProuvee(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): string | null {
+  const l = commandeDeLAnnulation(entree, s, intentionA, intentionB);
+  if (l === null || l.c.colise || l.c.etatsColis.length > 0) return null;
+  return l.c.etat === 1 || l.c.etat === 25 || l.c.etat === 30 ? l.numero : null;
+}
+// RETOUR-COLIS-PRET-1228 (demande 934, commande déjà mise en colis) : Futurlog n'annule jamais un colis prêt, il propose chaque fois son retour (tickets 113329, 112719, 106337,
+// 100541, 99693, 99519). La même demande donne donc la fiche « retour » (F9), à confirmer : l'équipe préfère parfois laisser partir le colis (113329). Colis prêt, pas encore parti,
+// et aucun ticket sur la commande ; en route, rien ne change (T13 et T180 du routeur).
+function retourAvantDepart(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): string | null {
+  const l = commandeDeLAnnulation(entree, s, intentionA, intentionB);
+  if (l === null || l.c.etat !== 30 || !(l.c.colise || l.c.etatsColis.length > 0) || l.c.etatsColis.some((e) => e >= 40) || l.c.expedieeIlYaJours !== null) return null;
+  const t = entree.contexte.ticketsFuturlog?.[l.numero];
+  return t === undefined || t === 'aucun' || t === 'ancien' ? l.numero : null;
 }
 
 const PARLE_DU_RELAIS = /\b(?:points? (?:de )?(?:relais|retraits?)|relais|mondial relay|lockers?|consignes?)\b/;
 export function gesteAConfirmerDeDecision(
   entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
-): { type: 'renvoi'; commande: string; lignes: { sku: string; quantite: number }[] } | { type: 'adresse' | 'annulation'; commande: string; voie: VoieGeste } | null {
+): { type: 'renvoi'; commande: string; lignes: { sku: string; quantite: number }[] } | { type: 'adresse' | 'annulation' | 'retour'; commande: string; voie: VoieGeste } | null {
   if (entree === null || entree === undefined || sortieDuRouteurSeul(s).route !== 'exception') return null;
   const r = renvoiProposeDeDecision(entree, s, intentionA, intentionB);
   if (r !== null) return r.motif === 'manque_prouve' ? { type: 'renvoi', commande: r.commande, lignes: r.lignes } : null;
   const n = annulationProuvee(entree, s, intentionA, intentionB);
   if (n !== null) return { type: 'annulation', commande: n, voie: 'ticket_f6' };
+  const rt = retourAvantDepart(entree, s, intentionA, intentionB);
+  if (rt !== null) return { type: 'retour', commande: rt, voie: 'ticket_f9' };
   if (PARLE_DU_RELAIS.test(motsPlies(entree.messages.map((m) => m.texte).join('\n'), 2000).join(' '))) return null;
   const a = adresseProposeeDeDecision(entree, s, intentionA, intentionB);
   return a === null ? null : { type: 'adresse', commande: a.commande, voie: a.voie };

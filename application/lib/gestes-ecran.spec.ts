@@ -238,7 +238,7 @@ describe('revue H13 (M12) : la suite d’une annulation suit les réglages', () 
     assert.deepEqual(suiteAnnulation(defauts, M, null), { annulation: 'service', remboursement: 'personne' });
     // Réglage illisible (effective null) : comme l'exécuteur (position null = coupé), le remboursement est dit coupé.
     assert.deepEqual(suiteAnnulation({ geste_remboursement: { effective: null } }, M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
-    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto' }), M, '2026-04').annulation, 'personne', 'automatique sans preuve : une personne annule');
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto' }), M, '2026-04').annulation, 'service', 'automatique sans preuve : la fiche attend un clic, puis le service annule');
     assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04').annulation, 'service');
     assert.deepEqual(suiteAnnulation(lu({ geste_remboursement: 'coupe', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
   });
@@ -252,7 +252,7 @@ describe('revue H13 (M12) : la suite d’une annulation suit les réglages', () 
     assert.equal(suiteAnnulation(auto, M, '2026-04').remboursement, 'service_seul');
     assert.equal(suiteAnnulation({ ...auto, ...lu({ preuve_refundcreate: 'non' }) }, M, '2026-04').remboursement, 'service_au_clic', 'automatique sans preuve : jamais seul, attend le clic');
     assert.equal(suiteAnnulation({ ...auto, ...lu({ preuve_refundcreate: 'non' }) }, { ...M, actif: false }, '2026-04').remboursement, 'personne', 'automatique sans preuve, envois coupés');
-    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'personne');
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'service');
   });
 });
 

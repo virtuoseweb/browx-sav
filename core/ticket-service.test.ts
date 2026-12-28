@@ -1,7 +1,7 @@
 // TICKET-SERVICE-1225, COLIS-FERME-1225, ATTENTE-REPETEE-1225, DEJA-DIT-1225, GESTES-REELS-1225 : noms, numéros et textes inventés.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { gesteAConfirmerDeDecision } from './preparation.ts';
+import { annulationReserveeAUnePersonne, gesteAConfirmerDeDecision } from './preparation.ts';
 import { EN_TETE_AILLEURS, attenteRepetee, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit, suiteDuService } from './redaction.ts';
 import type { FaitRedaction } from './redaction.ts';
 import { IMMOBILE_N_JO, NON_ENLEVE_N_JO } from './route.ts';
@@ -160,7 +160,7 @@ describe('JUSTIFICATIFS-SUITE-1225', () => {
 
 describe('GESTES-REELS-1225', () => {
   const s = (motif: string): Sortie => ({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif, regle: 'x', actions: [], diagnostic: { etape: 'x', numeroRetenu: N, numeroFaible: false, numerosStricts: [N] } }) as unknown as Sortie;
-  const dire = (texte: string, c: Partial<CommandeLue> = {}): Entree => e(c, { messages: [{ texte, recuLe: '2026-11-13T09:00:00+01:00' }] as Entree['messages'] });
+  const dire = (texte: string, c: Partial<CommandeLue> = {}): Entree => e(c, { messages: [{ texte, recuLe: '2026-11-13T09:00:00+01:00' }] as Entree['messages'], historiqueLu: true });
   it('article manquant prouvé par les colis : renvoi à confirmer ; seulement nommé, ou remboursement demandé : rien', () => {
     const livree = { etat: 90, etatsColis: [90], fulfillment: 'FULFILLED', expedieeIlYaJours: 5 } as Partial<CommandeLue>;
     const manque = { ...livree, manque: [{ sku: 'ABC-1', quantite: 1 }] } as Partial<CommandeLue>;
@@ -179,6 +179,37 @@ describe('GESTES-REELS-1225', () => {
     const deux = { ...s('veto_autoErreur') } as Sortie;
     deux.diagnostic = { ...deux.diagnostic, numerosStricts: [N, '#99999'] };
     assert.equal(gesteAConfirmerDeDecision(dire(texte, prete), deux, 'annulation', 'annulation'), null, 'deux commandes citées');
+    // Relecture de la PR 118 : deux commandes ouvertes, aucun n° écrit : jamais une fiche sur la seule que nous avons lue.
+    const autre = (etat: number, t = texte) => gesteAConfirmerDeDecision({ ...dire(t, prete), autresCommandes: [{ numero: '#15440', etat, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }] }, s('langue_non_concordante'), 'annulation', 'annulation');
+    assert.equal(autre(1), null, 'laquelle ?');
+    assert.equal(autre(1, 'Cancelen mi pedido 15432, por favor.')?.commande, '#15432', 'n° écrit');
+    for (const etat of [6, 90]) assert.equal(autre(etat)?.commande, '#15432', `l'autre est annulée ou livrée (${etat})`);
+    assert.equal(gesteAConfirmerDeDecision({ ...dire(texte, prete), historiqueLu: false }, s('langue_non_concordante'), 'annulation', 'annulation'), null, 'historique illisible, aucun n° écrit');
+    // Ce qui exige une personne, quel que soit l'avis de l'IA.
+    const lecture = { intention: 'annulation', sousType: null, numero: null, langue: 'es', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [], articlesCites: [], passages: [] } as unknown as NonNullable<Entree['A']>;
+    const e0 = { ...dire(texte, prete), A: lecture, B: lecture };
+    assert.equal(annulationReserveeAUnePersonne(e0, s('veto_autoErreur')), false);
+    for (const motif of ['veto_sante', 'consigne_ia', 'piece_jointe_inattendue', 'mixed', 'fil_humain', 'ecart_numero_schema_code']) assert.equal(annulationReserveeAUnePersonne(e0, s(motif)), true, motif);
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, piecesJointes: 1 }, s('veto_autoErreur')), true, 'pièce jointe');
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, A: { ...lecture, instructionDetectee: true } }, s('veto_autoErreur')), true, 'consigne détectée');
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, A: { ...lecture, signaux: ['sante'] } }, s('veto_autoErreur')), true, 'santé');
+    for (const t of ['Annulez ma commande 15432, c\'est une arnaque, je porte plainte.', 'Annulez ma commande 15432 ou je saisis un avocat.', 'Annulez ma commande 15432, le produit m\'a brûlé la peau.']) {
+      assert.equal(annulationReserveeAUnePersonne({ ...dire(t, prete), A: lecture, B: lecture }, s('veto_autoErreur')), true, t);
+    }
+    assert.equal(annulationReserveeAUnePersonne({ ...dire('C\'est inadmissible, je vous demande d\'annuler ma commande 15432.', prete), A: lecture, B: lecture }, s('intention_annulation_sans_flux')), false, 'mécontente mais claire');
+    assert.equal(annulationReserveeAUnePersonne({ ...dire('Bonjour, je souhaite annuler ma commande 15432 et être remboursée.', prete), A: lecture, B: lecture }, s('remboursement_demande')), false);
+    assert.equal(annulationReserveeAUnePersonne({ ...e0, B: null }, s('veto_autoErreur')), true, 'une seule lecture');
+    // États relevés chez Futurlog le 28/12 : #20002 et 87 autres colis prêts se lisent 30, [30], colisé (jobs/entree.ts etatFuturlog : 35 du colis = 30 colisée).
+    // RETOUR-COLIS-PRET-1228 : colis prêt, pas parti : Futurlog n'annule plus, il propose le retour. Fiche « retour » à confirmer.
+    const colis = { etat: 30, colise: true, etatsColis: [30], expedieeIlYaJours: null } as Partial<CommandeLue>;
+    assert.deepEqual(juger(colis), { type: 'retour', commande: '#15432', voie: 'ticket_f9' });
+    assert.equal(juger(colis, 'suivi_colis'), null, 'A et B en désaccord');
+    for (const c of [{ ...colis, etat: 40, etatsColis: [40] }, { ...colis, etatsColis: [30, 40] }, { ...colis, etatsColis: [90, 30] }, { ...colis, expedieeIlYaJours: 0 }, { ...colis, annulee: true }, { ...colis, retourExistant: true }] as Partial<CommandeLue>[]) {
+      assert.equal(juger(c), null, JSON.stringify(c));
+    }
+    const suivie = dire(texte, { ...prete, ...colis });
+    const avecTicket = { ...suivie, contexte: { ...suivie.contexte, ticketsFuturlog: { '#15432': 'ouvert' } } } as typeof suivie;
+    assert.equal(gesteAConfirmerDeDecision(avecTicket, s('veto_autoErreur'), 'annulation', 'annulation'), null, 'un ticket existe déjà : jamais une seconde demande');
   });
   it('changement d\'adresse : fiche ; point relais : jamais par l\'adresse Shopify', () => {
     assert.equal(gesteAConfirmerDeDecision(dire('Je me suis trompée d\'adresse de livraison, pouvez-vous la modifier ?'), s('piece_jointe_inattendue'), 'modification', 'modification')?.type, 'adresse');

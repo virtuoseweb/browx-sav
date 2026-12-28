@@ -522,6 +522,7 @@ export interface ContexteDecision {
   // REDACTION-ENVOI-1220 : gabarit de la voie C envoyable, rédigé pendant ce passage réel pour cette exception (ligne `redactions`) ; jobs/actions.ts le
   // planifie (ligne `REDACTION`) au lieu de rien. Absent : l'exception reste à l'équipe.
   redaction?: RedactionRetenue;
+  laisseALEquipe?: boolean; // correction de l'équipe « laisser à l'équipe » sur ce cas (AVIS-REEL-1220) : rien ne part sans clic
 }
 // COMMANDE-CONVERSATION-1223 : `commande` = commande des faits remis au rédacteur (n° retenu par le routeur, sinon écrit dans la conversation et relu).
 export interface RedactionRetenue { id: number; commande?: string; ticket?: TicketService } // `ticket` : TICKET-SERVICE-1225, à ouvrir avec la réponse
@@ -835,6 +836,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const campagne = rejeu === null && p.fils != null;
   const cibles: readonly string[] | null = rejeu !== null ? null : p.fils ?? (p.fil != null ? [p.fil] : null);
   const redactionsRetenues = new Map<string, RedactionRetenue>(); // REDACTION-ENVOI-1220 : fil -> ligne `redactions` envoyable, lue par decider
+  const laisses = new Set<string>(); // conversations d'un cas que l'équipe a demandé de lui laisser
   const issues = new Map<string, string>();
   const versionRouteur = rejeu !== null ? `${p.versionRouteur}${SUFFIXE_REJEU}` : cibles !== null ? versionRelance(p.versionRouteur, p.passageId) : p.versionRouteur;
   if (rejeu !== null) {
@@ -1651,7 +1653,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         ...(f?.piecesDecrites === undefined ? {} : { piecesDecrites: f.piecesDecrites }), ...(f?.piecesEnLigneDecrites === undefined ? {} : { piecesEnLigneDecrites: f.piecesEnLigneDecrites }), rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : entrees(numero) ?? [],
         intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
-        ...(jour === null ? {} : { preparationDuJour: jour }),
+        ...(jour === null ? {} : { preparationDuJour: jour }), ...(laisses.has(id) ? { laisseALEquipe: true } : {}),
       });
     } catch (e) {
       if (estArret(e)) throw e;
@@ -2045,9 +2047,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     // REDACTION-ENVOI-1220 : retenue seulement si la décision finale reste l'exception (une consigne, une étiquette ou un signalement n'en a pas fait une
     // réponse) et n'est pas une reprise en ombre.
+    const laisse = p.consignes?.actives.get(cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)))?.sens === 'laisser';
+    if (laisse) laisses.add(x.f.filId);
     if (redactionRetenue !== null) {
       // AVIS-REEL-1220 : « laisser à l'équipe » sur ce cas : aucun texte de l'IA ne part, même si la décision était déjà l'exception.
-      const laisse = p.consignes?.actives.get(cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)))?.sens === 'laisser';
       if (laisse) compter('redaction_envoi_abandonnee_consigne');
       else if (jour === null && sortie.route === 'exception' && sortie.routeAujourdhui === 'exception') redactionsRetenues.set(x.f.filId, redactionRetenue);
       else compter('redaction_envoi_abandonnee_route');
@@ -2823,7 +2826,7 @@ export interface DepsPassage {
   ouvrirBase(c: Config): ReturnType<typeof ouvrir>;
   sources(c: Config, db?: Db): Promise<Sources>;
   brouillons(db: Db, c: Config): Promise<(c: ContexteDecision) => Promise<void>>;
-  ecriture(db: Db, c: Config, mode: Parameters<typeof ecritureReelle>[2], passage: { passageId: number; versionRouteur: string }, reponseBase?: ClientEnquete | null): Promise<Ecriture>;
+  ecriture(db: Db, c: Config, mode: Parameters<typeof ecritureReelle>[2], passage: { passageId: number; versionRouteur: string; uneConversation?: boolean }, reponseBase?: ClientEnquete | null): Promise<Ecriture>;
   diffusion(db: Db, c: Config): ReturnType<typeof diffusionReelle>;
   claude(c: Config): ClientEnquete;
   resume(texte: string): void;
@@ -3078,7 +3081,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // Jobs/actions.ts, seul module d'écriture, jamais en rejeu. Les envois MANUELS de l'application (lot L6) partent au début de tout passage non
         // rejeu, quel que soit son mode (une décision humaine, hors flux) ; les envois automatiques seulement en mode envoi : au début, envois
         // tentés réconciliés puis envois manuels puis envois dus ; planification à chaque décision ; envois dus de nouveau après les décisions.
-        ecriture = rejeu === null ? await d.ecriture(base.db, config, mode, { passageId, versionRouteur }, d.claude(config)) : null; // K8 : client de la réponse tirée de la base (position automatique)
+        ecriture = rejeu === null ? await d.ecriture(base.db, config, mode, { passageId, versionRouteur, uneConversation: filCible !== null }, d.claude(config)) : null; // K8 : client de la réponse tirée de la base (position automatique)
         // Au début, sous le contrôle du disjoncteur pour les envois automatiques (comme à la fin) ; lignes du contrôle reprises au résumé.
         // Passage `fil` (plan.debut = controle en envoi, rien sinon) : ni réconciliation, ni envois manuels, ni envois dus d'autres fils.
         if (ecriture !== null && plan.debut === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
@@ -3168,7 +3171,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // Réunion du 21/12 (dossier resté 1 h 30 « en cours d'envoi ») : un message de l'équipe écrit PENDANT ce passage (son passage `manuels` a trouvé le
         // verrou pris et s'est arrêté) part maintenant, pas au créneau suivant. Mêmes contrôles (executerUnManuel : fil relu, jamais deux réponses).
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterManuels();
-        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes();
+        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes({ apresDecisions: bilan.reussi }); // lecture partielle : un « finalement je la garde » a pu échapper, aucune annulation sans clic
         // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog restés en attente (passage `manuels` arrêté par le verrou), mêmes passages que les gestes.
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterTicketsManuels?.();
         // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, jobs/actions.ts relancerFuturlog) : après les décisions, donc après la lecture des
