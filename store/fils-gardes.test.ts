@@ -115,7 +115,16 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
       assert.equal(r2.valeur.fils[0]!.messages[0]!.texte, 'version relue');
       assert.equal(lectures, 1);
       assert.equal((await lireFilsGardes(base.db, ['g1'])).get('g1')?.fil.messages[0]?.texte, 'version relue');
-    } finally { globalThis.fetch = reel; await base.sql`delete from fils_gardes where fil_id = 'g1'`; }
+      // ENVOI-VISIBLE-1228 : une réponse partie depuis la lecture gardée, même récente : la page relit Gmail tout de suite, une seule fois.
+      await base.sql`update fils_gardes set lu_le = now() - interval '2 minutes' where fil_id = 'g1'`;
+      await base.sql`insert into fils (id, etat) values ('g1', 'HUMAIN') on conflict (id) do nothing`;
+      await base.sql`insert into envois_manuels (fil_id, auteur, message_gmail, demandeur_hache, empreinte, message_id, statut, envoye_le)
+        values ('g1', 'equipe@exemple.test', 'mg1', ${'a'.repeat(64)}, ${'b'.repeat(64)}, '<g1@exemple.test>', 'envoye', now() - interval '1 minute')`;
+      await lireFils(env, ['g1'], { garde });
+      assert.equal(lectures, 2, 'relu avant d\'être montré');
+      await lireFils(env, ['g1'], { garde });
+      assert.equal(lectures, 2, 'la copie relue montre la réponse');
+    } finally { globalThis.fetch = reel; await base.sql`delete from envois_manuels where fil_id = 'g1'`; await base.sql`delete from fils where id = 'g1'`; await base.sql`delete from fils_gardes where fil_id = 'g1'`; }
   });
 
   it('purge par date du dernier message : compte d’abord, ne retire que les plus anciens', async () => {

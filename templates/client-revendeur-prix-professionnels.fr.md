@@ -15,7 +15,12 @@ Nous proposons des produits dédiés à la revente dans vos salons, afin que vou
 
 Ajoutez des produits de qualité à revendre sur votre site ou dans votre institut : des produits testés et validés par des professionnelles du monde entier.
 
-Pour la redistribution des produits Brow.X Pro et PURE K, merci de nous en informer en réponse à cet e-mail si c’est votre cas. À noter : un minimum de commande est requis pour bénéficier des tarifs grossistes, avec un numéro de SIREN actif et un numéro de TVA.
+Vous souhaitez redistribuer nos produits ? Voici nos conditions :
+- Gammes ouvertes à la redistribution : Brow.X Professionnel et PURE K uniquement.
+- Minimum de commande : 1 000 €.
+- Un numéro de SIREN actif et un numéro de TVA.
+
+Si c’est votre cas, répondez à cet e-mail avec votre compte Instagram et l’adresse de votre site internet : nous étudierons votre demande.
 
 Belle journée,
 L’équipe Brow.X Professionnel ✨
@@ -35,7 +40,7 @@ Aucune.
 - Expéditeur authentifié, sans Reply-To différent ; aucun n° de commande ; aucun signal, aucun litige ni menace lus ; aucune pièce jointe
 - Premier message du fil, ou nouvelle demande d’une suite ; jamais deux fois le même modèle dans un dossier
 - Fil non repris par l’équipe ; aucune consigne adressée à l’IA ; aucune donnée de commande révélée, aucune date, aucun seuil, aucune promesse
-- Aucun seuil, aucun pourcentage, aucun prix négocié (l’équipe varie : 500 € ou 1 000 € ; le service n’en cite aucun)
+- Aucun pourcentage, aucun prix négocié. Seuil cité : 1 000 € de minimum pour la redistribution (Brow.X, décembre 2026, redit le 2026-12-28 ; `REVENDEURS-1228`)
 
 ## Statut
 

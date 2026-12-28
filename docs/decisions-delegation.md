@@ -2146,3 +2146,13 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
 - **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
   demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
 - **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.
+
+## Retours de Brow.X du 28 décembre, côté écran (`RECHERCHE-REPONSES-1228`, `ENVOI-VISIBLE-1228`, `RETOUR-DETAIL-1228`, `REVENDEURS-1228`, 2026-12-28)
+
+- **Recherche d'une réponse type** : elle ne lisait que le titre et les 140 premiers caractères. Elle lit le texte entier, sans accents, apostrophes ni pluriel, titres d'abord. Sans résultat, la touche Entrée envoyait le
+  formulaire « Répondre » ; elle ne fait plus rien.
+- **Facture envoyée invisible** (#19965) : elle était partie avec son PDF. La page montrait jusqu'à dix minutes la conversation lue avant l'envoi. Une réponse partie depuis la lecture gardée fait relire Gmail avant d'afficher.
+- **Nombre d'articles d'un retour** (#18708) : Futurlog liste trois articles et n'en compte que deux ; le troisième (colle GLUE002) porte la quantité 0. Le total reste celui de Futurlog, chaque article est montré avec son sort, et
+  celui qui n'est pas compté est « à vérifier ». Un second retour de la même commande porte cette colle, encore en livraison. Aucune adresse connue vers un retour précis dans MyFuturLog : le lien ouvre le portail, avec le n° à chercher.
+  L'état 210 se dit « Retour en cours de livraison ». Alerte de lecture ancienne à 40 heures : aucune tournée le samedi.
+- **Revendeurs** : Brow.X Professionnel et PURE K seulement, 1 000 € minimum, SIREN et TVA, dans T70, T161 et les trois fiches. En production, T69 porte encore un texte du 7/12 qui masque celui validé le 15/12.

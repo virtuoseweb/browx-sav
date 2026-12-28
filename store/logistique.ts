@@ -252,6 +252,12 @@ export async function retoursDesCommandes(db: Pick<Db, 'select'>, numeros: reado
   return par;
 }
 
+// Titre Shopify d'une référence Futurlog, pour dire « Step 1 » et non « NOEMINNVOSTEP1 » (RETOUR-DETAIL-1228). Clé : référence normalisée ; inconnue : absente.
+export async function titresDesReferences(db: Pick<Db, 'select'>): Promise<Map<string, string>> {
+  const l = await db.select({ sku: variantesShopify.sku, produit: variantesShopify.titreProduit, variante: variantesShopify.titreVariante }).from(variantesShopify);
+  return new Map(l.flatMap((v) => { const cle = normaliserSku(v.sku); return cle === null ? [] : [[cle, v.variante === null ? v.produit : `${v.produit} (${v.variante})`] as const]; }));
+}
+
 // COLIS-BLOQUE-RUPTURE-1202 (décision 37) : variantes Shopify d'un produit et leur stock Futurlog relié par SKU (core/sku.ts normaliserSku, même clé que
 // l'écran « Stocks »), pour le fait « stock du produit » (core/stock-produit.ts etatStockProduit). Une variante sans ligne de stock : non reliée (stock null).
 // Deux codes d'entrepôt de même clé : disponible illisible (null), donc fait inconnu, jamais une somme devinée. Lecture seule, tables locales.

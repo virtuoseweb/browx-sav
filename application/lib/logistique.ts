@@ -10,7 +10,7 @@ export const SEUIL_STOCK_BAS = 5; // disponible de 1 à 5 : « Bas » ; 0 ou moi
 export const PAR_PAGE_STOCKS = 50;
 export const PAR_PAGE_RETOURS = 50;
 export const RECHERCHE_MAX = 80;
-export const LECTURE_ANCIENNE_MS = 24 * 3_600_000; // deux tournées par jour : plus d'un jour sans lecture réussie se dit
+export const LECTURE_ANCIENNE_MS = 40 * 3_600_000; // aucune tournée le samedi : du vendredi 19 h 35 au dimanche 11 h 05, 39 h 30 sans panne
 
 type Parametres = Record<string, string | string[] | undefined>;
 const un = (v: string | string[] | undefined): string => (typeof v === 'string' ? v : Array.isArray(v) ? (v[0] ?? '') : '');
@@ -104,6 +104,7 @@ export function stocksAffiches<T extends StockLu>(lignes: readonly T[], f: Filtr
 
 export function etatRetour(code: number | null): EtatRetour {
   if (code === 200) return 'annonce';
+  if (code === 210) return 'en_route';
   if (code === 215) return 'livre';
   if (code === 300) return 'en_stock';
   return 'autre';
@@ -135,6 +136,19 @@ export function articlesDuRetour(lignes: readonly LigneRetourGardee[]): { revenu
   return { revenus: somme((l) => l.quantiteRevenue), abimes: somme((l) => l.quantiteAbimee) };
 }
 
+// Détail d'un retour, article par article (RETOUR-DETAIL-1228, #18708 : « 2 articles » à l'écran, trois dans MyFuturLog). Futurlog liste trois articles et n'en compte
+// que deux : le troisième porte la quantité 0. Le total reste celui de Futurlog ; l'article non compté est montré, à vérifier, jamais ajouté.
+export type SortArticle = 'recu' | 'annonce' | 'pas_compte' | 'inconnu';
+export interface ArticleDuRetour { reference: string | null; sort: SortArticle; recus: number; abimes: number }
+export function detailDuRetour(r: Pick<RetourEcran, 'lignes' | 'revenuLe' | 'etatCode'>): ArticleDuRetour[] {
+  const arrive = r.revenuLe !== null || r.etatCode === 300;
+  return r.lignes.map((l) => {
+    const recus = l.quantiteRevenue ?? 0;
+    const sort: SortArticle = l.quantiteRevenue === null ? 'inconnu' : recus > 0 ? 'recu' : arrive ? 'pas_compte' : 'annonce';
+    return { reference: l.codeProduit, sort, recus, abimes: l.quantiteAbimee ?? 0 };
+  });
+}
+
 // N° de commande cherché : chiffres seuls (« #15400 », « 15400 », « 154 » trouvent #15400).
 export function correspondRetour(r: Pick<RetourEcran, 'commande'>, texte: string): boolean {
   const chiffres = texte.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
@@ -156,7 +170,7 @@ export function retoursAffiches<T extends RetourEcran>(lignes: readonly T[], f: 
 }
 
 export function compterParEtat(lignes: readonly Pick<RetourEcran, 'etatCode'>[]): Record<EtatRetour, number> {
-  const n: Record<EtatRetour, number> = { annonce: 0, livre: 0, en_stock: 0, autre: 0 };
+  const n: Record<EtatRetour, number> = { annonce: 0, en_route: 0, livre: 0, en_stock: 0, autre: 0 };
   for (const r of lignes) n[etatRetour(r.etatCode)] += 1;
   return n;
 }

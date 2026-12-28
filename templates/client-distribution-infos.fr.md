@@ -11,6 +11,7 @@ Bonjour {prenom},
 
 Merci pour l’intérêt que vous portez à notre marque. Pour répondre à vos questions concernant la distribution :
 - Pays desservis : nous sommes ouverts à la distribution dans tous les pays.
+- Gammes disponibles : tous les produits de la marque Brow.X Professionnel et l’ensemble de la gamme PURE K, et elles seules.
 - Minimum de commande : 1 000 €.
 
 Afin d’étudier votre demande, pourriez-vous nous transmettre votre compte Instagram ainsi que l’adresse de votre site internet ?
