@@ -12,11 +12,12 @@ export async function AdresseRenvoi({ fiche }: { fiche: { id: number; dossierId:
   return (
     <>
       <BlocAdresse lignes={c?.adresse == null ? null : adresseEnLignes(c.adresse)} pointRelais={c?.pointRelais === true} />
-      {a !== null && (a.brouillon || a.autreCliente) && (
-        <div className="message-etat etat-attention" data-alertes-renvoi={a.brouillon ? 'brouillon' : 'autre-cliente'}>
+      {a !== null && (a.brouillon || a.autreCliente || a.dejaRenvoyee !== null) && (
+        <div className="message-etat etat-attention" data-alertes-renvoi={a.dejaRenvoyee !== null ? 'deja-renvoyee' : a.brouillon ? 'brouillon' : 'autre-cliente'}>
+          {a.dejaRenvoyee !== null && <p className="marge-nulle">{RENVOI.dejaRenvoyee(a.dejaRenvoyee)}</p>}
           {a.autreCliente && <p className="marge-nulle">{RENVOI.autreAdresse}</p>}
           {a.brouillon && <p className="marge-nulle">{RENVOI.brouillonExiste}{a.lien !== null && <> <a href={a.lien} target="_blank" rel="noopener noreferrer">{RENVOI.ouvrirBrouillon}</a></>}</p>}
-          <label className="dm-fiche-case"><input type="checkbox" name="alertes_vues" value="oui" required form={`geste-${fiche.id}`} /> <span>{RENVOI.alertesVues}</span></label>
+          {a.dejaRenvoyee === null && <label className="dm-fiche-case"><input type="checkbox" name="alertes_vues" value="oui" required form={`geste-${fiche.id}`} /> <span>{RENVOI.alertesVues}</span></label>}
         </div>
       )}
     </>

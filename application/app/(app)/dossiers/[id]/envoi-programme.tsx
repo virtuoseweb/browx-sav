@@ -6,7 +6,7 @@ import 'server-only';
 import { BoutonAction, GarderTexteAnnule } from '../../../../components/conversation-client.tsx';
 import { Rafraichir } from '../../../../components/rafraichir.tsx';
 import { Marqueur } from '../../../../lib/affichage.tsx';
-import { departPrevu, texteDuBrouillonManuel } from '../../../../lib/envoi-manuel.ts';
+import { departPrevu, texteProgramme } from '../../../../lib/envoi-manuel.ts';
 import type { FilsAffiches, Lecture } from '../../../../lib/lecture-directe.ts';
 import { heureParis } from '../../../../lib/repere-demande.ts';
 import { BOUTONS, REPONSE_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -15,14 +15,12 @@ import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 type EnvoiManuel = Extract<ElementChronologie, { genre: 'envoi_manuel' }>;
 export const PARTIE_AFFICHEE_MS = 30 * 60_000;
 
-// Texte du dernier brouillon de l'équipe du fil (marqué par LIGNE_MANUEL), sans la ligne marqueur ; null : pas encore lu ou absent.
-async function TexteProgramme({ lecture, filId, cle }: { lecture: Promise<Lecture<FilsAffiches>> | null; filId: string; cle: string }) {
+// Texte de cette réponse, relu dans son brouillon (lib/envoi-manuel.ts texteProgramme) ; rien tant qu'il n'est pas lu.
+async function TexteProgramme({ lecture, filId, le, cle }: { lecture: Promise<Lecture<FilsAffiches>> | null; filId: string; le: Date; cle: string }) {
   const l = lecture === null ? null : await lecture.catch(() => null);
   if (l?.etat !== 'ok') return null;
-  const brouillon = (l.valeur.fils.find((f) => f.id === filId)?.messages ?? [])
-    .filter((m) => m.brouillon && texteDuBrouillonManuel(m.texte) !== null).sort((a, b) => b.date - a.date)[0];
-  if (brouillon === undefined) return null;
-  const texte = texteDuBrouillonManuel(brouillon.texte) ?? '';
+  const texte = texteProgramme(l.valeur.fils.find((f) => f.id === filId)?.messages ?? [], le);
+  if (texte === null) return null;
   return (
     <>
       <blockquote className="dm-attente-texte corps-texte" data-texte-programme>{texte}</blockquote>
@@ -51,7 +49,7 @@ export function EnvoisProgrammes({ dossierId, attente, enAttente, chronologie, l
               <span>{b.statut === 'planifie' ? enAttente : `${REPONSE_EQUIPE[b.statut as keyof typeof REPONSE_EQUIPE]}.`}</span>
               {depart !== null && depart.getTime() > maintenant.getTime() && <span className="caption secondaire">Départ prévu vers {heureParis(depart)} (heure de Paris).</span>}
             </p>
-            {e !== undefined && <Suspense fallback={null}><TexteProgramme lecture={lecture} filId={e.filId} cle={`reponse-demande-${dossierId}`} /></Suspense>}
+            {e !== undefined && <Suspense fallback={null}><TexteProgramme lecture={lecture} filId={e.filId} le={e.le} cle={`reponse-demande-${dossierId}`} /></Suspense>}
             {b.statut === 'planifie' && (
               <form action={annuler} className="form-ligne">
                 <input type="hidden" name="dossier" value={dossierId} />

@@ -146,6 +146,14 @@ export interface DemandeEnvoiManuel {
 // Lecture seule, pour l'afficher pendant le délai d'envoi (app/(app)/dossiers/[id]/envoi-programme.tsx).
 export const texteDuBrouillonManuel = (texte: string): string | null => (texte.startsWith(LIGNE_MANUEL) ? normaliserTexte(texte.slice(LIGNE_MANUEL.length)) : null);
 
+// Texte de la réponse programmée : le brouillon écrit avec elle, jamais un ancien resté dans le fil (réponse annulée : le brouillon y est gardé pour l'équipe). Le brouillon naît
+// juste avant la ligne en base ; une lecture de Gmail plus vieille que lui ne le montre pas encore : rien n'est affiché, plutôt qu'un texte qui ne part pas (826, 2026-12-28).
+const MARGE_BROUILLON_MS = 60_000;
+export function texteProgramme(messages: readonly { brouillon: boolean; texte: string; date: number }[], programmeLe: Date): string | null {
+  const [b] = messages.filter((m) => m.brouillon && m.date >= programmeLe.getTime() - MARGE_BROUILLON_MS && texteDuBrouillonManuel(m.texte) !== null).sort((x, y) => y.date - x.date);
+  return b === undefined ? null : texteDuBrouillonManuel(b.texte);
+}
+
 // Brouillon écrit par le service (essai, ou réponse de l'équipe en attente de départ), jamais un brouillon tapé par l'équipe dans Gmail (lib/brouillon-gmail.ts).
 export const estNotreBrouillon = (texte: string): boolean => texte.startsWith(LIGNE_TEST) || texte.startsWith(LIGNE_MANUEL);
 
