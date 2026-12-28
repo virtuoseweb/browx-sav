@@ -946,8 +946,9 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   it('43. même demande sans photo, colis encore « en route » chez Futurlog (826) : photos et attestations demandées tout de suite, aucun ticket', async () => {
     const i = await jouer({ ...ERREUR, textes: ['Bonjour, il manque un article dans ma commande 28746.'], prefixe: recue(40), redaction: transmet });
     assert.equal(i.m.envoyes.length, 1, JSON.stringify([i.comptes, i.redactions]));
-    assert.match(i.m.envoyes[0]!.texte, /les deux attestations sur l’honneur jointes/);
-    assert.equal(i.m.envoyes[0]!.pieces?.length, 2);
+    // PRODUIT-MANQUANT-1228 : la réponse type de Brow.X (T200), mot pour mot, et la seule attestation de non-détention.
+    assert.match(i.m.envoyes[0]!.texte, /il manque un ou plusieurs produits dans votre colis[\s\S]*attestation sur l’honneur de non-détention/);
+    assert.deepEqual(i.m.envoyes[0]!.pieces?.map((x) => x.nom), ['attestation-non-detention-produits.pdf']);
     assert.deepEqual(await tickets(), []);
   });
 

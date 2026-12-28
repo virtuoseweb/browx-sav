@@ -411,7 +411,7 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Protocole PURE K, ordre des étapes',
     question: 'Dans quel ordre utiliser les produits PURE K ?',
-    reponse: 'Sur des cils propres et dégraissés, posez les Pure K Pads sous les yeux, puis les Dlux Pads sur la paupière. Appliquez ensuite la lotion Lift, le Reset, le baume, la lotion Fix, de nouveau le Reset, puis l’Élixir. La teinture vient à la fin, en option. La lotion Fix ne s’applique jamais juste après la lotion Lift, et le Reset se passe toujours deux fois.',
+    reponse: 'Sur des cils propres et dégraissés, posez les Pure K Pads sous les yeux, puis les pads de rehaussement sur la paupière. Appliquez ensuite la lotion Lift, le Reset, le baume, la lotion Fix, de nouveau le Reset, puis l’Élixir. La teinture vient à la fin, en option. La lotion Fix ne s’applique jamais juste après la lotion Lift, et le Reset se passe toujours deux fois.',
     sources: [GUIDE_PURE_K],
   },
   {
