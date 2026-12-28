@@ -4,15 +4,17 @@ import { sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { ticketsDesCommandes } from './tickets-commande.ts';
 
+const MERCIS = ['remerciement_apres_reponse', 'suite_remerciement'] as const; // motifs du routeur pour un merci sans demande (core/route.ts)
 export type ObstacleAnnulation = 'ticket_existant' | 'conversation_reprise' | 'ecrit_ailleurs';
 
 // Un ticket ouvert, récent, ou une liste du portail trop ancienne pour le savoir ; une conversation que l'équipe tient ; et, avant l'envoi, un message plus récent que celui du geste (ou
 // lue récemment sans date) dans une autre conversation de la même demande ou de la même cliente : « finalement je la garde » peut y être écrit.
 export async function obstacleAnnulationAuto(
-  // `demandeeLe` : Futurlog a annulé, reste Shopify. Le ticket de la demande existe (normal) ; tout message de la cliente écrit depuis elle, même dans sa conversation, arrête.
-  db: Pick<Db, 'select' | 'execute'>, d: { commande: string; filId: string; avantEnvoi: boolean; demandeeLe?: Date }, maintenant: Date,
+  // `depuisDecision` (décision de la fiche) : Futurlog a annulé, reste Shopify. Le ticket de la demande existe (normal) ; un nouveau message de la cliente décidé dans un passage suivant,
+  // même dans sa conversation, même si le service y a déjà répondu, arrête. Lu dans les décisions, jamais à l'heure des messages. Un simple merci et un message relu ne comptent pas.
+  db: Pick<Db, 'select' | 'execute'>, d: { commande: string; filId: string; avantEnvoi: boolean; depuisDecision?: number }, maintenant: Date,
 ): Promise<ObstacleAnnulation | null> {
-  if (d.demandeeLe === undefined) {
+  if (d.depuisDecision === undefined) {
     const t = (await ticketsDesCommandes(db, [d.commande], maintenant))[d.commande];
     if (t !== 'aucun' && t !== 'ancien') return 'ticket_existant';
   }
@@ -26,9 +28,11 @@ export async function obstacleAnnulationAuto(
       union select d2.fil_id from decisions d1 join decisions d2 on d2.demandeur_hache = d1.demandeur_hache where d1.fil_id = ${d.filId} and d1.demandeur_hache is not null
       union select ${d.filId}
     )
-    select 1 from miens m join fils f on f.id = m.fil_id where ${d.demandeeLe !== undefined
-    ? sql`f.dernier_auteur = 'cliente' and f.dernier_message_le > ${d.demandeeLe.toISOString()}::timestamptz limit 1`
-    : sql`m.fil_id <> ${d.filId}
+    ${d.depuisDecision !== undefined
+    ? sql`select 1 from miens m join decisions n on n.fil_id = m.fil_id join decisions g on g.id = ${d.depuisDecision}
+      where n.passage_id > g.passage_id and n.message_gmail not like '%:%' and n.motif not in (${sql.join(MERCIS.map((x) => sql`${x}`), sql`, `)})
+        and not exists (select 1 from decisions a where a.message_gmail = n.message_gmail and a.passage_id <= g.passage_id) limit 1`
+    : sql`select 1 from miens m join fils f on f.id = m.fil_id where m.fil_id <> ${d.filId}
       and case when f.dernier_message_le is null then f.maj_le > ${new Date(maintenant.getTime() - 2 * 86_400_000).toISOString()}::timestamptz
         else coalesce(f.dernier_message_le > (select g.dernier_message_le from fils g where g.id = ${d.filId}), true) end limit 1`}`);
   return [...ailleurs].length > 0 ? 'ecrit_ailleurs' : null;

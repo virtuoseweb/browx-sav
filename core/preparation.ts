@@ -177,13 +177,14 @@ function commandeDeLAnnulation(entree: Entree, s: Sortie, intentionA: string | n
   if (!ecrite && (entree.historiqueLu !== true || entree.autresCommandes.some((a) => a.numero !== numero && a.etat !== 6 && a.etat !== 90))) return null;
   return c.fulfillment === 'UNFULFILLED' && c.statutFinancier === 'PAID' && c.etatRelu ? { numero, c } : null;
 }
-// ANNULATION-AUTO-1228 : ce qui exige une personne quel que soit l'avis de l'IA. Sorties admises : la conclusion du vocabulaire fermé, « par erreur », une autre langue que celles lues, et
-// un remboursement demandé avec l'annulation. Toute autre (pièce jointe, santé, consigne, plainte…) : un clic.
-const MOTIFS_SANS_CLIC: readonly string[] = ['intention_annulation_sans_flux', 'veto_autoErreur', 'langue_non_concordante', 'remboursement_demande'];
+// ANNULATION-AUTO-1228 : ce qui exige une personne quel que soit l'avis de l'IA. Sorties admises : la conclusion du vocabulaire fermé, « par erreur », une autre langue que celles lues,
+// un remboursement demandé avec l'annulation, un mot d'adresse lu par le code seul (662, l'IA dit si elle veut modifier), un extrait mal recopié par A ou B (407). Toute autre (pièce jointe,
+// santé, consigne, n° qui diffère, deux demandes…) : un clic. Un ton mécontent n'arrête rien (508 : « je vous demande de procéder à l'annulation ») ; une menace ou un litige, si.
+const MOTIFS_SANS_CLIC: readonly string[] = ['intention_annulation_sans_flux', 'veto_autoErreur', 'langue_non_concordante', 'remboursement_demande', 'changement_adresse_ou_relais', 'preuve_invalide'];
 export function annulationReserveeAUnePersonne(entree: Entree, s: Sortie): boolean {
   const texte = [entree.objet, ...entree.messages.map((m) => m.texte)].join('\n');
   const lu = lire(texte);
-  return !MOTIFS_SANS_CLIC.includes(sortieDuRouteurSeul(s).motif) || entree.piecesJointes > 0 || entree.pieces !== undefined || entree.texteMasque.trim() !== '' || lu.familles.sante || lu.signaux.has('sante') || lu.menace || lu.ia || litigeLu(texte) || signalementLu(texte) !== null
+  return !MOTIFS_SANS_CLIC.includes(sortieDuRouteurSeul(s).motif) || entree.piecesJointes > 0 || entree.pieces !== undefined || entree.texteMasque.trim() !== '' || lu.familles.sante || lu.signaux.has('sante') || lu.menace || lu.ia || litigeLu(texte) || signalementLu(texte) === 'menace'
     || [entree.A, entree.B].some((x) => x === null || x.instructionDetectee || x.mixed || x.signaux.includes('sante'));
 }
 function annulationProuvee(entree: Entree, s: Sortie, intentionA: string | null, intentionB: string | null): string | null {

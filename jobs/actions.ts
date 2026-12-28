@@ -400,7 +400,7 @@ export interface OptionsEcriture {
   // juste avant la demande à Futurlog. Absent (passage d'une seule conversation, tests d'avant) : un clic.
   annulationSansClic?: {
     permise(d: { commande: string; filId: string; messages: readonly string[]; strict: boolean }): Promise<'permise' | ObstacleAnnulation | 'doute' | 'en_echec'>;
-    obstacle(d: { commande: string; filId: string; demandeeLe?: Date }): Promise<ObstacleAnnulation | null>;
+    obstacle(d: { commande: string; filId: string; depuisDecision?: number }): Promise<ObstacleAnnulation | null>;
   };
   // K8 (H13, fin, §3.2) : réponse tirée de la base en position automatique, à la place de T15. Absent (tests d'avant) : rien n'est tenté, T15 part
   // comme avant (compte `base_auto_absent`). Le branchement réel (ecritureReelle) le pose avec le client Claude du service, ou null sans clé.
@@ -2510,7 +2510,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Futurlog a annulé, reste Shopify, et personne n'a cliqué : la cliente a écrit depuis, ou l'équipe tient la conversation : une personne annule dans Shopify, prévenue.
     if (etape === 'ordercancel_apres_f6' && geste.confirmePar === null && geste.type === 'annulation' && r.preuves.ordercancel) {
       if (!apresDecisions) return void compter('geste_annulation_attend_les_decisions');
-      const obstacle = await o.annulationSansClic?.obstacle({ commande: geste.commande, filId: geste.filId, demandeeLe: geste.creeLe }).catch(() => 'en_echec' as const);
+      const obstacle = await o.annulationSansClic?.obstacle({ commande: geste.commande, filId: geste.filId, depuisDecision: geste.decisionId }).catch(() => 'en_echec' as const);
       if (obstacle !== null) {
         compter(`geste_annulation_shopify_${obstacle ?? 'sans_controle'}`);
         return issueGeste(g, geste, { apres: etapeSuivante(etape, 'sans_preuve'), exception: exceptionGeste(geste, 'annulation_a_confirmer') });

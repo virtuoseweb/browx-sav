@@ -1412,25 +1412,38 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
       sansClic = SANS_OBSTACLE;
     }
   });
-  it('ANNULATION-AUTO-1228 : Futurlog a annulé, puis la cliente écrit : Shopify n\'est pas touché, une personne prévenue ; sans nouveau message, le service annule', async () => {
-    for (const nouveau of [true, false]) {
+  it('ANNULATION-AUTO-1228 : Futurlog a annulé, puis la cliente écrit : Shopify n\'est pas touché, une personne prévenue ; sans nouvelle demande (rien, un merci, un message relu), le service annule', async () => {
+    const avant = commande;
+    for (const [cas, fil, message, motif, retenu] of [
+      ['elle a écrit, le service lui a déjà répondu', FIL, 'm2', 'remboursement_demande', true],
+      ['une autre conversation, message lu au passage suivant', FIL2, 'm9', 'mixed', true],
+      ['un simple merci', FIL, 'm2', 'remerciement_apres_reponse', false],
+      ['le message de la demande, relu', FIL, 'm1', 'remboursement_demande', false],
+      ['rien', null, '', '', false],
+    ] as const) {
       await base.sql`truncate gestes, tickets, intentions_action restart identity cascade`;
-      await base.sql`delete from decisions where message_gmail like 'geste:%'`;
+      await base.sql`delete from decisions where id <> ${decisionId}`;
+      commande = avant; // le faux orderCancel l'annule
       await reglages(OUVERT_AUTO);
       decorH13();
       appels = [];
       const id = await annulation(true);
-      await base.sql`update gestes set etape = 'ordercancel_apres_f6', cree_le = now() - interval '1 hour' where id = ${id}`;
-      await base.sql`update fils set dernier_auteur = 'cliente', dernier_message_le = now() - ${nouveau ? '10 minutes' : '2 hours'}::interval where id = ${FIL}`;
+      await base.sql`update gestes set etape = 'ordercancel_apres_f6' where id = ${id}`;
+      await base.sql`update fils set dernier_auteur = 'service', dernier_message_le = now() where id = ${FIL}`;
+      if (fil !== null) {
+        await base.sql`insert into fils (id, etat, dernier_message) values (${fil}, 'AUTO', ${message}) on conflict (id) do nothing`;
+        const [q] = await base.sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+        await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, demandeur_hache, decide_le)
+          values (${q!.id as number}, ${fil}, ${message}, 'v2', 'exception', 'exception', '[]'::jsonb, ${motif}, '§', false, ${H}, now())`;
+      }
       suivi = { etats: [6], colise: false, colis: [] };
       sansClic = annulationSansClicReelle(base.db, null, passageId, VITE);
       try {
-        const e = ecriture('envoi');
-        await e.traiterGestes();
-        assert.equal(appels.includes('annuler'), !nouveau, nouveau ? 'orderCancel retenu' : 'orderCancel appelé');
-        if (nouveau) {
-          assert.equal(await gesteA(id), 'confirme:annulation_shopify_main');
-          assert.deepEqual(await exceptionsH13(), ['geste_annulation_a_confirmer']);
+        await ecriture('envoi').traiterGestes();
+        assert.equal(appels.includes('annuler'), !retenu, cas);
+        if (retenu) {
+          assert.equal(await gesteA(id), 'confirme:annulation_shopify_main', cas);
+          assert.deepEqual(await exceptionsH13(), ['geste_annulation_a_confirmer'], cas);
         }
       } finally {
         sansClic = SANS_OBSTACLE;
