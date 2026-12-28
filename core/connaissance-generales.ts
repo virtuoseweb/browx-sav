@@ -429,13 +429,13 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Kits PURE K, contenu',
     question: 'Que contiennent les kits PURE K Découverte, Intermédiaire et Experte ?',
-    reponse: 'Le Kit Découverte contient les lotions Lift et Fix et le Balm ; le Reset et l’Élixir n’y sont pas et se commandent séparément. Le Kit Intermédiaire ajoute le Reset pH Balance, l’Élixir, les Dlux Pads et le Pinceau. Le Kit Experte ajoute encore les Pure K Pads et le certificat digital « PURE K Experte ».',
+    reponse: 'Le kit découverte contient les lotions et le baume ; le reset et l’élixir n’y sont pas et se commandent séparément. Le kit intermédiaire ajoute le reset, l’élixir, les pads de rehaussement et le pinceau. Le kit experte ajoute encore les pads à poser sous les yeux et le certificat digital.',
     sources: [GUIDE_PURE_K],
   },
   {
     sujet: 'Accessoires PURE K, entretien',
     question: 'Comment nettoyer les pads et le pinceau PURE K ?',
-    reponse: 'Les Dlux Pads se nettoient et se désinfectent après chaque cliente. Les Pure K Pads se nettoient après chaque utilisation et retrouvent leur adhérence. Le Pinceau se nettoie soigneusement après chaque prestation.',
+    reponse: 'Les pads de rehaussement se nettoient et se désinfectent après chaque cliente. Les Pure K Pads se nettoient après chaque utilisation et retrouvent leur adhérence. Le Pinceau se nettoie soigneusement après chaque prestation.',
     sources: [GUIDE_PURE_K],
   },
   {
