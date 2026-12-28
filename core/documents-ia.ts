@@ -163,6 +163,7 @@ export const codeDuDocument = (faits: readonly string[] | null | undefined): Cod
 const enumerer = (x: readonly string[]): string => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} et ${x.at(-1)}`);
 
 // Photos reçues avant la demande de justificatifs, d'après les codes gardés avec la rédaction : le contrôle au retour ne les exige pas une seconde fois.
+export const FAITS_PHOTO: readonly string[] = [PHOTO_DEJA_LA, ETIQUETTE_DEJA_LA];
 export const photosDejaRecues = (faits: readonly string[] | null | undefined): PhotoRecue[] =>
   [...(faits?.includes(PHOTO_DEJA_LA) === true ? ['photo_produit' as const] : []), ...(faits?.includes(ETIQUETTE_DEJA_LA) === true ? ['photo_etiquette' as const] : [])];
 
@@ -216,7 +217,7 @@ export function reponseTypeDuDocument(faits: readonly string[]): 'T200' | 'T4' |
 }
 // Le message ne parle-t-il QUE de cette erreur ? Liste fermée, au moindre doute l'IA répond et le juge relit (relecture du 2026-12-28 : « combien de temps se conserve la teinture ? »,
 // « annulez l'autre commande », « remboursée sinon je dépose plainte » partaient avec la seule réponse type). `levees` : ce que la préparation a déjà vu (core/redaction.ts).
-const AUTRE_DEMANDE = /annul|modif|rembours|[ée]chang|factur|adresse|plainte|avocat|litige|juridi|tribunal|justice|arnaque|escro|honte|inadmissible|inacceptable|paypal|banque|avis (?:n[ée]gatif|google|trust)|promo|r[ée]duction|remise|formation|revend|partenari|conserv|utilis|allerg|br[uû]l|irrit|gonfl|naus[ée]e|douleur|autre commande|prochaine commande|(?:deux|2|mes) commandes|relance|sans r[ée]ponse|toujours pas|d[ée]j[àa] (?:[ée]crit|contact|demand|signal)|t[ée]l[ée]phon|\bappel(?:er|ez)?\b|whatsapp/iu;
+const AUTRE_DEMANDE = /annul|modif|rembours|[ée]chang|factur|adresse|plainte|avocat|litige|juridi|tribunal|justice|arnaque|escro|honte|inadmissible|inacceptable|paypal|banque|avis (?:n[ée]gatif|google|trust)|promo|r[ée]duction|remise|formation|revend|partenari|conserv|utilis|allerg|br[uû]l|irrit|gonfl|naus[ée]e|douleur|autre commande|prochaine commande|(?:deux|2|mes) commandes|relance|sans r[ée]ponse|toujours pas|d[ée]j[àa] (?:[ée]crit|contact|demand|signal)|t[ée]l[ée]phon|\bappel(?:er|ez)?\b|whatsapp|cass[ée]|d[ée]fectu|(?:fonctionn|march)\p{L}* (?:pas|plus|mal)|p[ée]rim[ée]|fuite|protocole|mode d[’' ]?emploi|\bguide\b/iu;
 const QUESTION_PERMISE = /renvo[iy]|envo[iy]|exp[ée]di|\bfaire\b|proc[ée]d|solution|manqu|possible/iu;
 const QUESTION_AUTRE = /combien|quand|d[ée]lai|pourquoi|(?:^|\s)o[uù]\s/iu;
 const LEVEES_AUTRE: readonly string[] = ['urgence', 'mixte', 'remboursement', 'paiement', 'paiement_facture', 'plainte', 'litige', 'menace', 'langue_etrangere', 'langue_discordante', 'divergence_relue', 'divergence_reprise', 'identite'];

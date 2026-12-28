@@ -20,6 +20,14 @@ export function gesteADire(d: { gestes: readonly string[]; sujet: string | null;
   return d.sujet === null ? null : SUJET_GESTE[d.sujet] ?? null;
 }
 
+// Commande dont la facture se prépare d'avance (FACTURE-PREPAREE-1228) : la seule de la demande, et Shopify dit qu'elle est la sienne. Une facture porte un nom et une adresse :
+// un n° mal recopié désigne une autre personne, une lecture manquante ne dit rien ; dans le doute, rien n'est coché.
+export function commandeAFacturer(d: { attend: boolean; etiquettes: readonly string[]; numeros: readonly string[]; retrouvee: string | null; fiches: readonly { numero: string; duClient: boolean }[] | null }): string | null {
+  const [numero, autre] = d.numeros;
+  if (!d.attend || !d.etiquettes.includes('facture') || numero === undefined || autre !== undefined || d.retrouvee === 'adresse') return null;
+  return d.fiches?.some((f) => f.numero === numero && f.duClient) === true ? numero : null;
+}
+
 // Bloc de texte du modèle, sans prénom (jamais deviné) et avec le n° de commande ; inconnu, sa mention est retirée. Une autre variable reste visible et bloque l'envoi.
 export function texteDuModele(md: string, commande: string | null): string | null {
   const blocs = [...md.matchAll(/^```[^\n]*\n([\s\S]*?)\n```$/gm)].map((m) => m[1]!);

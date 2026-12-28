@@ -88,7 +88,7 @@ describe('document joint à une réponse de l\'IA', () => {
   it('réponse type seulement si le message ne parle que de cette erreur ; au moindre doute, l\'IA et son juge', () => {
     for (const t of ['Bonjour, il manque la colle dans mon colis.', 'j\'ai recup ma commande dans un locker sans scotch et renversé mais il ya pas tout les produits', 'Il manque un produit. Pouvez-vous me le renvoyer ? Merci, cordialement.', 'Il manque un pinceau, que dois-je faire ?', 'Quel est le sujet de votre demande ?: Produit manquant ou erreur de commande\nJe n\'ai reçu qu\'un exemplaire.'])
       assert.equal(seulementCetteErreur(t, ['famille', 'piece_lue_photo_produit']), true, t);
-    for (const t of ['Il manque la colle. Combien de temps se conserve la teinture ouverte ?', 'Il manque la colle. Merci aussi d’annuler l’autre commande.', 'Il manque la colle, je veux être remboursée.', 'Il manque la colle, sinon je dépose plainte.', 'Il manque la colle. Quand allez-vous l’envoyer ?', 'Il manque la colle et ma facture.', 'x'.repeat(601)])
+    for (const t of ['Il manque la colle. Combien de temps se conserve la teinture ouverte ?', 'Il manque la colle. Merci aussi d’annuler l’autre commande.', 'Il manque la colle, je veux être remboursée.', 'Il manque la colle, sinon je dépose plainte.', 'Il manque la colle. Quand allez-vous l’envoyer ?', 'Il manque la colle et ma facture.', 'Il manque la colle et le pinceau est cassé.', 'Il manque le pinceau, et le Reset ne fonctionne pas.', 'x'.repeat(601)])
       assert.equal(seulementCetteErreur(t, []), false, t);
     for (const l of ['mixte', 'litige', 'remboursement', 'urgence', 'langue_etrangere']) assert.equal(seulementCetteErreur('Il manque la colle.', [l]), false, l);
   });

@@ -20,7 +20,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { FAITS_DOCUMENT, documentAJoindre, reponseTypeDuDocument, seulementCetteErreur } from './documents-ia.ts';
+import { FAITS_DOCUMENT, FAITS_PHOTO, documentAJoindre, reponseTypeDuDocument, seulementCetteErreur } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
@@ -1862,7 +1862,9 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (seule !== null) compter('redaction_commande_seule');
   const suivi = seule !== null || (document === null && !faits.includes('choix_propose') && !annulee && suiviJoignable(d.entree, f, deuxieme));
   if (suivi) faits.push('suivi_joint');
-  const poses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])]; // gardés sur la ligne par le code
+  // Gardés sur la ligne par le code, six au plus (contrainte `redactions_codes`) : au-delà, les photos déjà reçues cèdent en premier (le texte les redemande, rien de plus).
+  const tousPoses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])];
+  const poses = tousPoses.length <= 6 ? tousPoses : [...tousPoses.filter((x) => !FAITS_PHOTO.includes(x)), ...tousPoses.filter((x) => FAITS_PHOTO.includes(x))].slice(0, 6);
   const demande: DemandeRedaction = {
     message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
     ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }),

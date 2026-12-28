@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { ouvrir } from '../../store/db.ts';
+import { hacherDemandeur, ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import { confirmerGeste, creerGeste, lireGeste } from '../../store/gestes.ts';
 import type { NouveauGeste } from '../../store/gestes.ts';
@@ -33,6 +33,7 @@ const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
 let reelle: Base | null = null;
 process.env.ADRESSES_ADMIN = SIMON;
+process.env.SAV_CLE_HACHAGE ??= 'cle-de-test-fictive-de-32-caracteres-au-moins';
 delete process.env.GITHUB_JETON_DECLENCHEUR;
 const doublures = globalThis as unknown as Record<string, unknown>;
 doublures.__droitsGeste = {
@@ -296,6 +297,45 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     // Revue de H13, fin : renvoi refusé (clos) sur la commande : un nouveau constat dit « déjà préparé », jamais « déjà ouvert ».
     await reelle!.sql`update gestes set etat = 'refuse', refuse_par = ${MYRIAM}, refuse_le = now(), motif_refus = 'La cliente a trouvé le produit.'`;
     assert.equal(await issueRenvoi(champs), attendu('renvoi_deja_traite'));
+  });
+  it('RENVOI-ARTICLES-1228 : brouillon existant, ou commande d’une autre adresse e-mail dans Shopify : « Créer le renvoi » demande la case dédiée, relue au clic', async () => {
+    const d = await dossier();
+    await reelle!.sql`update decisions set numero_retenu = '#15432', demandeur_hache = ${'b'.repeat(64)} where id = ${d.decisionId}`;
+    await reelle!.sql`update dossiers set demandeur_hache = ${hacherDemandeur('cliente@exemple.test')} where id = ${d.dossierId}`;
+    await position('geste_renvoi', 'confirme');
+    await envoiManuel('oui');
+    const preparer = async () => {
+      await reelle!.sql`delete from gestes`;
+      assert.equal((await actions.preparerRenvoiAction(REPOS_RENVOI, formulaire({ dossier: String(d.dossierId), confirme: 'oui', constat: 'decision_equipe', commande: '#15432', sku: 'BX-KIT-01', quantite: '1' }))).statut, 'ok');
+      return String((await reelle!.sql`select id from gestes`)[0]!.id);
+    };
+    // Shopify fictif : la commande et l'adresse e-mail de qui l'a passée.
+    let email = 'cliente@exemple.test';
+    Object.assign(process.env, { SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_CLIENT_ID: 'x', SHOPIFY_CLIENT_SECRET: 'x', SHOPIFY_API_VERSION: '2026-10' });
+    const avant = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (!String(url).includes('boutique-fictive.myshopify.com')) return avant(url, init);
+      const corps = String(url).includes('access_token') ? { access_token: 'jeton', scope: 'read_orders', expires_in: 86399 }
+        : { data: { orders: { nodes: [{ name: '#15432', email, shippingAddress: null, shippingLines: { nodes: [] }, customAttributes: [], lineItems: { nodes: [{ title: 'Kit', variantTitle: null, sku: 'BX-KIT-01', currentQuantity: 1 }], pageInfo: { hasNextPage: false } } }] } } };
+      return new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    try {
+      let id = await preparer();
+      assert.equal(await issue(actions.confirmerAction(formulaire({ id, confirme: 'oui' }))), 'redirection /remboursements?action=confirme_attente', 'sa commande, aucun brouillon');
+      email = 'quelquun.dautre@exemple.test';
+      id = await preparer();
+      assert.equal(await issue(actions.confirmerAction(formulaire({ id, confirme: 'oui' }))), 'redirection /remboursements?action=renvoi_a_verifier');
+      assert.equal((await lireGeste(reelle!.db, Number(id)))?.etat, 'a_confirmer', 'rien n’est écrit');
+      assert.equal(await issue(actions.confirmerAction(formulaire({ id, confirme: 'oui', alertes_vues: 'oui' }))), 'redirection /remboursements?action=confirme_attente');
+      email = 'cliente@exemple.test';
+      id = await preparer();
+      await reelle!.sql`insert into brouillons_renvoi (dossier_id, commande, lignes, cle, etat, demande_par) values (${d.dossierId}, '#15432', '[{"sku":"BX-KIT-01","quantite":1}]'::jsonb, ${'c'.repeat(64)}, 'demande', ${MYRIAM})`;
+      assert.equal(await issue(actions.confirmerAction(formulaire({ id, confirme: 'oui' }))), 'redirection /remboursements?action=renvoi_a_verifier');
+    } finally {
+      globalThis.fetch = avant;
+      for (const k of ['SHOPIFY_STORE_HANDLE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION']) delete process.env[k];
+      await reelle!.sql`delete from brouillons_renvoi`;
+    }
   });
   it('H13, fin : renvoi créé à la main : n° noté (constat, qui), passage `manuels` lancé ; même n° que la commande, étape autre : refusés, rien n’est écrit', async () => {
     process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';

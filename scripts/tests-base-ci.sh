@@ -86,7 +86,8 @@ set -u
 # PRODUIT-MANQUANT-1228 : jobs/parcours/documents-ia.test.ts 18 (+1, la réponse type de l'équipe part mot pour mot) ; MIN_TOTAL 2743 + 1 = 2744.
 # DOCUMENTS-EQUIPE-1228 : fichier neuf jobs/documents-equipe.test.ts 7 (fichier libre, guide et document de la liste, du clic à l'envoi ; pièce ajoutée dans Gmail refusée) ; MIN_TOTAL 2744 + 7 = 2751.
 # RENVOI-ARTICLES-1228 : fichier neuf store/brouillons-renvoi.test.ts 4 ; jobs/gestes-executeur.test.ts 119 (+7), application/lib/droits-geste.spec.ts 16 (+3), store/gestes.test.ts 33 (+1) ; MIN_TOTAL 2751 + 15 = 2766 (fichiers ciblés, suite complète non rejouée).
-MIN_TOTAL=2766
+# Alertes du renvoi au clic (RENVOI-ARTICLES-1228) : application/lib/droits-geste.spec.ts 17 (+1) ; MIN_TOTAL 2766 + 1 = 2767.
+MIN_TOTAL=2767
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -105,7 +106,7 @@ plancher_de() {
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
     application/lib/demandes-base.spec.ts) echo 18 ;;
     application/lib/etiquettes.spec.ts) echo 5 ;; # ETIQUETTES-1225
-    application/lib/droits-geste.spec.ts) echo 16 ;;
+    application/lib/droits-geste.spec.ts) echo 17 ;;
     application/lib/droits-marche-flux.spec.ts) echo 3 ;;
     application/lib/droits-reglages-actions.spec.ts) echo 10 ;;
     application/lib/droits-remboursement.spec.ts) echo 15 ;;

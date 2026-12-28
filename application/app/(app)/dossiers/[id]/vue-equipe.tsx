@@ -28,7 +28,7 @@ import { extraireTva } from '../../../../../core/tva.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
 import { contenuActif } from '../../../../../store/modeles.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
-import { REPONSE_DU_GESTE, texteDuModele } from '../../../../lib/reponses-gestes.ts';
+import { REPONSE_DU_GESTE, commandeAFacturer, texteDuModele } from '../../../../lib/reponses-gestes.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
 import { resumeDemande, resumeVide } from '../../../../lib/resume-demande.ts';
 import type { EnqueteEquipe } from '../../../../lib/enquete-equipe.ts';
@@ -532,11 +532,8 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
 // trouvée par la seule adresse, arbitrage 9) : la facture est cochée, sa correction se remplit seule et la réponse type est posée. Il reste à relire et envoyer.
 const FACTURE_COCHEE = ['facture'] as const; // même référence à chaque rendu
 async function factureAPreparer(x: DonneesDemande): Promise<string | null> {
-  const numero = x.verifiees.numeros[0];
-  if (!attendLEquipe(x.groupe) || x.etiquettes?.includes('facture') !== true || numero === undefined || x.verifiees.numeros.length !== 1 || (x.verifiees.retrouvee ?? null) === 'adresse') return null;
-  // La facture porte un nom et une adresse : jamais préparée si Shopify ne dit pas que cette commande est la sienne (un n° mal recopié désigne une autre personne).
   const shopify = x.shopify === null ? null : await x.shopify.catch(() => null);
-  return shopify?.etat === 'ok' && shopify.valeur.fiches.some((f) => f.numero === numero && f.duClient) ? numero : null;
+  return commandeAFacturer({ attend: attendLEquipe(x.groupe), etiquettes: x.etiquettes ?? [], numeros: x.verifiees.numeros, retrouvee: x.verifiees.retrouvee ?? null, fiches: shopify?.etat === 'ok' ? shopify.valeur.fiches : null });
 }
 
 // FACTURES-1219 : factures et documents des commandes de la demande, à voir, corriger et joindre à la réponse. Le n° de TVA écrit par la cliente
