@@ -268,6 +268,18 @@ describe('réponse montrée sur la fiche', () => {
     assert.deepEqual(reponseDeFiche(auto), { code: 'T54', quand: 'clic' });
     assert.equal(reponseDeFiche({ ...auto, confirmePar: 'myriam@exemple.test' }), null);
     assert.equal(reponseDeFiche({ ...auto, etape: 'attente_constat_f6' as const }), null);
+    assert.deepEqual(reponseDeFiche({ ...g, type: 'retour', voie: 'ticket_f9' }), { code: 'T180', quand: 'clic' });
+    assert.deepEqual(reponseDeFiche({ ...g, type: 'tva', voie: 'orderupdate' }), { code: 'T170', quand: 'clic' });
+  });
+  it('toute fiche qui annonce « la réponse prête ci-dessous » la montre vraiment', async () => {
+    const { GESTE } = await import('./vocabulaire-equipe.ts');
+    for (const [voie, type] of [['ticket_f6', 'annulation'], ['ticket_f9', 'retour'], ['orderupdate', 'tva'], ['ordercreate', 'renvoi']] as const) {
+      if (!GESTE.etapes[voie].some((e) => e.includes('ci-dessous'))) continue;
+      const r = reponseDeFiche({ type, voie, etat: 'a_confirmer', constat: null, simule: false });
+      assert.notEqual(r, null, voie);
+      const texte = await rendreReponseGeste(r!, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 1 }]);
+      assert.equal(texte.etat, 'ok', voie);
+    }
   });
   it('rendue depuis le vrai modèle : T54 et T53 avec la commande et le montant ; T58 sans transporteur : dit, jamais inventé', async () => {
     const t54 = await rendreReponseGeste({ code: 'T54', quand: 'clic' }, '#15432', sourceFichiers);
