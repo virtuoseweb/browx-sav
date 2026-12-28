@@ -113,6 +113,8 @@ describe('geste retour : ticket F9 puis T180, alerte du colis revenu (F9-TICKET-
           async rembourser() { appels.push('rembourser'); throw new Error('rembourser non attendu'); },
           async chercherRenvoi() { appels.push('chercherRenvoi'); return null; },
           async creerRenvoi() { appels.push('creerRenvoi'); throw new Error('creerRenvoi non attendu'); },
+          async variantes() { appels.push('variantes'); return []; },
+          async creerBrouillon() { appels.push('creerBrouillon'); throw new Error('creerBrouillon non attendu'); },
           async poserTva() { appels.push('poserTva'); throw new Error('poserTva non attendu'); },
         },
       },

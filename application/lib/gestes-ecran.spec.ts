@@ -284,9 +284,9 @@ describe('H13, fin : renvoi à l’écran', () => {
   it('T47 rendue en entier avant le clic depuis le vrai modèle : articles en phrase fixe, n° du renvoi dit à venir ; sans lignes : illisible (aucun clic « texte vu » sur un texte absent)', async () => {
     const un = await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 1 }]);
     assert.equal(un.etat, 'ok');
-    assert.ok(un.etat === 'ok' && un.texte.includes('le produit commandé') && un.texte.includes(NUMERO_RENVOI_A_VENIR), un.etat === 'ok' ? un.texte : '');
+    assert.ok(un.etat === 'ok' && un.texte.includes('pour votre produit.') && un.texte.includes(NUMERO_RENVOI_A_VENIR), un.etat === 'ok' ? un.texte : '');
     const deux = await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 2 }]);
-    assert.ok(deux.etat === 'ok' && deux.texte.includes('les produits commandés'));
+    assert.ok(deux.etat === 'ok' && deux.texte.includes('pour vos produits.'));
     assert.equal((await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers)).etat, 'illisible');
   });
   // Lot V2 (D-V2) : le renvoi préparé par le service répond par T64, jamais T47 : la fiche montre le texte qui partira (clic = texte vu), à confirmer ou née automatique.

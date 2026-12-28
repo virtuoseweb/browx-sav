@@ -83,7 +83,8 @@ set -u
 # SUITES-JAMAIS-DEUX-REPONSES, SUITES-RESERVATION-REELLE : fichier neuf jobs/parcours/suites-envoi.test.ts 8, un cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2702 + 9 = 2711.
 # SYNTHESE-TOURNEE-1224 : fichier neuf application/lib/synthese-base.spec.ts 4 ; MIN_TOTAL 2711 + 4 = 2715.
 # CLOTURE-SATISFAITE-1225 : fichier neuf jobs/cloture-satisfaite.test.ts 4 ; réponse liée à un remboursement et cliente qui écrit, jobs/gestes-executeur.test.ts + 1 ; MIN_TOTAL 2738 + 5 = 2743.
-MIN_TOTAL=2743
+# RENVOI-ARTICLES-1228 : fichier neuf store/brouillons-renvoi.test.ts 4 ; jobs/gestes-executeur.test.ts 119 (+7), application/lib/droits-geste.spec.ts 16 (+3), store/gestes.test.ts 33 (+1) ; MIN_TOTAL 2743 + 15 = 2758 (fichiers ciblés, suite complète non rejouée).
+MIN_TOTAL=2758
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -102,7 +103,7 @@ plancher_de() {
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
     application/lib/demandes-base.spec.ts) echo 18 ;;
     application/lib/etiquettes.spec.ts) echo 5 ;; # ETIQUETTES-1225
-    application/lib/droits-geste.spec.ts) echo 13 ;;
+    application/lib/droits-geste.spec.ts) echo 16 ;;
     application/lib/droits-marche-flux.spec.ts) echo 3 ;;
     application/lib/droits-reglages-actions.spec.ts) echo 10 ;;
     application/lib/droits-remboursement.spec.ts) echo 15 ;;
@@ -144,10 +145,11 @@ plancher_de() {
     jobs/emails-auto.test.ts) echo 27 ;;
     application/lib/droits-emails-auto.spec.ts) echo 5 ;;
     store/litiges.test.ts) echo 10 ;;
+    store/brouillons-renvoi.test.ts) echo 4 ;;
     application/lib/litiges-rendu.spec.ts) echo 13 ;;
     application/lib/droits-litiges.spec.ts) echo 6 ;;
     application/lib/progression-base.spec.ts) echo 4 ;;
-    jobs/gestes-executeur.test.ts) echo 112 ;;
+    jobs/gestes-executeur.test.ts) echo 119 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
@@ -209,7 +211,7 @@ plancher_de() {
     application/lib/synthese-base.spec.ts) echo 4 ;;
     store/valeurs.test.ts) echo 11 ;;
     store/envois-manuels.test.ts) echo 14 ;;
-    store/gestes.test.ts) echo 32 ;;
+    store/gestes.test.ts) echo 33 ;;
     store/migration-0040.test.ts) echo 2 ;;
     store/migration-0041-0042.test.ts) echo 6 ;;
     store/migration-0043.test.ts) echo 8 ;;

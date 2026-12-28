@@ -158,6 +158,13 @@ export async function variantesGardees(db: Pick<Db, 'select'>): Promise<Releve<V
   return { lignes, luLe: await derniereLecture(db, CLE_RELEVE_VARIANTES) };
 }
 
+// Identifiants Shopify des variantes de ces références (RENVOI-ARTICLES-1228) : une référence inconnue du relevé n'en a pas.
+export async function variantesDesReferences(db: Pick<Db, 'select'>, skus: readonly string[]): Promise<number[]> {
+  const cles = [...new Set(skus.map(normaliserSku).filter((x): x is string => x !== null))];
+  if (cles.length === 0) return [];
+  return (await db.select({ id: variantesShopify.varianteId }).from(variantesShopify).where(inArray(variantesShopify.sku, cles))).map((l) => l.id);
+}
+
 // --- Retour du colis demandé par le service (F9-TICKET-RETOUR-1202, décision 28 de Simon du 2026-12-02) ---
 
 // Un retour de la commande est déjà annoncé chez Futurlog (une ligne du relevé, quel que soit son état) : l'exécuteur ne demande jamais un second retour

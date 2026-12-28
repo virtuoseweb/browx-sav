@@ -371,26 +371,10 @@ describe('H13, fin : renvoi de bout en bout à l’écran', () => {
     assert.equal(compte(rendre(props(attente)), /data-renvoi-non-transmis/g), 0);
     assert.match(rendre(props({ ...attente, detail: 'renvoi_non_transmis' })), /data-renvoi-non-transmis/);
   });
-  it('formulaire d’une demande : coupé ou illisible, rien ; à confirmer : erreur seule ; perte ouverte : deux constats ; cinq lignes, la première requise, case requise', () => {
-    const f = (p: Partial<Parameters<typeof M.PreparerRenvoi>[0]>) => renderToStaticMarkup(createElement(M.PreparerRenvoi, { dossierId: 42, position: 'confirme', perte: false, action: rien, retour: null, ...p }));
-    assert.equal(f({ position: 'coupe' }), '');
-    assert.equal(f({ position: null }), '');
-    const html = f({});
-    assert.equal(compte(html, /name="constat"/g), 1);
-    assert.match(html, /value="futurlog_reconnait_erreur"/);
-    assert.equal(compte(f({ perte: true, position: 'auto' }), /name="constat"/g), 2);
-    assert.equal(compte(html, /name="sku_\d"/g), 5);
-    // Une seule ligne visible ; les quatre autres dans un bloc replié, envoyées quand même avec le formulaire.
-    const replie = /<details class="dm-renvoi-autres">([^]*?)<\/details>/.exec(html)?.[1] ?? '';
-    assert.equal(compte(replie, /name="sku_\d"/g), 4);
-    assert.doesNotMatch(replie, /name="sku_1"|required=""/);
-    assert.ok(texte(html).includes(GESTE.renvoi.ensuite.confirme.replace(/\u00a0/g, ' '))); // `texte` rend les espaces simples
-    assert.ok(texte(f({ position: 'auto' })).includes(GESTE.renvoi.ensuite.auto));
-    assert.match(html, /<input[^>]*required=""[^>]*name="sku_1"/);
-    assert.doesNotMatch(html, /<input[^>]*required=""[^>]*name="sku_2"/);
-    assert.match(html, /type="checkbox" required="" name="confirme" value="oui"/);
-    assert.deepEqual(trouverMotsInterdits(texte(f({ perte: true, retour: 'renvoi_perte_non_reglee' }))), []);
-    assert.match(f({ retour: 'renvoi_deja_ouvert' }), /data-retour-geste="renvoi_deja_ouvert"/);
+  it('RENVOI-ARTICLES-1228 : l’adresse relue est montrée sur la fiche avant « Créer le renvoi », jamais sur une autre action', () => {
+    const adresse = createElement('p', { 'data-adresse-essai': '' }, '1 rue Fictive');
+    assert.match(rendre(props(geste({ type: 'renvoi', voie: 'ordercreate', etape: 'ordercreate', lignes: [{ sku: 'BX-1', quantite: 2 }], empreinteAdresse: null, paysGarde: null }), { adresseRenvoi: adresse })), /data-adresse-essai/);
+    assert.doesNotMatch(rendre(props(geste(), { adresseRenvoi: adresse })), /data-adresse-essai/);
   });
 });
 

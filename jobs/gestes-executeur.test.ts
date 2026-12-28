@@ -26,6 +26,7 @@ const { creerEcriture, depotReel, depotGestesReel, depotManuelReel, ecritureReel
 const { LIGNE_MANUEL, empreinteTexte } = await import('../connectors/gmail-brouillons.ts');
 const { requeteLierBrouillonManuel, requeteLierFiche, requeteReserverEnvoiManuel } = await import('../store/envois-manuels.ts');
 const { creerGeste, confirmerGeste, noterRenvoiMain, preparerRenvoiReel } = await import('../store/gestes.ts');
+const { demanderBrouillon } = await import('../store/brouillons-renvoi.ts');
 const { annulerValidation, validerFiche, lireFiche, creerFicheEquipe, marquerFaite } = await import('../store/remboursements.ts');
 const { reglerReclamation } = await import('../store/suivi-reclamation.ts');
 const { modesDesFiches } = await import('../application/lib/gestes-page.ts');
@@ -83,6 +84,9 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let plafondEnvois = 60;
   let creer: (d: any) => Promise<any>;
   let demandesRenvoi: any[];
+  let variantesRelues: () => any[]; // RENVOI-ARTICLES-1228 : articles hors de la commande, brouillon Shopify (aucun appel réel)
+  let brouillonShopify: (d: any) => Promise<any>;
+  let demandesBrouillon: any[];
   let demandesTva: any[]; // FACTURE-1201 : orderUpdate du vat_number (n° fictif seulement)
   let tvaIssue: (d: any) => Promise<any>;
   let commandes: Record<string, any>;
@@ -114,6 +118,9 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     plafondEnvois = 60;
     creer = async () => { throw new Error('creerRenvoi non attendu'); };
     demandesRenvoi = [];
+    variantesRelues = () => [];
+    brouillonShopify = async () => { throw new Error('creerBrouillon non attendu'); };
+    demandesBrouillon = [];
     demandesTva = [];
     tvaIssue = async () => { throw new Error('poserTva non attendu'); };
     commandes = {};
@@ -158,6 +165,8 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
           async rembourser(d: any) { appels.push('rembourser'); demandes.push(d); return remboursement(d); },
           async chercherRenvoi() { appels.push('chercherRenvoi'); return renvoiTrouve(); },
           async creerRenvoi(d: any) { appels.push('creerRenvoi'); demandesRenvoi.push(d); return creer(d); },
+          async variantes(ids: readonly number[]) { appels.push(`variantes:${ids.join(',')}`); return variantesRelues(); },
+          async creerBrouillon(d: any) { appels.push('creerBrouillon'); demandesBrouillon.push(d); return brouillonShopify(d); },
           async poserTva(d: any) { appels.push('poserTva'); demandesTva.push(d); return tvaIssue(d); },
         },
       },
@@ -2133,7 +2142,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal((await base.sql`select valeur_centimes as v from gestes where id = ${id}`)[0]!.v, 2245, 'valeur relue : prix d\'origine');
     assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
     const t47 = messages.find((m) => m.message.includes(RENVOI));
-    assert.ok(t47 !== undefined && /le produit commandé/.test(t47.message), 'T47 porte le n° du renvoi et la phrase des articles');
+    assert.ok(t47 !== undefined && /pour votre produit\./.test(t47.message), 'T47 porte le n° du renvoi et la phrase des articles');
     // Renvoi pas encore chez Futurlog : on attend ; expédié avec un lien conforme : fait et T48.
     await ecriture('ombre').traiterGestes();
     assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
@@ -2560,4 +2569,148 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.deepEqual(await noterRenvoiMain(base.db, idB, MYRIAM, '#16001', HORLOGE), { ok: true }, 'un autre n° reste accepté');
   });
 
+  // --- RENVOI-ARTICLES-1228 ---
+  const demanderRenvoi = async (lignes: { sku: string; quantite: number }[], constat: 'decision_equipe' | 'futurlog_reconnait_erreur' = 'decision_equipe') => {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [{ key: 'relais', value: 'R1' }], lignes: [{ ...LIGNE_ORIGINE, sku: 'BX KIT 01' }] };
+    suivis[RENVOI] = null;
+    await base.sql`truncate variantes_shopify, brouillons_renvoi restart identity`;
+    await base.sql`insert into variantes_shopify (sku, variante_id, produit_id, titre_produit, statut, lu_le) values ('BX-CADEAU', 41, 7, 'Pinceau fictif', 'ACTIVE', now())`;
+    // `numero_retenu` reste nul, comme dans la demande 449.
+    const r = await preparerRenvoiReel(base.db, { dossierId, auteur: MYRIAM, constat, lignes, formulaire: { commande: '#15432', malgreBrouillon: false } }, HORLOGE);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r as { id: number; position: string };
+  };
+  const CADEAU = { variante: 'gid://shopify/ProductVariant/41', sku: 'BX-CADEAU', stock: 3, prixCentimes: 500, devise: 'EUR' };
+
+  it('RENVOI-ARTICLES-1228 : décision de l’équipe, réglage automatique : rien sans le clic ; après, référence nettoyée et article ajouté relu dans Shopify, UN orderCreate', async () => {
+    await reglages(OUVERT_RENVOI_AUTO);
+    variantesRelues = () => [CADEAU];
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    const { id, position } = await demanderRenvoi([{ sku: 'bx kit 01', quantite: 1 }, { sku: 'BX-CADEAU', quantite: 2 }]);
+    assert.equal(position, 'confirme');
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual([await gesteR(id), appels.includes('creerRenvoi')], ['a_confirmer:ordercreate:-:-', false], 'jamais automatique');
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    await ecriture('ombre').traiterGestes();
+    assert.ok(appels.includes('variantes:41'));
+    assert.deepEqual(demandesRenvoi.map((d) => d.lignes), [[{ variante: 'gid://shopify/ProductVariant/31', quantite: 1 }, { variante: 'gid://shopify/ProductVariant/41', quantite: 2 }]]);
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.equal((await base.sql`select valeur_centimes as v from gestes where id = ${id}`)[0]!.v, 2245 + 1000);
+  });
+
+  it('RENVOI-ARTICLES-1228 : article ajouté en automatique (constat Futurlog) ou brouillon déjà demandé : la fiche revient au clic, aucun orderCreate ; stock court ou article disparu : clos', async () => {
+    await reglages(OUVERT_RENVOI_AUTO);
+    const { id, position } = await demanderRenvoi([{ sku: 'BX-CADEAU', quantite: 1 }], 'futurlog_reconnait_erreur');
+    assert.equal(position, 'auto');
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteR(id), 'a_confirmer:ordercreate:-:-');
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    variantesRelues = () => [{ ...CADEAU, stock: 0 }];
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:stock');
+    await base.sql`truncate gestes, intentions_action restart identity cascade`;
+    const b = await demanderRenvoi([{ sku: 'BX-KIT-01'.replaceAll('-', ''), quantite: 1 }], 'futurlog_reconnait_erreur');
+    await base.sql`insert into brouillons_renvoi (dossier_id, commande, lignes, cle, demande_par) values (${dossierId}, '#15432', '[{"sku":"A","quantite":1}]'::jsonb, ${'a'.repeat(64)}, ${MYRIAM})`;
+    await base.sql`update brouillons_renvoi set etat = 'cree', brouillon_shopify = '1'`;
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteR(b.id), 'a_confirmer:ordercreate:-:-', 'un brouillon existe : jamais un second colis sans une personne');
+    await base.sql`truncate gestes, intentions_action restart identity cascade`;
+    variantesRelues = () => [];
+    const c = await demanderRenvoi([{ sku: 'BX-CADEAU', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, c.id, MYRIAM, HORLOGE)).ok, true);
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(c.id), 'sans_objet:-:-:lignes_hors_commande');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('RENVOI-ARTICLES-1228 : commande renvoyée depuis par Futurlog (BIS) : clos, aucun orderCreate ; fil repris par l’équipe après le clic : protection inchangée', async () => {
+    await reglages(OUVERT_RENVOI);
+    const { id } = await demanderRenvoi([{ sku: 'BXKIT01', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    suivi = { ...suivi, renvoi: true };
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:deja_renvoyee');
+    await base.sql`truncate gestes, intentions_action restart identity cascade`;
+    suivi = { etats: [1], colise: false, colis: [] };
+    const b = await demanderRenvoi([{ sku: 'BXKIT01', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, b.id, MYRIAM, HORLOGE)).ok, true);
+    await base.sql`update fils set etat = 'HUMAIN' where id = ${FIL}`;
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(b.id), 'sans_objet:-:-:fil_humain');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('RENVOI-ARTICLES-1228 : l’équipe a répondu à la cliente après le message (le cas probable de la demande 449) : protection gardée, fiche close, aucun orderCreate', async () => {
+    await reglages(OUVERT_RENVOI);
+    const { id } = await demanderRenvoi([{ sku: 'BXKIT01', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Bonjour, mon colis #15432 est perdu.'), { id: 'e1', labelIds: ['SENT'], internalDate: String(Date.parse('2026-11-19T08:30:00Z')), payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'To', value: CLIENTE }, { name: 'Subject', value: 'Re: Commande 15432' }, { name: 'Message-ID', value: '<e1@exemple.test>' }], body: { data: b64('Bonjour, nous vous renvoyons vos produits.') } } }] });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:reponse_equipe');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  const decorBrouillon = async () => {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [{ key: 'relais', value: 'R1' }], lignes: [{ ...LIGNE_ORIGINE, sku: 'BX KIT 01' }] };
+    variantesRelues = () => [CADEAU];
+    await base.sql`truncate variantes_shopify, brouillons_renvoi restart identity`;
+    await base.sql`insert into variantes_shopify (sku, variante_id, produit_id, titre_produit, statut, lu_le) values ('BX-CADEAU', 41, 7, 'Pinceau fictif', 'ACTIVE', now())`;
+  };
+  const demandeB = async (lignes = [{ sku: 'bx kit 01', quantite: 5 }, { sku: 'BX-CADEAU', quantite: 1 }], malgre = false) => {
+    const r = await demanderBrouillon(base.db, { dossierId, commande: '#15432', lignes, auteur: MYRIAM, malgre });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return (r as { id: number }).id;
+  };
+  const etatB = async () => (await base.sql`select etat, brouillon_shopify, code from brouillons_renvoi order by id`).map((b) => `${b.etat}:${b.brouillon_shopify ?? '-'}:${b.code ?? '-'}`);
+
+  it('RENVOI-ARTICLES-1228, brouillon : réservé avant l’unique draftOrderCreate, articles, cliente et adresse d’origine ; ni geste, ni e-mail, ni rejeu ; porte fermée : il attend', async () => {
+    await decorBrouillon();
+    await demandeB();
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.length], [['demande:-:-'], 0], 'renvoi coupé dans Réglages : rien n’est lu ni appelé');
+    await reglages(OUVERT_RENVOI);
+    let vu: string[] = [];
+    brouillonShopify = async () => { vu = await etatB(); return { issue: 'ok', valeur: { id: '123456' } }; };
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(vu, ['en_cours:-:-'], 'réservé avant l’appel');
+    assert.deepEqual(await etatB(), ['cree:123456:-']);
+    assert.deepEqual(demandesBrouillon, [{
+      brouillon: 1, origine: '#15432', client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modeLivraison: 'Point relais fictif', attributs: [{ key: 'relais', value: 'R1' }],
+      lignes: [{ variante: 'gid://shopify/ProductVariant/31', quantite: 5 }, { variante: 'gid://shopify/ProductVariant/41', quantite: 1 }],
+    }]);
+    await ecriture('ombre').traiterGestes();
+    assert.equal(appels.filter((a) => a === 'creerBrouillon').length, 1);
+    assert.deepEqual([(await base.sql`select count(*)::int as n from gestes`)[0]!.n, await lignesEnvois(), messages.length, await exceptions()], [0, [], 0, []]);
+  });
+
+  it('RENVOI-ARTICLES-1228, brouillon : droit manquant : refusé avec son code, une nouvelle demande reste possible ; issue inconnue ou passage coupé : jamais rejoué ; article introuvable : aucun appel', async () => {
+    await reglages(OUVERT_RENVOI);
+    await decorBrouillon();
+    await demandeB();
+    brouillonShopify = async () => ({ issue: 'refuse', code: 'ACCESS_DENIED' });
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(await etatB(), ['refuse:-:ACCESS_DENIED']);
+    await demandeB();
+    brouillonShopify = async () => ({ issue: 'ambigu', code: 'HTTP_503' });
+    await ecriture('ombre').traiterGestes();
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.filter((a) => a === 'creerBrouillon').length], [['refuse:-:ACCESS_DENIED', 'ambigu:-:HTTP_503'], 2]);
+    await base.sql`truncate brouillons_renvoi restart identity`;
+    await demandeB([{ sku: 'BX-RIEN', quantite: 1 }]);
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.filter((a) => a === 'creerBrouillon').length], [['refuse:-:article_introuvable'], 2]);
+    await base.sql`truncate brouillons_renvoi restart identity`;
+    await demandeB();
+    await base.sql`update brouillons_renvoi set etat = 'en_cours', tente_le = now() - interval '20 minutes'`;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.filter((a) => a === 'creerBrouillon').length], [['ambigu:-:processus_coupe'], 2]);
+  });
+
+  it('RENVOI-ARTICLES-1228 : table absente (déploiement avant migration) : les autres actions du passage continuent', async () => {
+    await reglages(OUVERT_RENVOI);
+    await base.sql`alter table brouillons_renvoi rename to brouillons_renvoi_cachee`;
+    try {
+      await ecriture('ombre').traiterGestes();
+    } finally { await base.sql`alter table brouillons_renvoi_cachee rename to brouillons_renvoi`; }
+  });
 });

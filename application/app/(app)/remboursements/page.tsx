@@ -13,6 +13,9 @@ import { lienCommandeShopify } from '../../../lib/business.ts';
 import { quand } from '../../../lib/demandes.ts';
 import { A_CONFIRMER, DEMANDE, GESTE, REFUS_MANUEL } from '../../../lib/vocabulaire-equipe.ts';
 import { FicheRemboursement, ListeRemboursements, MessageRetour } from '../../../components/fiche-remboursement.tsx';
+import { Suspense } from 'react';
+import { AdresseRenvoi } from '../../../components/adresse-renvoi.tsx';
+import { RENVOI } from '../../../lib/vocabulaire-renvoi.ts';
 import { EssaisGestes, FicheGeste, ListeGestes, MessageRetourGeste } from '../../../components/fiche-geste.tsx';
 import { lireListeRemboursements } from '../../../../store/remboursements.ts';
 import type { FicheLue } from '../../../../store/remboursements.ts';
@@ -88,7 +91,8 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
     const a: GesteAffiche = parId.get(g.id) ?? { g, clic: null, reponse: null, suiteAnnulation: null };
     return (
       <li key={`g${g.id}`}>
-        <FicheGeste g={a.g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lien(g.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS_GESTE} lienDemande />
+        <FicheGeste g={a.g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lien(g.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS_GESTE} lienDemande
+          adresseRenvoi={g.type === 'renvoi' && !g.simule ? <Suspense fallback={<p className="secondaire marge-nulle" role="status">{RENVOI.lecture}</p>}><AdresseRenvoi numero={g.commande} /></Suspense> : null} />
       </li>
     );
   };

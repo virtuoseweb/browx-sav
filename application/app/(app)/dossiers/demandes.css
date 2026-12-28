@@ -333,12 +333,19 @@
 .dm-fiche-pieces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2); }
 .dm-fiche-case { display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); }
 .dm-fiche-case input { width: 18px; height: 18px; flex: none; }
-/* « Renvoyer des articles » : constats l'un sous l'autre, un article visible, les quatre autres repliés. */
+/* « Renvoyer des articles » (RENVOI-ARTICLES-1228) : une ligne par article (nom, quantité, retirer), le motif d'un refus sous sa ligne. */
 .dm-renvoi-constats { display: grid; justify-items: start; }
-.dm-renvoi-ligne { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 160px); gap: var(--e-2); }
+.dm-renvoi-liste, .dm-renvoi-trouves, .dm-renvoi-brouillons { list-style: none; margin: 0; padding: 0; display: grid; }
+.dm-renvoi-brouillons { gap: var(--e-2); margin-bottom: var(--e-3); }
+.dm-renvoi-ligne { display: grid; grid-template-columns: minmax(0, 1fr) 96px max-content; align-items: center; gap: var(--e-1) var(--e-3); padding-block: var(--e-2); border-bottom: 1px solid var(--hairline); }
+.dm-renvoi-ligne:not([data-garde]) .dm-renvoi-nom { color: var(--body); }
+.dm-renvoi-nom { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .dm-renvoi-ligne .champ { width: 100%; }
-.dm-renvoi-autres > summary { cursor: pointer; width: fit-content; color: var(--body); }
-.dm-renvoi-autres[open] > summary { margin-bottom: var(--e-2); }
+.dm-renvoi-erreur { grid-column: 1 / -1; }
+.dm-renvoi-recherche { flex: 1 1 220px; min-width: 0; }
+.dm-renvoi-trouves li { display: flex; align-items: center; justify-content: space-between; gap: var(--e-2); padding-block: var(--e-1); }
+.dm-renvoi-trouves li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.dm-renvoi-adresse { font-style: normal; white-space: pre-line; }
 
 /* Réclamation Futurlog ouverte (vue-equipe.tsx ReclamationsAReglerEquipe) : la case et le bouton « Réclamation réglée », pour toute l'équipe. */
 .dm-reclamation { display: grid; gap: var(--e-2); min-width: 0; }

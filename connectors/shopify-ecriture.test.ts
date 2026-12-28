@@ -8,7 +8,8 @@ import {
   annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, decoderCommandeGeste, DOCUMENT_ANNULATION, DOCUMENT_RENVOI, documentRemboursement, ErreurArgumentEcriture,
   lireCommandeGeste, lireRemboursement, lireResultatAnnulation, OPTIONS_RENVOI, rembourser, poserTva, fusionnerAttributsTva, tvaPresente,
 } from './shopify-ecriture.ts';
-import type { DemandeRenvoi } from './shopify-ecriture.ts';
+import type { DemandeBrouillon, DemandeRenvoi } from './shopify-ecriture.ts';
+import { creerBrouillon, lireVariantesRenvoi } from './shopify-ecriture.ts';
 import { reessaisShopify } from './shopify.ts';
 import type { ConfigShopify } from './shopify.ts';
 
@@ -248,13 +249,63 @@ describe('orderUpdate : vat_number seul, attributs existants fusionnés, un seul
   });
 });
 
+// RENVOI-ARTICLES-1228 : brouillon de renvoi (draftOrderCreate) et relecture d'un article hors de la commande ; forme des réponses : documentation 2026-10.
+describe('brouillon de renvoi', () => {
+  const D: DemandeBrouillon = {
+    brouillon: 7, origine: '#17754', client: 'gid://shopify/Customer/900', lignes: [{ variante: 'gid://shopify/ProductVariant/31', quantite: 2 }],
+    adresse: { address1: '1 rue Fictive', address2: null, city: 'Lyon', company: null, countryCode: 'FR', firstName: 'Prénom', lastName: 'Fictif', phone: null, provinceCode: null, zip: '69001' },
+    modeLivraison: 'Point relais fictif', attributs: [{ key: 'relais', value: 'R1' }],
+  };
+  const jouer = async (corps: unknown, statut = 200, d = D) => {
+    const envoyes: any[] = [];
+    const f = (async (_u: any, init: any) => { envoyes.push(JSON.parse(init.body)); return new Response(typeof corps === 'string' ? corps : JSON.stringify(corps), { status: statut }); }) as typeof fetch;
+    const r = await creerBrouillon({ handle: 'boutique-fictive', clientId: 'c', clientSecret: 's', version: '2026-10', fetch: f }, 'jeton', d);
+    return { r, envoyes };
+  };
+  it('un seul POST : articles, remise de 100 %, port à 0, cliente et adresse d’origine, note, étiquettes ; aucune réservation, rien de visible pour la cliente', async () => {
+    const { r, envoyes } = await jouer({ data: { draftOrderCreate: { draftOrder: { id: 'gid://shopify/DraftOrder/123456' }, userErrors: [] } } });
+    assert.deepEqual(r, { issue: 'ok', valeur: { id: '123456' } });
+    assert.equal(envoyes.length, 1);
+    assert.deepEqual(envoyes[0].variables.input, {
+      lineItems: [{ variantId: 'gid://shopify/ProductVariant/31', quantity: 2 }],
+      appliedDiscount: { title: 'Renvoi SAV', description: 'Renvoi SAV', value: 100, valueType: 'PERCENTAGE' },
+      customAttributes: [{ key: 'relais', value: 'R1' }], note: 'Renvoi SAV de #17754', tags: ['sav-renvoi', 'sav-brouillon-7'],
+      acceptAutomaticDiscounts: false, useCustomerDefaultAddress: false, visibleToCustomer: false,
+      shippingAddress: D.adresse, shippingLine: { title: 'Point relais fictif', priceWithCurrency: { amount: '0.00', currencyCode: 'EUR' } },
+      purchasingEntity: { customerId: 'gid://shopify/Customer/900' },
+    });
+    assert.doesNotMatch(envoyes[0].query, /\bcode\b|message/, 'UserError n’a pas de code ; son message n’est jamais demandé');
+  });
+  it('droit manquant : refus sûr ; erreur de saisie : refus ; coupure ou réponse illisible : ambigu, jamais un second appel', async () => {
+    const refus = await jouer({ data: { draftOrderCreate: null }, errors: [{ message: 'Access denied for draftOrderCreate field.', extensions: { code: 'ACCESS_DENIED' }, path: ['draftOrderCreate'] }] });
+    assert.deepEqual(refus.r, { issue: 'refuse', code: 'ACCESS_DENIED' });
+    assert.deepEqual((await jouer({ data: { draftOrderCreate: { draftOrder: null, userErrors: [{ field: ['input', 'shippingAddress'] }] } } })).r, { issue: 'refuse', code: 'erreur_utilisateur' });
+    assert.deepEqual((await jouer({ data: { draftOrderCreate: { draftOrder: null, userErrors: [] } } })).r, { issue: 'ambigu', code: 'brouillon_illisible' });
+    const coupe = await jouer('', 503);
+    assert.deepEqual([coupe.r, coupe.envoyes.length], [{ issue: 'ambigu', code: 'HTTP_503' }, 1]);
+  });
+  it('argument invalide : levé avant tout appel ; sans cliente, sans adresse ni mode : champs absents', async () => {
+    for (const d of [{ ...D, origine: '17754' }, { ...D, lignes: [] }, { ...D, lignes: [{ variante: 'x', quantite: 1 }] }, { ...D, client: 'x' }]) await assert.rejects(jouer({}, 200, d), ErreurArgumentEcriture);
+    const { envoyes } = await jouer({ data: { draftOrderCreate: { draftOrder: { id: 'gid://shopify/DraftOrder/1' }, userErrors: [] } } }, 200, { ...D, client: null, adresse: null, modeLivraison: null });
+    for (const k of ['purchasingEntity', 'shippingAddress', 'shippingLine']) assert.ok(!(k in envoyes[0].variables.input), k);
+  });
+  it('article hors de la commande relu par sa variante : référence, stock, prix ; variante supprimée ou sans référence : non rendue', async () => {
+    const f = (async (_u: any, init: any) => {
+      assert.deepEqual(JSON.parse(init.body).variables, { ids: ['gid://shopify/ProductVariant/41', 'gid://shopify/ProductVariant/42'] });
+      return Response.json({ data: { nodes: [{ id: 'gid://shopify/ProductVariant/41', sku: ' BX-41 ', inventoryQuantity: 3, price: '12.50' }, null] } });
+    }) as typeof fetch;
+    assert.deepEqual(await lireVariantesRenvoi({ handle: 'boutique-fictive', clientId: 'c', clientSecret: 's', version: '2026-10', fetch: f }, 'jeton', [41, 42]),
+      [{ variante: 'gid://shopify/ProductVariant/41', sku: 'BX-41', stock: 3, prixCentimes: 1250, devise: 'EUR' }]);
+  });
+});
+
 describe('isolement des écritures Shopify', () => {
   const SOURCE = readFileSync(new URL('./shopify-ecriture.ts', import.meta.url), 'utf8');
-  it('quatre mutations seulement (orderCancel, orderCreate, refundCreate de H13, orderUpdate du seul vat_number) ; jamais tagsAdd, returnCreate, draftOrder ; aucun réessai importé', () => {
+  it('cinq mutations seulement (orderCancel, orderCreate, refundCreate de H13, orderUpdate du seul vat_number, draftOrderCreate de RENVOI-ARTICLES-1228) ; jamais tagsAdd, returnCreate, ni la validation, l’envoi ou la suppression d’un brouillon ; aucun réessai importé', () => {
     const code = SOURCE.replace(/^\s*\/\/.*$/gm, '');
-    assert.deepEqual([...code.matchAll(/mutation (\w+)\(/g)].map((m) => m[1]), ['AnnulerCommande', 'CreerRenvoi', 'Rembourser', 'PoserTva']);
-    assert.deepEqual([...code.matchAll(/^\s+((?:order|refund)[A-Z]\w*)\(/gm)].map((m) => m[1]), ['orderCancel', 'orderCreate', 'refundCreate', 'orderUpdate']);
-    assert.doesNotMatch(code, /tagsAdd|returnCreate|draftOrder|orderEdit|refundMethod/);
+    assert.deepEqual([...code.matchAll(/mutation (\w+)\(/g)].map((m) => m[1]), ['AnnulerCommande', 'CreerRenvoi', 'CreerBrouillon', 'Rembourser', 'PoserTva']);
+    assert.deepEqual([...code.matchAll(/^\s+((?:order|refund|draftOrder)[A-Z]\w*)\(/gm)].map((m) => m[1]), ['orderCancel', 'orderCreate', 'draftOrderCreate', 'refundCreate', 'orderUpdate']);
+    assert.doesNotMatch(code, /tagsAdd|returnCreate|draftOrder(?:Complete|InvoiceSend|Update|Delete|Duplicate|BulkDelete)|reserveInventoryUntil|orderEdit|refundMethod/);
     assert.doesNotMatch(code, /import \{[^}]*\benvoyer\b/);
     assert.match(DOCUMENT_ANNULATION, /orderCancelUserErrors/);
     assert.match(DOCUMENT_RENVOI, /userErrors/);

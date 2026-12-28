@@ -1863,7 +1863,7 @@ describe('mode ombre par construction', () => {
     assert.ok(garde > 0 && refus > garde && charge > refus, 'appels filtrés avant le chargement des connecteurs');
     assert.match(s, /\{ connecteursReels, ecritureSurConnecteurs, diffusionSur \} = await import\('\.\.\/\.\.\/jobs\/actions\.ts'\)/);
     assert.equal([...s.matchAll(/jobs\/actions\.ts'/g)].length, 1, 'un seul import');
-    for (const x of ['annuler', 'rembourser', 'creerRenvoi', 'poserTva', 'supprimerBrouillon', 'repondreTicket', 'alerte']) assert.ok(s.includes(`refuser('${x}')`), x);
+    for (const x of ['annuler', 'rembourser', 'creerRenvoi', 'creerBrouillon', 'poserTva', 'supprimerBrouillon', 'repondreTicket', 'alerte']) assert.ok(s.includes(`refuser('${x}')`), x);
     for (const x of ['envoyer: async (d: any) => { captures.push(d);', "throw new Error('repetition : ticket capturé')", 'diffusion: (db: any) => diffusionSur(db, refuser(', "HOTE === DEPART"]) assert.ok(s.includes(x), x);
     assert.doesNotMatch(s, /gmail-envoi|futurlog-support|shopify-ecriture/);
   });

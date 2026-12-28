@@ -141,6 +141,7 @@ const GESTES: Record<string, readonly [string, string]> = {
   pays_change: ['le pays de livraison a changé', 'le pays de livraison a changé'],
   renvoi_non_relu: ['renvoi introuvable dans Shopify', 'le renvoi est introuvable dans Shopify'],
   recherche_incertaine: ['recherche incertaine dans Shopify', 'la recherche dans Shopify est incertaine'],
+  deja_renvoyee: ['commande déjà renvoyée', 'cette commande a déjà été renvoyée'],
   stock: ['stock insuffisant', 'le stock est insuffisant'],
   commande_introuvable: ['commande introuvable dans Shopify', 'la commande est introuvable dans Shopify'],
   ticket_rendu_impossible: ['demande à Futurlog impossible à préparer', 'la demande à Futurlog n’a pas pu être préparée'],

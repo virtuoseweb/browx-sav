@@ -92,6 +92,8 @@ describe('geste tva : orderUpdate du vat_number (FACTURE-1201) sur base jetable'
           async rembourser() { appels.push('rembourser'); throw new Error('rembourser non attendu'); },
           async chercherRenvoi() { appels.push('chercherRenvoi'); return null; },
           async creerRenvoi() { appels.push('creerRenvoi'); throw new Error('creerRenvoi non attendu'); },
+          async variantes() { appels.push('variantes'); return []; },
+          async creerBrouillon() { appels.push('creerBrouillon'); throw new Error('creerBrouillon non attendu'); },
           async poserTva(d: any) {
             appels.push('poserTva');
             demandesTva.push(d);

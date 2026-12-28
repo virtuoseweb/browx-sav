@@ -538,7 +538,7 @@ donne son numéro ; le service le relit (même cliente, 0 €, articles) avant T
 deux jours ouvrés sans envoi chez Futurlog : une exception, une fois. La position automatique du renvoi est acceptée ; elle part toujours du constat d'une
 personne (S-R0).
 Choix de cette délégation : un seul renvoi par commande (contrainte `gestes_commande_type`) ; adresse et mode de livraison de la commande d'origine,
-jamais une adresse gardée ; T47 dit « le produit commandé » ou « les produits commandés », jamais un nom de produit ; origine sans compte client (achat
+jamais une adresse gardée ; T47 dit « votre produit » ou « vos produits » (depuis le 2026-12-28), jamais un nom de produit ; origine sans compte client (achat
 invité) : un renvoi créé à la main n'est jamais jugé conforme, une personne vérifie ; un n° de renvoi déjà noté sur une autre fiche est refusé (deux
 réponses n'annoncent jamais le même renvoi) ; un renvoi déjà traité sur la commande (refusé, fait, clos) se dit tel quel, jamais « déjà ouvert ».
 
@@ -643,7 +643,7 @@ Un article manquant prouvé par les lignes de Futurlog (R10b : `manque_prouve_pa
 
 - **Réglage** `renvoi_sur_manque_lignes` (`non` par défaut) : administration seule, dans les deux sens, panneau et journal. Il n'a d'effet que si `geste_renvoi` n'est pas coupé (sinon le routeur le lit fermé : T4 comme avant, jamais une décision muette). Il entre dans `empreinteConfiguration` seulement ouvert.
 - **Conditions de fait** (`core/route.ts` `manqueRenvoyable`, relues par `core/preparation.ts` `renvoiDeDecision`) : manque pur, voie 1, pays de livraison dans l'Union (`PAYS_UE`), date de livraison lue (Shopify `deliveredAt`, sinon la borne basse tirée de nos observations, voir « Date de livraison bornée par nos observations »), au plus 2 jours ouvrés avant le premier message, premier message du fil seulement (jamais de seconde réponse). Les photos du premier message gardent la priorité (fiche P3b).
-- **Préparation** (`jobs/actions.ts` `preparer`) : la fiche de renvoi est préparée par le service (`prepare_par = service`), à la position de `geste_renvoi` (à confirmer ou automatique sous les trois plafonds de renvoi, vides par défaut : rien ne part seul). Un renvoi impossible à préparer (position coupée entre-temps, plus de cinq articles, fiche déjà ouverte) lève une exception `geste_renvoi_manque_*` : jamais un silence.
+- **Préparation** (`jobs/actions.ts` `preparer`) : la fiche de renvoi est préparée par le service (`prepare_par = service`), à la position de `geste_renvoi` (à confirmer ou automatique sous les trois plafonds de renvoi, vides par défaut : rien ne part seul). Un renvoi impossible à préparer (position coupée entre-temps, plus de vingt articles depuis le 2026-12-28, fiche déjà ouverte) lève une exception `geste_renvoi_manque_*` : jamais un silence.
 - **Réponse** : T64 pour un renvoi préparé par le service, T47 pour celui d'une personne ; la marque est `prepare_par`, la seule colonne que ni l'étape, ni l'issue, ni l'ambiguïté ne réécrivent (le constat est interdit à la création par `gestes_traces`, `detail` est remplacé par `ordercreate_ambigu`). Écart au plan : pas de constat `manque_prouve_lignes` ni de migration. T64 passe du rôle `reponse` au rôle `confirmation` (elle annonce un suivi) : sans cela T48 serait annulée `conversation_sujet_pris` (D10, `sujetDeSuite`).
 - **Ombre** (vague 4, `V2-OMBRE-REGLAGE` soldée) : elle lit les réglages de décision du passage par la fonction même du passage (`store/modeles.ts` `lireReglagesDuRouteur`, une fois par exécution, `jobs/ombre-humain.ts` `parametresDesReglages`) : `manque_prouve_par_lignes`, `renvoi_sur_manque_lignes`, les brouillons ouverts et les deux positions de réponse ; ils règlent chaque simulation et la version de l'ombre. Une fiche de renvoi née en ombre est simulée, jamais lue par l'exécuteur.
 
@@ -2146,3 +2146,18 @@ Simon : « le choix appartient au client, on propose et il choisit, puis grâce 
 - **Préparer** (`store/choix-cliente.ts`) : renvoi d'une unité, ou remboursement du prix payé d'UNE unité, jamais la commande entière. L'article doit être le seul que ses mots désignent dans la commande ; sinon aucune fiche, la
   demande reste « À confirmer ». Une fiche existante, même refusée, n'est pas doublée.
 - **Exécuter** : toujours au clic d'une personne. `geste_renvoi` coupé : aucune fiche de renvoi.
+
+## Renvoyer des articles, préremplis, et brouillon Shopify (`RENVOI-ARTICLES-1228`, 2026-12-28)
+
+Brow.X (#17754) : « L'idéal serait que les produits de la commande concernée apparaissent automatiquement […] ajouter ou supprimer des produits facilement, et que chaque modification permette de générer
+automatiquement une commande en brouillon dans Shopify. » Tranché par délégation, à vérifier par Simon :
+
+- **Brouillon au clic, pas à chaque modification** : un brouillon par changement de quantité en créerait des dizaines. Un clic « Préparer un brouillon dans Shopify » l'enregistre (`brouillons_renvoi`, migration 0109), le passage
+  `manuels` le crée (`draftOrderCreate`, seule mutation de brouillon ; jamais validé, envoyé ni supprimé par le service). Rien n'est expédié ni réservé, aucun e-mail.
+- **« L'équipe décide de renvoyer »** : toujours un clic « Créer le renvoi », même si le renvoi est « automatique ».
+- **Commande** : celle que la personne voit et choisit, si la demande la cite (relu en base) ; le n° du routeur ne la remplace jamais en silence.
+- **Article hors de la commande** : relu dans Shopify (référence, stock, prix), jamais sans le clic d'une personne. Vingt articles au plus (cinq avant), pour le service aussi, dans ses plafonds.
+- **Jamais deux colis sans le dire** : un brouillon et un renvoi de la même commande se signalent l'un l'autre ; une commande déjà renvoyée par Futurlog (`#17754BIS`) est refusée avant et après le clic.
+- **Protections gardées** : conversation reprise par l'équipe, nouveau message de la cliente ou réponse de l'équipe après la préparation : le service ne crée pas le renvoi. Le formulaire dit la première avant le clic ; le brouillon
+  reste possible dans tous les cas.
+- **Adresse** : relue dans Shopify à l'affichage, jamais gardée ; une commande passée avec une autre adresse e-mail ne la montre pas dans le formulaire.

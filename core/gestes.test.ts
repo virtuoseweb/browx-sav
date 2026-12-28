@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
-  CONSTATS_CLIC, CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, articlesRenvoyes, conclureGeste, conclureRenvoi, constatDuSuivi,
+  CONSTATS_CLIC, CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, articlesRenvoyes, conclureGeste, conclureRenvoi, constatDuSuivi, CONSTATS_RENVOI, horsCommande, variantesDuBrouillon,
   PHRASE_CONSTAT_LU, effetReel, etapeInitiale, etapeParUnePersonne, preuveAPoser, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
   nomTransporteur, renvoiMainConforme, leveeDuGesteConclu, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, reponseDuRenvoi,
 } from './gestes.ts';
@@ -274,9 +274,14 @@ describe('renvoi (H13, fin) : constat d\'une personne, lignes relues contre l\'o
     assert.equal(c({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes: [{ sku: ' BX-KIT-01 ', quantite: 2 }] }), 'renvoi:ordercreate:BX-KIT-01x2');
     assert.equal(c({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes: [] }), 'sans_lignes');
     for (const lignes of [[{ sku: 'BX', quantite: 0 }], [{ sku: 'BX', quantite: 21 }], [{ sku: '', quantite: 1 }], [{ sku: 'BX', quantite: 1.5 }], [{ sku: 'BX', quantite: 1 }, { sku: 'BX', quantite: 1 }],
-      Array.from({ length: 6 }, (_, i) => ({ sku: `BX-${i}`, quantite: 1 })), [{ sku: 'BX <b>', quantite: 1 }]]) {
+      Array.from({ length: 21 }, (_, i) => ({ sku: `BX-${i}`, quantite: 1 })), [{ sku: 'BX <b>', quantite: 1 }], [{ sku: 'a@b.fr', quantite: 1 }], [{ sku: 'bx-1', quantite: 1 }, { sku: ' BX -1', quantite: 2 }]]) {
       assert.equal(c({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes }), 'lignes_invalides', JSON.stringify(lignes));
     }
+  });
+  it('RENVOI-ARTICLES-1228 : « l’équipe décide » suffit ; vingt lignes ; référence nettoyée (espaces, casse), signes de la boutique admis', () => {
+    assert.equal(c({ constat: 'decision_equipe', renvoiApresPerte: false, lignes: [{ sku: 'bx kit 01 ', quantite: 1 }, { sku: 'Henné+10ml', quantite: 2 }] }), 'renvoi:ordercreate:BXKIT01x1,HENNÉ+10MLx2');
+    assert.match(c({ constat: 'decision_equipe', renvoiApresPerte: false, lignes: Array.from({ length: 20 }, (_, i) => ({ sku: `BX-${i}`, quantite: 1 })) }), /^renvoi:/);
+    assert.deepEqual([...CONSTATS_RENVOI], ['decision_equipe', 'futurlog_reconnait_erreur', 'perte_confirmee']);
   });
   it('« perte confirmée » : seulement si le réglage renvoi_apres_perte vaut oui (D8)', () => {
     assert.equal(c({ constat: 'perte_confirmee', renvoiApresPerte: false, lignes: L }), 'perte_non_reglee');
@@ -291,8 +296,24 @@ describe('renvoi (H13, fin) : constat d\'une personne, lignes relues contre l\'o
     assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 3 }], [O()]), { ok: false }, 'quantité bornée par currentQuantity');
     assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 2 }], [O({ restante: 1 })]), { ok: false }, 'unités retirées de la commande');
     assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], [O({ variante: null })]), { ok: false });
-    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], [O(), O()]), { ok: false }, 'SKU porté par deux lignes : ambigu');
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], [O(), O({ variante: 'gid://shopify/ProductVariant/8' })]), { ok: false }, 'SKU porté par deux variantes : ambigu');
+    // RENVOI-ARTICLES-1228 : la même variante sur deux lignes (un offert, par exemple) compte pour une ; le prix le plus haut fait la valeur.
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 3 }], [O(), O({ prixCentimes: 0 })]), { ok: true, lignes: [{ variante: 'gid://shopify/ProductVariant/7', quantite: 3 }], lignesRemboursees: false, stockSuffisant: true, valeurCentimes: 5970 });
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 5 }], [O(), O()]), { ok: false });
     assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], null), { ok: false }, 'plus de 50 lignes : illisible');
+  });
+  it('RENVOI-ARTICLES-1228 : référence comparée nettoyée ; article hors de la commande admis seulement s’il est donné relu, avec son stock ; brouillon sans borne de stock', () => {
+    assert.equal(lignesDuRenvoi([{ sku: 'BXKIT01', quantite: 1 }], [O({ sku: 'Bx kit 01' })]).ok, true);
+    assert.deepEqual(horsCommande([{ sku: 'BX-KIT-01', quantite: 1 }, { sku: 'BX-AUTRE', quantite: 1 }], [O()]), ['BX-AUTRE']);
+    const ajout = { sku: 'bx-autre', variante: 'gid://shopify/ProductVariant/9', stock: 1, prixCentimes: 500, devise: 'EUR' };
+    const demande = [{ sku: 'BX-KIT-01', quantite: 1 }, { sku: 'BX-AUTRE', quantite: 1 }];
+    assert.deepEqual(lignesDuRenvoi(demande, [O()], [ajout]), { ok: true, lignes: [{ variante: 'gid://shopify/ProductVariant/7', quantite: 1 }, { variante: 'gid://shopify/ProductVariant/9', quantite: 1 }], lignesRemboursees: false, stockSuffisant: true, valeurCentimes: 2490 });
+    assert.equal((lignesDuRenvoi([{ sku: 'BX-AUTRE', quantite: 2 }], [O()], [ajout]) as { stockSuffisant: boolean }).stockSuffisant, false);
+    // Jamais un détour : une quantité au-delà de la commande reste refusée même si l'article est aussi donné en ajout.
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 3 }], [O()], [{ ...ajout, sku: 'BX-KIT-01' }]), { ok: false });
+    assert.deepEqual(variantesDuBrouillon([{ sku: 'BX-KIT-01', quantite: 9 }, { sku: 'BX-AUTRE', quantite: 2 }], [O({ stock: 0 })], [ajout]),
+      [{ variante: 'gid://shopify/ProductVariant/7', quantite: 9 }, { variante: 'gid://shopify/ProductVariant/9', quantite: 2 }]);
+    assert.equal(variantesDuBrouillon(demande, [O()], []), null, 'jamais un brouillon à moitié');
   });
   it('P3 : ligne déjà remboursée (ou illisible), stock court ou illisible, devise autre qu\'EUR ou prix illisible', () => {
     const r = (o: Partial<LigneOrigine>, q = 1) => lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: q }], [O(o)]);
@@ -318,8 +339,8 @@ describe('renvoi (H13, fin) : constat d\'une personne, lignes relues contre l\'o
     assert.equal(renvoiMainConforme(o, { ...v, skus: ['BX-AUTRE'] }, L), 'articles');
   });
   it('T47 : phrase fixe du gabarit selon le nombre d\'unités, jamais un nom de produit ; constats du clic sans le renvoi fait à la main', () => {
-    assert.equal(articlesRenvoyes(L), 'le produit commandé');
-    assert.equal(articlesRenvoyes([{ sku: 'A', quantite: 2 }]), 'les produits commandés');
+    assert.equal(articlesRenvoyes(L), 'votre produit');
+    assert.equal(articlesRenvoyes([{ sku: 'A', quantite: 2 }]), 'vos produits');
     assert.ok(CONSTATS_GESTE.includes('renvoi_cree_main'));
     assert.ok(!(CONSTATS_CLIC as readonly string[]).includes('renvoi_cree_main'));
   });
@@ -439,6 +460,7 @@ describe('gestePermis : relecture juste avant chaque appel (§8.2)', () => {
     });
     assert.equal(permis(r()), 'permis');
     assert.equal(permis(r({ renvoiTrouve: true })), 'deja_fait');
+    assert.equal(permis(r({ dejaRenvoyee: true })), 'deja_renvoyee', 'RENVOI-ARTICLES-1228 : `#19387BIS` chez Futurlog');
     assert.equal(permis(r({ rechercheSure: false })), 'recherche_incertaine');
     assert.equal(permis(r({ stockSuffisant: false })), 'stock');
     assert.equal(permis(r({ lignesRemboursees: true })), 'deja_fait');
