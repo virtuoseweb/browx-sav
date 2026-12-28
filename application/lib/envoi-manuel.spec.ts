@@ -268,6 +268,31 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     assert.equal(brut.match(/Content-Disposition: attachment; filename="attestation-[a-z-]+\.pdf"/g)?.length, ATTESTATIONS.length);
   });
 
+  it('DOCUMENTS-EQUIPE-1228 : chaque refus d\'un fichier a son code, avant toute écriture et sans annuler la réponse automatique ; empreintes écrites avant le brouillon', async () => {
+    const pdf = (n = 20) => { const c = new Uint8Array(n); c.set(Buffer.from('%PDF-1.7')); return c; };
+    const f = (nom: string, contenu = pdf()) => ({ nom, contenu });
+    const avec = (plus: Partial<DepotEnvoiManuel> = {}) => Object.assign(depot({ autoEnAttente: true }), {
+      autoRemplacable: async () => true, annulerAuto: async () => { annulees++; return true; }, piecesPretes: async () => true, documentsEquipe: async () => null as never, lierPieces: async () => true, ...plus,
+    });
+    let annulees = 0;
+    const refuse = async (d: ReturnType<typeof depot>, p: object, code: string) => {
+      simule(routesOk);
+      assert.deepEqual(await preparerEnvoiManuel(d, { ...outilsEnvoiManuelReels(ENV)!, attestationPdf: (c) => lireAttestation(c, DOSSIER_MODELES) }, { ...q, ...p }), { issue: 'refus', code, detail: null });
+      assert.deepEqual([d.lignes.length, annulees, appels.some((a) => /\/drafts$/.test(a.url))], [0, 0, false], code);
+    };
+    await refuse(avec(), { fichiers: [f('a.exe')] }, 'fichier_type_refuse');
+    await refuse(avec(), { fichiers: [f('a.pdf', new Uint8Array())] }, 'fichier_vide');
+    await refuse(avec(), { fichiers: [f('a.pdf', pdf(2_000_001)), f('b.pdf', pdf(2_000_000))] }, 'fichiers_trop_lourds');
+    await refuse(avec(), { fichiers: Array.from({ length: 10 }, (_, i) => f(`${i}.pdf`)), attestations: ['non_reception'] }, 'trop_de_documents');
+    await refuse(avec({ documentsEquipe: async (ids) => ids.map(() => ({ titre: 'x', type: 'application/pdf', contenu: pdf(4_000_000) })) }), { documentsEquipe: [1, 2, 3, 4] }, 'documents_trop_lourds');
+    await refuse(avec(), { documentsEquipe: [1] }, 'document_retire');
+    await refuse(avec({ piecesPretes: async () => { throw new Error('base'); } }), { fichiers: [f('a.pdf')] }, 'fichiers_pas_prets');
+    simule(routesOk);
+    const casse = avec({ lierPieces: async () => { throw new Error('base'); } });
+    assert.deepEqual(await preparerEnvoiManuel(casse, outilsEnvoiManuelReels(ENV), { ...q, fichiers: [f('a.pdf')] }), { issue: 'refus', code: 'fichiers_non_joints', detail: null });
+    assert.deepEqual([casse.lignes[0]!.statut, appels.some((a) => /\/drafts$/.test(a.url))], ['echec', false]);
+  });
+
   it('un envoi automatique du fil est planifié, prévu ou d\'issue inconnue : refus reponse_automatique_en_attente, aucun appel Gmail, rien d\'écrit', async () => {
     simule([]);
     const d = depot({ autoEnAttente: true });

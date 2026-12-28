@@ -399,6 +399,12 @@
 .dm-documents-liste li { justify-content: space-between; flex-wrap: nowrap; }
 .dm-documents-liste .dm-document-case { min-width: 0; }
 .dm-documents-liste li .bouton { flex: none; } /* « Voir » : même largeur partout, le libellé passe à la ligne à côté */
+/* DOCUMENTS-EQUIPE-1228 : choix d'un fichier ; le champ natif est masqué, son focus se voit sur le bouton. */
+.dm-documents-corps > .dm-etiquette:not(:first-child) { margin-top: var(--e-2); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.dm-fichiers { display: grid; gap: var(--e-2); }
+.dm-fichier-choisir { position: relative; justify-self: start; cursor: pointer; }
+.dm-fichier-choisir:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
+.dm-fichier-nom { min-width: 0; overflow-wrap: anywhere; }
 .dm-documents-correction { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 /* --- États des demandes (réunion du 17/12) : pastille de couleur des onglets et légende repliable. Couleurs : familles de lib/demandes-etat.ts,
    jetons de app/globals.css (aucun jeton redéfini ici). --- */

@@ -23,6 +23,7 @@ import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { DocumentsCommande } from '../../../../components/documents-commande.tsx';
+import { listerDocumentsEquipe } from '../../../../../store/documents-equipe.ts';
 import { extraireTva } from '../../../../../core/tva.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
@@ -530,7 +531,8 @@ async function DocumentsLus({ x }: { x: DonneesDemande }) {
   const tva = derniere === null ? null : extraireTva(derniere.texte);
   const demande = derniere !== null && /factur|invoice|rechnung|fattura|factura/i.test(derniere.texte);
   const pro = (await modeFactures(base().db).catch(() => 'simple')) === 'pro';
-  return <DocumentsCommande dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} pro={pro} />;
+  const documentsEquipe = await listerDocumentsEquipe(base().db).catch(() => null); // migration 0108 pas encore passée : dit dans le bloc
+  return <DocumentsCommande documentsEquipe={documentsEquipe?.map(({ id, titre, taille }) => ({ id, titre, taille })) ?? null} dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} pro={pro} />;
 }
 
 function Repondre({ x }: { x: DonneesDemande }) {

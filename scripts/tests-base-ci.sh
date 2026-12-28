@@ -83,7 +83,8 @@ set -u
 # SUITES-JAMAIS-DEUX-REPONSES, SUITES-RESERVATION-REELLE : fichier neuf jobs/parcours/suites-envoi.test.ts 8, un cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2702 + 9 = 2711.
 # SYNTHESE-TOURNEE-1224 : fichier neuf application/lib/synthese-base.spec.ts 4 ; MIN_TOTAL 2711 + 4 = 2715.
 # CLOTURE-SATISFAITE-1225 : fichier neuf jobs/cloture-satisfaite.test.ts 4 ; réponse liée à un remboursement et cliente qui écrit, jobs/gestes-executeur.test.ts + 1 ; MIN_TOTAL 2738 + 5 = 2743.
-MIN_TOTAL=2743
+# DOCUMENTS-EQUIPE-1228 : fichier neuf jobs/documents-equipe.test.ts 7 (fichier libre, guide et document de la liste, du clic à l'envoi ; pièce ajoutée dans Gmail refusée) ; MIN_TOTAL 2743 + 7 = 2750.
+MIN_TOTAL=2750
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -185,6 +186,7 @@ plancher_de() {
     jobs/ventes-histo.test.ts) echo 33 ;;
     jobs/ventes-isolement.test.ts) echo 25 ;;
     jobs/ventes.test.ts) echo 42 ;;
+    jobs/documents-equipe.test.ts) echo 7 ;;
     jobs/verrou-planifie.test.ts) echo 3 ;;
     scripts/rapport-rejeu-fil.test.ts) echo 10 ;;
     scripts/correction-rejeu.test.ts) echo 15 ;;

@@ -127,6 +127,8 @@ const EMPREINTES: Record<string, string> = {
   'attestation-non-reception-dpd.pdf': 'fa3065b64b3459369f1b34d034ded8448b97cda5bb925abda2cea6afe0131481',
   'attestation-non-reception-generique.pdf': 'a202a554c47080918f4c24caabb79649e9c859c84f99246d86d24ec7d93df38e',
   'attestation-non-reception-gls.pdf': 'd986f1656b69dc83fd4b9005089f5580ed10743b7c8fd5a4267190d247eb9682',
+  // DOCUMENTS-EQUIPE-1228 : guide du produit, joint par l'équipe seulement (application/lib/attestations.ts), jamais par un modèle du service.
+  'guide-pure-k.pdf': '456f302547158010ae339276156ddb8b86c0d0254a2e0e7b83b18206adb4bcfc',
 };
 
 // T4 joint DEUX attestations (réunion Brow.X du 2026-11-30, confirmé par Simon : « les deux ») : (1) l'« Attestation sur l'honneur de non détention des

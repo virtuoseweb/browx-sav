@@ -639,6 +639,11 @@ Réponses types / Réponse colis en attente                    Suivi de colis
 La signature est ajoutée à l'envoi.                [Enregistrer]  Annuler
 ```
 
+### 3.8 ter Documents à joindre (`/modeles/documents`, DOCUMENTS-EQUIPE-1228)
+
+Liste tenue par toute l'équipe : ajouter (un fichier, un nom proposé d'après lui), « Voir », renommer, retirer (case de confirmation). Accès par « Documents à joindre » en haut des réponses types et par « Gérer les
+documents » dans « Répondre », dans un nouvel onglet pour garder le texte écrit. Tant que la liste n'est pas ouverte, une phrase le dit.
+
 ### 3.9 Espace Simon
 
 **But.** Garder à Simon tous les écrans techniques, sans qu'ils encombrent l'équipe.

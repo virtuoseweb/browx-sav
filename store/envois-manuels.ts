@@ -5,7 +5,7 @@
 import { and, asc, eq, gt, inArray, lt, sql as sqlBrut } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { STATUTS_MANUEL_BLOQUANT, envoisManuels } from './schema.ts';
-import { envoisManuelsRemboursement } from './schema-fils.ts';
+import { envoisManuelsPieces, envoisManuelsRemboursement } from './schema-fils.ts';
 import type { StatutEnvoiManuel } from './schema.ts';
 
 export type LigneEnvoiManuel = typeof envoisManuels.$inferInsert;
@@ -86,6 +86,21 @@ export async function reponsesDesFiches(db: Pick<Db, 'select'>, ficheIds: readon
     .from(envoisManuelsRemboursement).innerJoin(envoisManuels, eq(envoisManuels.id, envoisManuelsRemboursement.envoiManuelId))
     .where(inArray(envoisManuelsRemboursement.ficheId, [...ficheIds])).orderBy(asc(envoisManuels.id));
   return new Map(l.map((x) => [x.ficheId, x]));
+}
+
+// DOCUMENTS-EQUIPE-1228 : empreinte de chaque fichier joint par l'équipe, écrite entre l'intention et le brouillon ; le passage n'envoie que ceux-là, pour CETTE ligne.
+export interface PieceAdmise { sha256: string; type: string; taille: number }
+export function requeteLierPieces(db: Pick<Db, 'insert'>, id: number, pieces: readonly PieceAdmise[]) {
+  return db.insert(envoisManuelsPieces).values(pieces.map((p) => ({ envoiManuelId: id, ...p }))).onConflictDoNothing().returning({ id: envoisManuelsPieces.envoiManuelId });
+}
+export function requetePiecesAdmises(db: Pick<Db, 'select'>, id: number) {
+  return db.select({ sha256: envoisManuelsPieces.sha256, type: envoisManuelsPieces.type, taille: envoisManuelsPieces.taille })
+    .from(envoisManuelsPieces).where(eq(envoisManuelsPieces.envoiManuelId, id));
+}
+// Faux tant que le service n'a pas passé la migration 0108.
+export async function piecesDisponibles(db: Pick<Db, 'execute'>): Promise<boolean> {
+  const [l] = await db.execute<{ la: boolean }>(sqlBrut`select to_regclass('envois_manuels_pieces') is not null as "la"`);
+  return l?.la === true;
 }
 
 // --- Passage (jobs/actions.ts) ---
