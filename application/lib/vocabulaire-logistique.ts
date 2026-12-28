@@ -36,10 +36,23 @@ export const COLIS_REVENUS = {
   filtres: { etat: 'État', tous: 'Tous', recherche: 'Chercher', rechercheAide: 'N° de commande', appliquer: 'Filtrer', effacer: 'Tout afficher' },
   colonnes: { commande: 'Commande', etat: 'État', annonce: 'Annoncé le', revenu: 'Revenu le', transporteur: 'Transporteur', suivi: 'N° de suivi', articles: 'Articles', demande: 'Demande' },
   pasEncore: 'pas encore',
+  // RETOUR-DETAIL-1228 : compté à l'entrepôt une fois le colis arrivé, annoncé par la cliente avant.
   articles: (revenus: number | null, abimes: number | null): string => {
     if (revenus === null) return 'inconnu';
-    const r = revenus === 1 ? '1 article' : `${revenus} articles`;
+    const r = revenus === 1 ? '1 article reçu' : `${revenus} articles reçus`;
     return abimes === null || abimes === 0 ? r : `${r}, dont ${abimes} abîmé${abimes > 1 ? 's' : ''}`;
+  },
+  annonces: (n: number): string => (n === 1 ? '1 article annoncé' : `${n} articles annoncés`),
+  aVerifier: (n: number): string => (n === 1 ? '1 à vérifier' : `${n} à vérifier`),
+  detail: {
+    recu: (n: number): string => (n === 1 ? 'reçu' : `${n} reçus`),
+    abime: (n: number): string => (n === 1 ? '1 abîmé' : `${n} abîmés`),
+    annonce: 'annoncé, pas encore arrivé',
+    pasCompte: 'dans la liste de l’entrepôt, mais pas compté comme reçu',
+    inconnu: 'quantité non précisée',
+    sansReference: 'Article sans référence',
+    futurlog: 'Ouvrir MyFuturLog',
+    futurlogAide: (suivi: string): string => `Cherchez le n° ${suivi} dans MyFuturLog.`,
   },
   voirDemande: 'Voir la demande',
   aucuneDemande: 'aucune',
@@ -50,24 +63,25 @@ export const COLIS_REVENUS = {
   indisponible: 'Les colis revenus n’ont pas pu être lus. Rechargez la page dans un instant.',
 } as const;
 
-// États du retour (StateCode de l'entrepôt) : 200 annoncé, 215 livré à l'entrepôt, 300 remis en stock ; tout autre code : « Autre état », jamais le
+// États du retour (StateCode de l'entrepôt) : 200 annoncé, 210 en cours de livraison (relevé le 2026-12-28), 215 livré à l'entrepôt, 300 remis en stock ; tout autre code : « Autre état », jamais le
 // libellé brut. L'ordre est celui du parcours d'un retour.
-export const ETATS_RETOUR = ['annonce', 'livre', 'en_stock', 'autre'] as const;
+export const ETATS_RETOUR = ['annonce', 'en_route', 'livre', 'en_stock', 'autre'] as const;
 export type EtatRetour = (typeof ETATS_RETOUR)[number];
 export const ETAT_RETOUR: Readonly<Record<EtatRetour, string>> = {
   annonce: 'Retour annoncé',
+  en_route: 'Retour en cours de livraison',
   livre: 'Retour livré à l’entrepôt',
   en_stock: 'Remis en stock',
   autre: 'Autre état',
 };
 // Clés d'adresse (filtre ?etat=) : en mots simples, sans tiret bas.
-export const CLE_ETAT_RETOUR: Readonly<Record<EtatRetour, string>> = { annonce: 'annonce', livre: 'livre', en_stock: 'en-stock', autre: 'autre' };
+export const CLE_ETAT_RETOUR: Readonly<Record<EtatRetour, string>> = { annonce: 'annonce', en_route: 'en-route', livre: 'livre', en_stock: 'en-stock', autre: 'autre' };
 
 // Dernière lecture réussie du service, ou jamais.
 export const LECTURE = {
   le: (date: string): string => `Lu à l’entrepôt ${date}.`,
   jamais: 'Pas encore lu à l’entrepôt.',
-  ancienne: 'La dernière lecture date de plus d’un jour : la lecture suivante a pu échouer.',
+  ancienne: 'La dernière lecture date de plus de 40 heures : la lecture suivante a pu échouer.',
 } as const;
 
 // Retours montrés sur la fiche cliente, la page d'une commande et celle d'une demande (RETOURS-FICHE-1202) : même état en pastille que « Colis revenus ».

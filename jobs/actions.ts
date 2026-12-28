@@ -52,15 +52,15 @@
 // Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
 // à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
-import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, refuserAPersonnaliser, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, refuserAPersonnaliser, rendreArticleManquant, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, horsCommande, leveeDuGesteConclu, lignesDuRenvoi, variantesDuBrouillon, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import { numeroDuFait, paragrapheCommandeSeule } from '../core/commande-seule.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estReponseType, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
-import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument } from '../core/documents-ia.ts';
+import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from '../core/documents-ia.ts';
 import type { CodeDocument } from '../core/documents-ia.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -132,8 +132,8 @@ import {
   enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, reclamationsOuvertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
-import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
-import type { FicheAttendue } from '../store/envois-manuels.ts';
+import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requetePiecesAdmises, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
+import type { FicheAttendue, PieceAdmise } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, filsReprisSansNumero, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
@@ -147,7 +147,7 @@ import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
 import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
 import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
 import { validationsDossier } from '../store/schema.ts';
-import { attestationsSures } from '../core/route/pieces.ts';
+import { VARIANTE_MANQUANT, attestationsSures } from '../core/route/pieces.ts';
 import { dateLivraisonCitable } from '../core/suivi-transporteur.ts';
 import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
@@ -371,6 +371,7 @@ export interface DepotManuel {
   cloreOrpheline(id: number, e: ExceptionEnvoi): Promise<void>; // `echec` (ambigu:intention_sans_resultat) et exception, une seule transaction
   // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDuManuel). Toujours posé par depotManuelReel ; absent : aucun frère.
   faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
+  pieces?(id: number): Promise<PieceAdmise[]>; // DOCUMENTS-EQUIPE-1228 : fichiers choisis par l'équipe pour cette ligne ; absent : aucun
 }
 
 export interface OutilsManuel {
@@ -1572,7 +1573,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     let pieces: PieceJointe[] = [];
     const code = codeDuDocument(r.faitsCites);
     if (code === 'T183') { // sans n° : aucune commande à relire, les deux attestations vierges de T4
-      pieces = piecesDuDocument(code, null, 0);
+      pieces = piecesDuDocument(code, null, 0, r.faitsCites ?? []);
       document = paragrapheDocument(r.faitsCites ?? []);
       compter('redaction_document_joint_T183');
     } else if (code !== null) {
@@ -1595,11 +1596,13 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       // RECU-AVANT-LE-RELEVE-1225 : justificatifs d'une erreur (T4) : la cliente a ses produits en main, Futurlog peut encore dire « en route » (826).
       const enMain = code === 'T4' ? s !== null && s.etats.length > 0 && s.etats.every((x) => ETATS_PARTIS.includes(x)) : suiviPermis('T16', s).ok;
-      if (tickets !== 'aucun' || s === null || s.renvoi === true || !enMain) return 'document';
+      // PRODUIT-MANQUANT-1228 : l'erreur porte sur le colis renvoyé ; un ticket du premier colis n'empêche pas de la documenter (core/documents-ia.ts, même règle).
+      const renvoiDocumente = code === 'T4' && s?.renvoi === true;
+      if ((tickets !== 'aucun' && !renvoiDocumente) || s === null || (s.renvoi === true && !renvoiDocumente) || !enMain) return 'document';
       if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return 'document';
       const transporteurs = new Set(s.colis.map((x) => x.transporteur ?? null));
       try {
-        pieces = piecesDuDocument(code, transporteurs.size === 1 ? [...transporteurs][0]! : null, s.colis.length);
+        pieces = piecesDuDocument(code, transporteurs.size === 1 ? [...transporteurs][0]! : null, s.colis.length, r.faitsCites ?? []);
       } catch (e) {
         if (!(e instanceof ErreurModele)) throw e;
         return 'document';
@@ -1607,6 +1610,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       document = paragrapheDocument(r.faitsCites ?? []);
       if (document === null) return 'document';
       compter(`redaction_document_joint_${code}`);
+    }
+    // PRODUIT-MANQUANT-1228 : la réponse type active, lue à cet instant (l'équipe la modifie dans l'application), à la place du texte de l'IA.
+    const type = estReponseType(r) ? reponseTypeDuDocument(r.faitsCites ?? []) : null;
+    if (estReponseType(r) && type === null) return 'document';
+    if (type !== null) {
+      const texteType = type === 'T200' ? rendreArticleManquant(await modeles('T200'), prenom)
+        : rendreMessageDe(type, await modeles(type), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null });
+      refuserAPersonnaliser(texteType);
+      compter(`redaction_reponse_type_${type}`);
+      return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: texteType.fichier, empreinteModele: texteType.empreinteModele, objet: null, corps: sansDejaRecu(texteType.corps, r.faitsCites ?? []), pieces };
     }
     if (document === null && (r.faitsCites ?? []).includes('choix_propose')) { document = PROPOSITION_CHOIX; compter('redaction_choix_propose'); } // CHOIX-CLIENTE-1225
     const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document,
@@ -1820,6 +1833,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         // Flux manquants : choix du moteur sur un code nouveau, texte actif relu, prénom relu dans Shopify ; un marqueur restant refuse le rendu.
         : estChoixMoteurNouveau(l) ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande, pays_livraison: paysLivraison })
+        : code === 'T4' && l.variante === VARIANTE_MANQUANT ? rendreArticleManquant(await modeles('T200'), prenom) // PRODUIT-MANQUANT-1228
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
@@ -2077,8 +2091,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (brouillon.a.length !== 1 || brouillon.a[0]!.adresse !== o.boite.toLowerCase() || brouillon.entetes.cc || brouillon.entetes.bcc) return annuler('brouillon_destinataire');
     if (brouillon.threadId !== l.filId) return annuler('brouillon_hors_fil');
     if (empreinteTexte(texte) !== l.empreinte) return annuler('brouillon_modifie');
-    // FACTURES-1219 : documents de la commande joints par l'application (facture, avoir…), repris tels quels ; toute autre pièce refuse.
-    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece);
+    // FACTURES-1219, DOCUMENTS-EQUIPE-1228 : documents de l'application et fichiers choisis par l'équipe, repris tels quels ; toute autre pièce refuse.
+    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece, brouillon.pieces?.length ? await m.depot.pieces?.(l.id) : []);
     if (!documents.ok && documents.raison === 'brouillon_piece_inconnue') return annuler('brouillon_piece_inconnue');
     if (!documents.ok) return annuler('brouillon_piece_illisible');
     // Fil relu (C4), destinataire relu et même demandeur, rebond, réponse automatique : mêmes contrôles que executerUn (jobs/envoi-manuel.ts).
@@ -3866,6 +3880,7 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
     aReconcilier: (depuis) => requeteManuelsAReconcilier(db, depuis),
     orphelins: (avant) => requeteManuelsOrphelins(db, avant),
     faitsFreres: (id, depuis) => faitsFreresDuManuel(db, id, depuis),
+    pieces: (id) => requetePiecesAdmises(db, id),
     async cloreOrpheline(id, e) {
       await db.transaction(async (tx) => {
         if ((await requeteCloreOrpheline(tx, id)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));

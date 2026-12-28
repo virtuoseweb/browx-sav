@@ -27,6 +27,7 @@ import { lireDemandesAConfirmer } from '../../../lib/a-confirmer.ts';
 import { boiteSav } from '../../../lib/lecture-directe.ts';
 import { reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { modeFactures } from '../../../../store/factures.ts';
+import { listerDocumentsEquipe } from '../../../../store/documents-equipe.ts';
 import { fichesEnAttenteDeLaCliente } from '../../../lib/remboursements-attente.ts';
 import type { GesteAffiche } from '../../../lib/gestes-page.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, rembourserEtPrevenir, validerRemboursement } from './commandes-remboursement.ts';
@@ -55,12 +56,13 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   } catch {
     reelles = null;
   }
-  const [demandes, reglages, pro, gestes, gestesEssai] = await Promise.all([
+  const [demandes, reglages, pro, gestes, gestesEssai, documentsEquipe] = await Promise.all([
     lireDemandesAConfirmer(db, maintenant, boiteSav(process.env)).catch(() => null),
     reglagesEnvoiManuel(db).catch(() => null),
     modeFactures(db).then((m) => m === 'pro', () => false),
     gestesOuverts(db, false).then((l) => lireGestesAffiches(db, l), () => null),
     gestesOuverts(db, true).catch((): GesteLu[] | null => null),
+    listerDocumentsEquipe(db).then((l) => l.map(({ id, titre, taille }) => ({ id, titre, taille })), () => null), // DOCUMENTS-EQUIPE-1228
   ]);
   // Mêmes coupures, dans le même ordre, que « Répondre » d'une demande.
   const coupure = reglages === null ? DEMANDE.reglagesIllisibles : reglages.arret ? REFUS_MANUEL.arret_actif : !reglages.actif ? REFUS_MANUEL.envoi_manuel_coupe : null;
@@ -107,7 +109,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
       {rembourse !== null && <MessageFocalise className={`message-etat ${rembourse.erreur ? 'etat-attention' : 'etat-envoi'}`} attributs={{ 'data-retour-rembourser': '' }}>{rembourse.texte}</MessageFocalise>}
       {typeof r.envoi === 'string' && Object.hasOwn(A_CONFIRMER.envoye, r.envoi) && <p className="message-etat etat-envoi" role="status" data-envoi-a-confirmer={r.envoi}>{A_CONFIRMER.envoye[r.envoi]}</p>}
       {typeof r.reglees === 'string' && /^\d{1,3}$/.test(r.reglees) && <p className="message-etat etat-envoi" role="status" data-reglees={r.reglees}>{A_CONFIRMER.regle(Number(r.reglees))}</p>}
-      <DemandesAConfirmer demandes={demandes} envoi={{ ouvert: coupure === null, coupure, pro, modeles, textes, rembourser: rembourserEtPrevenir, lienShopify: lien }} maintenant={maintenant} />
+      <DemandesAConfirmer demandes={demandes} envoi={{ ouvert: coupure === null, coupure, pro, documentsEquipe, modeles, textes, rembourser: rembourserEtPrevenir, lienShopify: lien }} maintenant={maintenant} />
       {/* Lot UI 9 : rien à confirmer nulle part (lectures réussies) : une seule phrase au lieu de trois titres vides. */}
       {gestes !== null && gestes.length === 0 && reelles !== null && reelles.length === 0 && essais.length === 0 && gestesEssai !== null && gestesEssai.length === 0
         ? demandes !== null && demandes.length > 0 ? null : <EtatVide>{GESTE.vide}</EtatVide>

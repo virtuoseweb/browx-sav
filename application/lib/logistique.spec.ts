@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   SEUIL_STOCK_BAS, adresseRetours, adresseRetoursDeCommande, adresseFicheProduit, adresseStocks, articlesDuRetour, compterParEtat, compterRetoursEnCours, correspondRetour, correspondStock, decouper, etatRetour, filtreRetours,
-  filtreStocks, lectureAncienne, nommerStocks, pastilleStock, retourEnCours, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
+  detailDuRetour, filtreStocks, lectureAncienne, nommerStocks, pastilleStock, retourEnCours, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
 } from './logistique.ts';
 import type { RetourEcran, StockLu } from './logistique.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
@@ -76,9 +76,9 @@ describe('noms des produits (NOMS-PRODUITS-SKU-1202)', () => {
 });
 
 describe('colis revenus', () => {
-  it('états en mots d\'équipe : 200 annoncé, 215 livré à l\'entrepôt, 300 remis en stock ; tout autre code : autre, jamais le libellé brut', () => {
-    assert.deepEqual([200, 215, 300, 6, null].map(etatRetour), ['annonce', 'livre', 'en_stock', 'autre', 'autre']);
-    assert.deepEqual(ETAT_RETOUR, { annonce: 'Retour annoncé', livre: 'Retour livré à l’entrepôt', en_stock: 'Remis en stock', autre: 'Autre état' });
+  it('états en mots d\'équipe : 200 annoncé, 210 en route, 215 livré à l\'entrepôt, 300 remis en stock ; tout autre code : autre, jamais le libellé brut', () => {
+    assert.deepEqual([200, 210, 215, 300, 6, null].map(etatRetour), ['annonce', 'en_route', 'livre', 'en_stock', 'autre', 'autre']);
+    assert.deepEqual(ETAT_RETOUR, { annonce: 'Retour annoncé', en_route: 'Retour en cours de livraison', livre: 'Retour livré à l’entrepôt', en_stock: 'Remis en stock', autre: 'Autre état' });
   });
   it('tri : date de retour la plus récente d\'abord, puis les retours pas encore revenus, par annonce la plus récente', () => {
     const l = [r('#1', 200, '2026-11-20', null), r('#2', 300, '2026-11-01', '2026-11-10'), r('#3', 200, '2026-11-25', null), r('#4', 215, '2026-11-02', '2026-11-28')];
@@ -98,17 +98,25 @@ describe('colis revenus', () => {
     assert.deepEqual(articlesDuRetour([ligne(2, 1), ligne(3, 0)]), { revenus: 5, abimes: 1 });
     assert.deepEqual(articlesDuRetour([ligne(2, null), ligne(1, 0)]), { revenus: 3, abimes: null });
     assert.deepEqual(articlesDuRetour([]), { revenus: null, abimes: null });
-    assert.equal(COLIS_REVENUS.articles(5, 1), '5 articles, dont 1 abîmé');
-    assert.equal(COLIS_REVENUS.articles(1, 0), '1 article');
-    assert.equal(COLIS_REVENUS.articles(4, 2), '4 articles, dont 2 abîmés');
+    assert.equal(COLIS_REVENUS.articles(5, 1), '5 articles reçus, dont 1 abîmé');
+    assert.equal(COLIS_REVENUS.articles(1, 0), '1 article reçu');
+    assert.equal(COLIS_REVENUS.articles(4, 2), '4 articles reçus, dont 2 abîmés');
+  });
+  it('#18708 : trois articles listés par l\'entrepôt, deux comptés ; le troisième est montré, jamais ajouté au total', () => {
+    const l = (codeProduit: string, n: number | null) => ({ ...ligne(n, 0), codeProduit });
+    const lignes = [l('STEP1', 1), l('STEP2', 1), l('GLUE002', 0)];
+    assert.equal(articlesDuRetour(lignes).revenus, 2);
+    const revenu = { lignes, etatCode: 300, revenuLe: j('2026-12-24') };
+    assert.deepEqual(detailDuRetour(revenu).map((a) => a.sort), ['recu', 'recu', 'pas_compte']);
+    assert.deepEqual(detailDuRetour({ lignes: [l('GLUE002', 0), l('X', null)], etatCode: 210, revenuLe: null }).map((a) => a.sort), ['annonce', 'inconnu'], 'pas encore arrivé : rien à vérifier');
   });
   it('compte par état', () => {
-    assert.deepEqual(compterParEtat([r('#1', 200, '2026-11-20', null), r('#2', 300, '2026-11-01', '2026-11-10'), r('#3', 9, '2026-11-01', null)]), { annonce: 1, livre: 0, en_stock: 1, autre: 1 });
+    assert.deepEqual(compterParEtat([r('#1', 200, '2026-11-20', null), r('#2', 300, '2026-11-01', '2026-11-10'), r('#3', 9, '2026-11-01', null)]), { annonce: 1, en_route: 0, livre: 0, en_stock: 1, autre: 1 });
   });
-  it('lecture ancienne : plus d\'un jour sans lecture réussie', () => {
-    const t = new Date('2026-12-02T12:00:00Z');
-    assert.equal(lectureAncienne(new Date('2026-12-01T11:00:00Z'), t), true);
-    assert.equal(lectureAncienne(new Date('2026-12-01T19:30:00Z'), t), false);
+  it('lecture ancienne : plus de 40 heures sans lecture réussie ; du vendredi soir au dimanche matin, rien à signaler', () => {
+    const t = new Date('2026-12-27T10:00:00Z'); // dimanche 11 h
+    assert.equal(lectureAncienne(new Date('2026-12-25T11:00:00Z'), t), true);
+    assert.equal(lectureAncienne(new Date('2026-12-25T18:41:00Z'), t), false, 'vendredi 19 h 41, aucune tournée le samedi');
     assert.equal(lectureAncienne(null, t), false);
   });
 });

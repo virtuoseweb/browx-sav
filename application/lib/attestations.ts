@@ -2,7 +2,7 @@
 // de templates/pieces-jointes, les mêmes que ceux du service (core/modeles.ts, empreinte contrôlée). Liste fermée : le formulaire ne poste qu'une clé.
 import { lirePiece, pieceAttestation } from '../../core/modeles.ts';
 import type { CleAttestation } from './vocabulaire-factures.ts';
-import { ATTESTATIONS } from './vocabulaire-factures.ts';
+import { ATTESTATIONS, GUIDES } from './vocabulaire-factures.ts';
 
 const FICHIERS: Readonly<Record<CleAttestation, string>> = {
   non_reception: 'attestation-non-reception-generique.pdf',
@@ -10,9 +10,10 @@ const FICHIERS: Readonly<Record<CleAttestation, string>> = {
   non_reception_dpd: 'attestation-non-reception-dpd.pdf',
   non_detention: 'attestation-non-detention-produits.pdf',
   non_conformite: 'attestation-non-conformite-commande.pdf',
+  guide_pure_k: 'guide-pure-k.pdf', // DOCUMENTS-EQUIPE-1228
 };
 
-export const estAttestation = (v: unknown): v is CleAttestation => typeof v === 'string' && (ATTESTATIONS as readonly string[]).includes(v);
+export const estAttestation = (v: unknown): v is CleAttestation => typeof v === 'string' && ([...ATTESTATIONS, ...GUIDES] as readonly string[]).includes(v);
 
 export function lireAttestation(cle: CleAttestation, dossier: URL): { nom: string; contenu: Uint8Array } {
   const p = pieceAttestation(FICHIERS[cle], dossier);

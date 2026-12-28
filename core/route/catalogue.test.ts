@@ -289,7 +289,7 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
 
 describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou nommée avec ce qui lui manque', () => {
   // Réécrit le 2026-11-22 (flux manquants) : dix modèles de plus au CATALOGUE (T33, T36, T37, T39, T51, T59, T69, T70, T71, T76), 57 non admissibles.
-  it('72 modèles : T15, T19 à T22 et les dix des flux manquants au CATALOGUE, les 58 autres non admissibles, chacun avec au moins le manque de conditions ; aucun en double', async () => {
+  it('73 modèles : T15, T19 à T22 et les dix des flux manquants au CATALOGUE, les 59 autres non admissibles, chacun avec au moins le manque de conditions ; aucun en double', async () => {
     const { MODELES_CATALOGUE } = await import('../catalogue-modeles.ts');
     const { FICHES_NON_ADMISSIBLES, MANQUE_CONDITIONS } = await import('./catalogue.ts');
     const admis = new Set<string>(CATALOGUE.map((f) => f.code));
@@ -307,7 +307,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // REMB-DETAIL-1218 (2026-12-18) : T44 entre au CATALOGUE (date et montant du remboursement lus), non admissible de moins (68).
     // REPONSES-TYPES-1223 (2026-12-23) : T190 à T194, réponses types sans fiche du moteur, non admissibles (73).
     // REPONSES-GESTES-1225 (2026-12-25) : T196 à T199, réponses types d'une action faite par une personne, non admissibles (77).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 77);
+    // PRODUIT-MANQUANT-1228 (2026-12-28) : T200, envoyé par le service à la place de T4, jamais choisi par le moteur (78).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 78);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

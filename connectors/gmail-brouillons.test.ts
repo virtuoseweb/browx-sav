@@ -123,6 +123,23 @@ describe('drafts.create, drafts.get, drafts.delete', () => {
     assert.match(Buffer.from(corps.message.raw, 'base64url').toString('utf8'), new RegExp(`\\r\\nTo: ${BOITE}\\r\\n`));
   });
 
+  it('DOCUMENTS-EQUIPE-1228 : gros message par /upload en deux parties, dans le bon fil, message intact ; coupure toujours ambiguë, un seul appel', async () => {
+    const lourd = { filId: 'f1', messageIdClient: '<abc@client.test>', objetOrigine: 'Guide', texte: 'Bonjour', pieces: [{ nom: 'guide.pdf', type: 'application/pdf', contenu: new Uint8Array(1_600_000).fill(65) }] };
+    const { fetch, appels } = fauxFetch([json({ id: 'd1', message: { threadId: 'f1' } })]);
+    assert.deepEqual(await creerBrouillonManuel(config(fetch), lourd), { id: 'd1', threadId: 'f1' });
+    assert.deepEqual([appels.length, appels[0]!.url, appels[0]!.init.method], [1, 'https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=multipart', 'POST']);
+    const type = (appels[0]!.init.headers as Record<string, string>)['content-type']!;
+    const f = /^multipart\/related; boundary=(\S+)$/.exec(type)![1]!;
+    const corps = Buffer.from(appels[0]!.init.body as Uint8Array).toString('utf8');
+    const parties = corps.split(`--${f}`);
+    assert.equal(parties[1], '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{"message":{"threadId":"f1"}}\r\n');
+    assert.match(parties[2]!, /^\r\nContent-Type: message\/rfc822\r\n\r\nFrom: sav@boite\.test\r\nTo: sav@boite\.test\r\n/);
+    assert.equal(parties[3], '--\r\n');
+    const coupe = fauxFetch([new Error('coupé')]);
+    await assert.rejects(creerBrouillonManuel(config(coupe.fetch), lourd), (e: ErreurGmail) => e.code === 'creation_ambigue');
+    assert.equal(coupe.appels.length, 1);
+  });
+
   it('création : 2xx au corps illisible = issue ambiguë (creation_ambigue), aucun réessai', async () => {
     const { fetch, appels } = fauxFetch([new Response('pas du json', { status: 200 })]);
     await assert.rejects(creerBrouillon(config(fetch), demande()), (e: ErreurGmail) => e.code === 'creation_ambigue');

@@ -89,7 +89,6 @@
   background: var(--canvas-soft-2); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink);
 }
 .rt-ajout:hover { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
-.rt-case { margin-top: var(--e-1); }
 .rt-actions { display: flex; flex-wrap: wrap; gap: var(--e-2); }
 .rt-technique { margin-top: var(--e-12); padding-top: var(--e-8); border-top: 1px solid var(--hairline); }
 
@@ -100,7 +99,6 @@
   /* Parcours réel (2026-11-18, défaut 6) : champs des valeurs à renseigner à 44 px au téléphone (docs/design.md §8), comme les boutons. */
   .rt-valeurs .champ { height: var(--cible-tactile); }
   .rt-actions .bouton { flex: 1 1 100%; min-height: var(--cible-tactile); }
-  .rt-case { min-height: var(--cible-tactile); align-items: center; }
 }
 
 /* Réponses enregistrées par l'équipe (lot « Répondre ») : titre, auteur et date, texte, puis renommer et supprimer ; colonne unique sur téléphone. */

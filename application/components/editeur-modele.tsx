@@ -317,10 +317,9 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
         <p className="caption secondaire marge-nulle">{REPONSES_TYPES.apercuAide}</p>
       </section>
       {refus !== null && <p ref={message} tabIndex={-1} className="rg-message md-refus marge-nulle" role="alert" data-refus-equipe="">{refus}</p>}
-      <label className="case rt-case">
-        <input type="checkbox" name="confirme" value="oui" required />
-        <span>{REPONSES_TYPES.confirmer}</span>
-      </label>
+      {/* ENREGISTRER-TEXTE-1228 : le clic sur « Enregistrer » est la confirmation ; l'historique permet de revenir. */}
+      <input type="hidden" name="confirme" value="oui" />
+      <p className="caption secondaire marge-nulle">{REPONSES_TYPES.effet}</p>
       <div className="rt-actions">
         <button type="submit" className="bouton bouton-principal" disabled={enCours}>{enCours ? REPONSES_TYPES.enregistrement : REPONSES_TYPES.enregistrer}</button>
         <button type="button" className="bouton bouton-secondaire" onClick={voirApercu} disabled={apercuEnCours} data-voir-cliente="">{apercuEnCours ? REPONSES_TYPES.voirEnCours : REPONSES_TYPES.voir}</button>

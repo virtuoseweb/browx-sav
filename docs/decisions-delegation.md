@@ -2161,3 +2161,61 @@ automatiquement une commande en brouillon dans Shopify. » Tranché par déléga
 - **Protections gardées** : conversation reprise par l'équipe, nouveau message de la cliente ou réponse de l'équipe après la préparation : le service ne crée pas le renvoi. Le formulaire dit la première avant le clic ; le brouillon
   reste possible dans tous les cas.
 - **Adresse** : relue dans Shopify à l'affichage, jamais gardée ; une commande passée avec une autre adresse e-mail ne la montre pas dans le formulaire.
+
+## Retours de Brow.X du 28 décembre, côté écran (`RECHERCHE-REPONSES-1228`, `ENVOI-VISIBLE-1228`, `RETOUR-DETAIL-1228`, `REVENDEURS-1228`, 2026-12-28)
+
+- **Recherche d'une réponse type** : elle ne lisait que le titre et les 140 premiers caractères. Elle lit le texte entier, sans accents, apostrophes ni pluriel, titres d'abord ;
+  les mots proches se trouvent l'un l'autre (cassé, endommagé, abîmé ; manquant, incomplet ; revendeur, distribution), et chaque résultat montre l'extrait surligné. Sans résultat, la touche Entrée envoyait le
+  formulaire « Répondre » ; elle ne fait plus rien.
+- **Facture envoyée invisible** (#19965) : elle était partie avec son PDF. La page montrait jusqu'à dix minutes la conversation lue avant l'envoi. Une réponse partie depuis la lecture gardée fait relire Gmail avant d'afficher.
+- **Nombre d'articles d'un retour** (#18708) : Futurlog liste trois articles et n'en compte que deux ; le troisième (colle GLUE002) porte la quantité 0. Le total reste celui de Futurlog, chaque article est montré avec son sort, et
+  celui qui n'est pas compté est « à vérifier ». Un second retour de la même commande porte cette colle, encore en livraison. Aucune adresse connue vers un retour précis dans MyFuturLog : le lien ouvre le portail, avec le n° à chercher.
+  L'état 210 se dit « Retour en cours de livraison ». Alerte de lecture ancienne à 40 heures : aucune tournée le samedi.
+- **Revendeurs** : Brow.X Professionnel et PURE K seulement, 1 000 € minimum, SIREN et TVA, dans T70, T161 et les trois fiches. En production, T69 porte encore un texte du 7/12 qui masque celui validé le 15/12.
+
+## Article manquant : la réponse de Brow.X, mot pour mot (`PRODUIT-MANQUANT-1228`, 2026-12-28)
+
+Brow.X, sur #19451 (demande 926) : « réponse par le service non conforme à notre politique », avec le bon texte. Simon : « la bonne réponse a été enregistrée […] mais elle n'en tient pas compte ».
+
+- **Réponse type T200** (`templates/client-article-manquant-justificatifs.fr.md`), modifiable par l'équipe : photo des articles, photo de l'étiquette, attestation de non-détention jointe, 7 jours après la livraison. Le mauvais produit garde
+  T4 et ses deux attestations.
+- **La réponse type fait foi** : premier message, une seule demande : le service envoie la réponse type active (T200, T4 ou T183), sans rédacteur ni juge. Il en retire la photo déjà reçue. L'IA n'écrit que s'il y a autre chose à dire.
+- **Article manquant** : les deux lectures le disent, ou le message le dit et aucune lecture ne dit autre chose.
+- **Délai de 7 jours** partout (T4, T183, T200), au lieu de 2 semaines. Colis livré depuis plus longtemps : le délai n'est pas écrit, l'IA répond.
+- **Colis renvoyé** (« BIS ») : l'erreur dans le second colis se documente, même si le premier a un ticket. L'attestation de non-réception, le ticket et le renvoi gardent leurs règles.
+
+## Attestation jointe par l'équipe (`ATTESTATION-EQUIPE-1228`, 2026-12-28)
+
+Signalé par Brow.X : « ma réponse ne s'envoie pas » (826, commande #19618 ; 926, #19451).
+
+- **Cause** : depuis le 23/12 l'application propose de joindre une attestation vierge, mais le passage qui envoie n'admettait que les factures et documents de commande. Quatre réponses annulées les 27 et 28/12
+  (`brouillon_piece_inconnue`), aucune attestation jointe par l'équipe n'est jamais partie.
+- **Règle** (`jobs/pieces-manuel.ts documentAdmis`) : la même fonction juge le document quand l'équipe clique et quand il part. Une attestation passe si elle est la nôtre, à l'octet près. Un test envoie chaque document proposé.
+
+## Fichiers et documents de l'équipe (`DOCUMENTS-EQUIPE-1228`, 2026-12-28)
+
+Brow.X : « je veux pouvoir envoyer des documents format pdf ou autres à des clientes », « que les filles puissent avoir le guide PURE K en pièce jointe », « l'équipe doit pouvoir les ajouter elle-même dans la liste ».
+
+- **Dans « Répondre »** : fichiers de l'ordinateur (4 Mo au plus ensemble), guide PURE K, documents de l'équipe, attestations, factures. Dix documents et 15 Mo au plus par réponse. Types en liste fermée, jugés au contenu
+  (`core/fichiers-joints.ts`) ; jamais d'exécutable, page web, dessin SVG, archive ni macros d'un fichier Word ou Excel récent. Refus dans la page avant l'envoi, puis contrôle refait par le serveur.
+- **Liste de l'équipe** (`/modeles/documents`, table `documents_equipe`, 40 documents au plus) : n'importe quel membre ajoute, renomme et retire.
+- **Départ** : au clic, la ligne d'envoi garde l'empreinte, le type et la taille de chaque fichier (`envois_manuels_pieces`, jamais le nom ni les octets). Le passage n'envoie que ces fichiers, pour cette réponse ; une pièce
+  ajoutée à la main dans Gmail reste refusée. Un document retiré de la liste ne change rien à une réponse qui attend.
+- **Gros messages** : au-delà de 2 Mo, brouillon et envoi passent par l'adresse `/upload` de Gmail (35 Mo documentés) ; en dessous, rien ne change.
+
+## Facture demandée : préparée, un clic pour l'envoyer (`FACTURE-PREPAREE-1228`, 2026-12-28)
+
+Brow.X, sur #19988 : « pourquoi le service n'a pas pu le faire automatiquement alors que la demande est simple, avec toutes les infos fournies ».
+
+- **Cause** : une facture corrigée était toujours à remplir à la main, et les deux lectures se partageaient entre « facture » et « modification ».
+- **Règle** : la demande porte l'étiquette « facture », attend l'équipe et n'a qu'une commande, jamais trouvée par la seule adresse : la facture est cochée, la réponse type (T197) est posée et la correction (nom, société, adresse, TVA) se
+  remplit d'après le message, à l'ouverture du formulaire. Chaque valeur figure dans le message, sinon elle n'est pas reprise.
+- **Reste** : une personne relit et envoie. L'envoi sans clic est une décision de Simon.
+
+## Enregistrer une réponse type sans être arrêté (`ENREGISTRER-TEXTE-1228`, 2026-12-28)
+
+Brow.X, sur #19618 : « je suis allé dans réglages pour essayer de modifier la réponse, et après je peux rien faire ». Aucun texte n'avait été enregistré depuis le 7 décembre.
+
+- **Cause** : un texte qui ne finit pas exactement par la signature était refusé (le leur finit par « L'équipe Service Client »), et une case « Je confirme » bloquait « Enregistrer ».
+- **Règle** : la signature se remet seule à l'enregistrement et à l'aperçu ; le clic sur « Enregistrer » suffit. L'historique permet de revenir à l'ancien texte.
+- **Liste des réponses types** : elle débordait à droite sur un écran d'ordinateur portable et cachait « Insérer ce texte » ; elle s'ouvre au milieu de la fenêtre. Une recherche montre tout de suite le texte du premier résultat.
