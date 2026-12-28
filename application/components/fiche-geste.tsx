@@ -135,7 +135,7 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions, suiteAnn
         {g.type === 'renvoi' && adresseRenvoi}
         {reponse !== null && <Reponse r={reponse} id={g.id} />}
         {clic !== null && clic.permis ? (
-          <form action={actions.confirmer} className="formulaire" data-geste="confirmer">
+          <form id={`geste-${g.id}`} action={actions.confirmer} className="formulaire" data-geste="confirmer">
             {cache}
             <label className="dm-fiche-case">
               <input type="checkbox" name="confirme" value="oui" required />

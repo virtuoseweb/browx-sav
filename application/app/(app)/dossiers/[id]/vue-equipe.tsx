@@ -500,7 +500,7 @@ export async function ReponseSimuleeLue({ x, fil }: { x: DonneesDemande; fil: st
 async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
   const d = x.d;
   const prete = await lireReponsePrete(base().db, d.id).catch(() => null);
-  const facture = prete === null ? factureAPreparer(x) : null;
+  const facture = prete === null ? await factureAPreparer(x) : null;
   const modele = facture === null ? null : await contenuActif(base().db, REPONSE_DU_GESTE.facture as never, DOSSIER_MODELES_APP).catch(() => null);
   let defaut = (modele === null ? null : texteDuModele(modele, facture)) ?? TEXTE_PREREMPLI;
   if (prete !== null) {
@@ -531,8 +531,13 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
 // FACTURE-PREPAREE-1228 (#19988 : « la demande est simple, avec toutes les infos ») : elle parle de facture, la demande attend l'équipe et sa seule commande est nommée (jamais
 // trouvée par la seule adresse, arbitrage 9) : la facture est cochée, sa correction se remplit seule et la réponse type est posée. Il reste à relire et envoyer.
 const FACTURE_COCHEE = ['facture'] as const; // même référence à chaque rendu
-const factureAPreparer = (x: DonneesDemande): string | null =>
-  attendLEquipe(x.groupe) && x.etiquettes?.includes('facture') === true && x.verifiees.numeros.length === 1 && (x.verifiees.retrouvee ?? null) !== 'adresse' ? x.verifiees.numeros[0]! : null;
+async function factureAPreparer(x: DonneesDemande): Promise<string | null> {
+  const numero = x.verifiees.numeros[0];
+  if (!attendLEquipe(x.groupe) || x.etiquettes?.includes('facture') !== true || numero === undefined || x.verifiees.numeros.length !== 1 || (x.verifiees.retrouvee ?? null) === 'adresse') return null;
+  // La facture porte un nom et une adresse : jamais préparée si Shopify ne dit pas que cette commande est la sienne (un n° mal recopié désigne une autre personne).
+  const shopify = x.shopify === null ? null : await x.shopify.catch(() => null);
+  return shopify?.etat === 'ok' && shopify.valeur.fiches.some((f) => f.numero === numero && f.duClient) ? numero : null;
+}
 
 // FACTURES-1219 : factures et documents des commandes de la demande, à voir, corriger et joindre à la réponse. Le n° de TVA écrit par la cliente
 // (core/tva.ts, un seul candidat valide) est proposé dans la correction ; l'équipe le vérifie.
@@ -543,7 +548,7 @@ async function DocumentsLus({ x }: { x: DonneesDemande }) {
   const demande = derniere !== null && /factur|invoice|rechnung|fattura|factura/i.test(derniere.texte);
   const pro = (await modeFactures(base().db).catch(() => 'simple')) === 'pro';
   const documentsEquipe = await listerDocumentsEquipe(base().db).catch(() => null); // migration 0108 pas encore passée : dit dans le bloc
-  return <DocumentsCommande documentsEquipe={documentsEquipe?.map(({ id, titre, taille }) => ({ id, titre, taille })) ?? null} dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} dejaCoches={factureAPreparer(x) !== null ? FACTURE_COCHEE : []} pro={pro} />;
+  return <DocumentsCommande documentsEquipe={documentsEquipe?.map(({ id, titre, taille }) => ({ id, titre, taille })) ?? null} dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} dejaCoches={(await factureAPreparer(x)) !== null ? FACTURE_COCHEE : []} pro={pro} />;
 }
 
 function Repondre({ x }: { x: DonneesDemande }) {

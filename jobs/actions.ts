@@ -60,7 +60,7 @@ import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import { numeroDuFait, paragrapheCommandeSeule } from '../core/commande-seule.ts';
 import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estReponseType, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
-import { FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from '../core/documents-ia.ts';
+import { FAIT_DELAI_PASSE, FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from '../core/documents-ia.ts';
 import type { CodeDocument } from '../core/documents-ia.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -147,7 +147,7 @@ import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
 import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
 import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
 import { validationsDossier } from '../store/schema.ts';
-import { VARIANTE_MANQUANT, attestationsSures } from '../core/route/pieces.ts';
+import { VARIANTE_MANQUANT, VARIANTE_SANS_DELAI, attestationsSures } from '../core/route/pieces.ts';
 import { dateLivraisonCitable } from '../core/suivi-transporteur.ts';
 import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
@@ -1598,7 +1598,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // RECU-AVANT-LE-RELEVE-1225 : justificatifs d'une erreur (T4) : la cliente a ses produits en main, Futurlog peut encore dire « en route » (826).
       const enMain = code === 'T4' ? s !== null && s.etats.length > 0 && s.etats.every((x) => ETATS_PARTIS.includes(x)) : suiviPermis('T16', s).ok;
       // PRODUIT-MANQUANT-1228 : l'erreur porte sur le colis renvoyé ; un ticket du premier colis n'empêche pas de la documenter (core/documents-ia.ts, même règle).
-      const renvoiDocumente = code === 'T4' && s?.renvoi === true;
+      // Un renvoi encore en route (créé depuis la décision, par exemple) est déjà la solution : rien ne part.
+      const renvoiDocumente = code === 'T4' && s?.renvoi === true && s.etats.length > 0 && s.etats.every((x) => x === 90);
       if ((tickets !== 'aucun' && !renvoiDocumente) || s === null || (s.renvoi === true && !renvoiDocumente) || !enMain) return 'document';
       if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return 'document';
       const transporteurs = new Set(s.colis.map((x) => x.transporteur ?? null));
@@ -1834,10 +1835,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         // Flux manquants : choix du moteur sur un code nouveau, texte actif relu, prénom relu dans Shopify ; un marqueur restant refuse le rendu.
         : estChoixMoteurNouveau(l) ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande, pays_livraison: paysLivraison })
-        : code === 'T4' && l.variante === VARIANTE_MANQUANT ? rendreArticleManquant(await modeles('T200'), prenom) // PRODUIT-MANQUANT-1228
+        : code === 'T4' && l.variante?.startsWith(VARIANTE_MANQUANT) === true ? rendreArticleManquant(await modeles('T200'), prenom) // PRODUIT-MANQUANT-1228
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
+      if (code === 'T4' && l.variante?.endsWith(VARIANTE_SANS_DELAI) === true) rendu = { ...rendu, corps: sansDejaRecu(rendu.corps, [FAIT_DELAI_PASSE]) }; // PRODUIT-MANQUANT-1228 : délai passé, non écrit
       // CHOIX-CLIENTE-1225 : T5 après un ticket ouvert par le service : la même proposition, juste avant la formule de fin.
       if (code === 'T5' && geste === undefined && await ticketDePreuvePour(l.filId)) {
         const fin = rendu.corps.search(/\n+Bien cordialement/);

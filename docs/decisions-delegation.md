@@ -2157,7 +2157,7 @@ automatiquement une commande en brouillon dans Shopify. » Tranché par déléga
 - **« L'équipe décide de renvoyer »** : toujours un clic « Créer le renvoi », même si le renvoi est « automatique ».
 - **Commande** : celle que la personne voit et choisit, si la demande la cite (relu en base) ; le n° du routeur ne la remplace jamais en silence.
 - **Article hors de la commande** : relu dans Shopify (référence, stock, prix), jamais sans le clic d'une personne. Vingt articles au plus (cinq avant), pour le service aussi, dans ses plafonds.
-- **Jamais deux colis sans le dire** : un brouillon et un renvoi de la même commande se signalent l'un l'autre ; une commande déjà renvoyée par Futurlog (`#17754BIS`) est refusée avant et après le clic.
+- **Jamais deux colis, ni un colis chez une autre personne, sans le dire** : un brouillon et un renvoi de la même commande se signalent l'un l'autre, sur la fiche aussi, comme une commande d'une autre adresse e-mail (case à cocher, relue au clic) ; une commande déjà renvoyée par Futurlog (`#17754BIS`) est refusée avant et après le clic.
 - **Protections gardées** : conversation reprise par l'équipe, nouveau message de la cliente ou réponse de l'équipe après la préparation : le service ne crée pas le renvoi. Le formulaire dit la première avant le clic ; le brouillon
   reste possible dans tous les cas.
 - **Adresse** : relue dans Shopify à l'affichage, jamais gardée ; une commande passée avec une autre adresse e-mail ne la montre pas dans le formulaire.
@@ -2179,10 +2179,11 @@ Brow.X, sur #19451 (demande 926) : « réponse par le service non conforme à no
 
 - **Réponse type T200** (`templates/client-article-manquant-justificatifs.fr.md`), modifiable par l'équipe : photo des articles, photo de l'étiquette, attestation de non-détention jointe, 7 jours après la livraison. Le mauvais produit garde
   T4 et ses deux attestations.
-- **La réponse type fait foi** : premier message, une seule demande : le service envoie la réponse type active (T200, T4 ou T183), sans rédacteur ni juge. Il en retire la photo déjà reçue. L'IA n'écrit que s'il y a autre chose à dire.
-- **Article manquant** : les deux lectures le disent, ou le message le dit et aucune lecture ne dit autre chose.
-- **Délai de 7 jours** partout (T4, T183, T200), au lieu de 2 semaines. Colis livré depuis plus longtemps : le délai n'est pas écrit, l'IA répond.
-- **Colis renvoyé** (« BIS ») : l'erreur dans le second colis se documente, même si le premier a un ticket. L'attestation de non-réception, le ticket et le renvoi gardent leurs règles.
+- **La réponse type fait foi** : premier message qui ne parle que de cette erreur (liste fermée, `seulementCetteErreur`) : le service envoie la réponse type active (T200, T4 ou T183), sans rédacteur ni juge. Il en retire la photo déjà reçue.
+  Une autre demande, une question d'un autre ordre, une plainte, un remboursement ou un lien vidéo : l'IA répond et son juge relit.
+- **Article manquant** : les deux lectures le disent, ou le message le dit et aucune lecture ne dit autre chose (ni « il ne manque rien », ni un produit reçu à la place d'un autre).
+- **Délai de 7 jours** partout (T4, T183, T200), au lieu de 2 semaines. Passé, ou date de livraison inconnue et colis parti depuis plus de 14 jours : la phrase est retirée.
+- **Colis renvoyé** (« BIS ») et livré : l'erreur dans le second colis se documente, même si le premier a un ticket. Encore en route : rien ne part, le renvoi est la solution. L'attestation de non-réception, le ticket et le renvoi gardent leurs règles.
 
 ## Attestation jointe par l'équipe (`ATTESTATION-EQUIPE-1228`, 2026-12-28)
 
@@ -2210,6 +2211,7 @@ Brow.X, sur #19988 : « pourquoi le service n'a pas pu le faire automatiquement 
 - **Cause** : une facture corrigée était toujours à remplir à la main, et les deux lectures se partageaient entre « facture » et « modification ».
 - **Règle** : la demande porte l'étiquette « facture », attend l'équipe et n'a qu'une commande, jamais trouvée par la seule adresse : la facture est cochée, la réponse type (T197) est posée et la correction (nom, société, adresse, TVA) se
   remplit d'après le message, à l'ouverture du formulaire. Chaque valeur figure dans le message, sinon elle n'est pas reprise.
+- **Jamais** la facture d'une autre personne : Shopify doit dire que la commande est la sienne. L'envoi attend que la correction soit lue, et ce qui est déjà écrit reste.
 - **Reste** : une personne relit et envoie. L'envoi sans clic est une décision de Simon.
 
 ## Enregistrer une réponse type sans être arrêté (`ENREGISTRER-TEXTE-1228`, 2026-12-28)

@@ -20,7 +20,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { FAITS_DOCUMENT, documentAJoindre, reponseTypeDuDocument } from './documents-ia.ts';
+import { FAITS_DOCUMENT, documentAJoindre, reponseTypeDuDocument, seulementCetteErreur } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
@@ -1850,7 +1850,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     if (document.code === 'T183' && !faits.includes('commande_connue')) faits.push('commande_connue');
     compter(`redaction_document_${document.code}`);
     // PRODUIT-MANQUANT-1228 : premier message, une seule demande : la réponse type de l'équipe part telle quelle, relue à l'envoi ; ni rédacteur ni juge.
-    if (d.echanges === undefined && d.entree.fil.messagesSortants === 0 && deuxieme === undefined && !mixte && reponseTypeDuDocument(document.faits) !== null) {
+    if (d.echanges === undefined && d.entree.fil.messagesSortants === 0 && absent === null && reponseTypeDuDocument(document.faits) !== null && seulementCetteErreur(d.texte, levees)) {
       compter('redaction_reponse_type');
       await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'question_precision', gabarit: GABARIT_JUSTIFICATIFS, juge: null, jugeCodes: [], faitsCites: document.faits }, null);
       return 'ok';

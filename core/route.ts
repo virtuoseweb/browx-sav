@@ -42,7 +42,7 @@ import { ecritAvantLivraison } from './livraison.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { VARIANTE_MANQUANT, articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { varianteT4, articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -2652,12 +2652,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // fiche des photos (P3b, une personne juge, G4) : aucune photo n'est jugée ici, le manque vient des lignes. La sortie n'a pas de code : T64 part après le renvoi.
       if (e.contexte.renvoiSurManque === true && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && premiereVoie(cmd) && !numeroFaible && manqueRenvoyable(cmd, e.messages[0]?.recuLe ?? null) && !renvoiContredit(texteLu))
         return fin({ route: 'flux_3', motif: 'article_manquant_renvoi', regle: 'T64, registre e-mail 10', actions: [] });
+      // PRODUIT-MANQUANT-1228 : le texte de Brow.X pour un article manquant (T200) part à la place de T4 ; délai de 7 jours passé : non écrit.
+      const variante = varianteT4(articleManquantLu(e), cmd);
       return avecEnvoi({
         route: 'flux_3',
         codeMessage: 'T4',
         motif: 'erreur_preparation_justificatifs',
         regle: '§3.1 erreur de préparation 90, T4',
-        ...(articleManquantLu(e) ? { variante: VARIANTE_MANQUANT } : {}), // PRODUIT-MANQUANT-1228 : le texte de Brow.X pour un article manquant (T200) part à la place de T4
+        ...(variante === undefined ? {} : { variante }),
         prenom,
       });
     }

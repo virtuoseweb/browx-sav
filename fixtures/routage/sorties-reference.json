@@ -20543,7 +20543,7 @@
     "motif": "erreur_preparation_justificatifs",
     "regle": "§3.1 erreur de préparation 90, T4",
     "prenom": null,
-    "variante": "article_manquant",
+    "variante": "article_manquant_sans_delai",
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
@@ -20699,7 +20699,7 @@
     "motif": "erreur_preparation_justificatifs",
     "regle": "§3.1 erreur de préparation 90, T4",
     "prenom": null,
-    "variante": null,
+    "variante": "sans_delai",
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
@@ -26953,7 +26953,7 @@
     "motif": "erreur_preparation_justificatifs",
     "regle": "§3.1 erreur de préparation 90, T4",
     "prenom": null,
-    "variante": "article_manquant",
+    "variante": "article_manquant_sans_delai",
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
@@ -31118,7 +31118,7 @@
     "motif": "erreur_preparation_justificatifs",
     "regle": "§3.1 erreur de préparation 90, T4",
     "prenom": null,
-    "variante": "article_manquant",
+    "variante": "article_manquant_sans_delai",
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
@@ -40268,7 +40268,7 @@
     "motif": "erreur_preparation_justificatifs",
     "regle": "§3.1 erreur de préparation 90, T4",
     "prenom": null,
-    "variante": "article_manquant",
+    "variante": "article_manquant_sans_delai",
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",

@@ -53,6 +53,7 @@ export const DOCUMENTS = {
   tvaLue: 'N° de TVA repris du message de la cliente : vérifiez-le.',
   ia: 'Remplir avec l’IA',
   iaEnCours: 'Lecture du message…',
+  iaAttendre: 'Je lis la correction demandée : envoyez dans quelques secondes.',
   iaIssue: {
     repos: '',
     ok: 'Rempli d’après le message de la cliente : relisez avant d’envoyer.',

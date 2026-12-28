@@ -304,7 +304,7 @@ describe('document demandé, contrôlé et transmis par le service', { skip: loc
   // PRODUIT-MANQUANT-1228 (926, #19451) : colis renvoyé (« BIS »), ticket du premier colis, photos jointes : les règles rendent la main, la réponse type de Brow.X part.
   it('R. article manquant : la réponse type de l\'équipe part mot pour mot avec l\'attestation, dans sa version modifiée ; ni rédacteur ni juge', async () => {
     const c = await ouvrir({
-      premier: 'Bonjour, ma commande 28817 est arrivée sans scotch et il y a pas tous les produits. Merci de voir aussi pour annuler.', corps: 'Texte de l\'IA qui ne doit pas partir.',
+      premier: 'Bonjour, ma commande 28817 est arrivée sans scotch et il y a pas tous les produits. Pouvez-vous me les renvoyer ?', corps: 'Texte de l\'IA qui ne doit pas partir.',
       sortie: classement({ intention: 'erreur_preparation', numero: '28817', passages: ['il y a pas tous les produits'] }),
     });
     const md = lireMd(fichierDuModele('T200'));

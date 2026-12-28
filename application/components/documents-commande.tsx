@@ -64,8 +64,9 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
     if (ia.statut !== 'ok') return;
     setCorr((avant) => ({
       ...avant,
-      nom: ia.correction.nom ?? avant.nom, societe: ia.correction.societe ?? avant.societe,
-      adresse: ia.correction.adresse ?? avant.adresse, tva: ia.correction.tva ?? avant.tva,
+      // Ce que la personne a déjà écrit reste.
+      nom: avant.nom || (ia.correction.nom ?? ''), societe: avant.societe || (ia.correction.societe ?? ''),
+      adresse: avant.adresse || (ia.correction.adresse ?? ''), tva: avant.tva || (ia.correction.tva ?? ''),
     }));
   }, [ia]);
   const demanderIa = () => {
@@ -74,6 +75,10 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
     startTransition(() => lancerIa(f));
   };
 
+  // Facture cochée et correction en cours de lecture : l'envoi attend, sinon la facture d'origine partirait à la place de la corrigée.
+  const caseFacture = useRef<HTMLInputElement>(null);
+  const attendLaCorrection = iaEnCours && coches.has('facture');
+  useEffect(() => { caseFacture.current?.setCustomValidity(attendLaCorrection ? DOCUMENTS.iaAttendre : ''); }, [attendLaCorrection]);
   // FACTURE-PREPAREE-1228 (#19988) : facture cochée d'avance : la correction qu'elle demande se remplit seule, une fois, quand le formulaire s'ouvre à l'écran (jamais pour une
   // page seulement parcourue). La personne relit, ouvre le PDF et envoie en un clic.
   const demande = useRef(false);
@@ -158,7 +163,7 @@ export function DocumentsCommande({ dossierId, commandes, tvaLue, ouvert = false
           {TYPES.map((t) => (
             <li key={t} className="form-ligne">
               <label className="dm-document-case">
-                <input type="checkbox" name="doc_types" value={t} checked={coches.has(t)} onChange={() => basculer(t)} />
+                <input ref={t === 'facture' ? caseFacture : undefined} type="checkbox" name="doc_types" value={t} checked={coches.has(t)} onChange={() => basculer(t)} />
                 {' '}{t === 'facture' && corrige ? (pro ? DOCUMENTS.factureRectificative : DOCUMENTS.factureCorrigee) : DOCUMENTS.type[t]}
               </label>
               <a className="bouton bouton-secondaire" href={url(t)} target="_blank" rel="noopener" data-voir-document={t}>{DOCUMENTS.voir}</a>

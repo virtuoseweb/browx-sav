@@ -182,7 +182,7 @@ function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: Ge
         <li key={g.id}>
           <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lienCommandeShopify(handle, g.commande)} retour={`/dossiers/${dossierId}`}
             quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction }}
-            adresseRenvoi={g.type === 'renvoi' && !g.simule ? <Suspense fallback={<p className="secondaire marge-nulle" role="status">{RENVOI.lecture}</p>}><AdresseRenvoi numero={g.commande} /></Suspense> : null} />
+            adresseRenvoi={g.type === 'renvoi' && !g.simule ? <Suspense fallback={<p className="secondaire marge-nulle" role="status">{RENVOI.lecture}</p>}><AdresseRenvoi fiche={g} /></Suspense> : null} />
         </li>
       );
     }} />

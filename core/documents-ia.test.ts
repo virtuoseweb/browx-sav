@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { FAIT_ATTESTATION, FAIT_COMPLEMENT, ETIQUETTE_DEJA_LA, FAIT_DELAI_PASSE, FAIT_JUSTIFICATIFS, FAIT_MANQUANT, FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from './documents-ia.ts';
+import { FAIT_ATTESTATION, FAIT_COMPLEMENT, ETIQUETTE_DEJA_LA, FAIT_DELAI_PASSE, FAIT_JUSTIFICATIFS, FAIT_MANQUANT, FAIT_SANS_NUMERO, NUMERO_CONNU, PHOTO_DEJA_LA, REGLE_F3_PIECES_LUES, codeDuDocument, complementADemander, documentAJoindre, paragrapheDocument, photosDejaRecues, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu, seulementCetteErreur } from './documents-ia.ts';
 import { lireMd, fichierDuModele, rendreArticleManquant } from './modeles.ts';
 import type { CodesPiece } from './route/pieces.ts';
 import type { CommandeLue, Entree } from './route/types.ts';
@@ -62,11 +62,17 @@ describe('document joint à une réponse de l\'IA', () => {
     assert.match(paragrapheDocument(manque()!.faits)!, /attestation sur l’honneur de non-détention du produit[\s\S]*7 jours/);
     assert.equal(reponseTypeDuDocument(manque()!.faits), 'T200');
     assert.equal(reponseTypeDuDocument(faits({ intention: 'erreur_preparation' })!.faits), 'T4', 'mauvais produit : les deux attestations');
-    // Livrée depuis plus de sept jours : ni délai déjà passé, ni réponse type qui l'écrit.
+    // Livrée depuis plus de sept jours, ou date inconnue : la phrase du délai est retirée, le reste part.
     const tard = manque({ commande: { livreeIlYaJours: 12 } })!;
     assert.deepEqual(tard.faits, [FAIT_JUSTIFICATIFS, FAIT_MANQUANT, FAIT_DELAI_PASSE]);
     assert.doesNotMatch(paragrapheDocument(tard.faits)!, /7 jours/);
-    assert.equal(reponseTypeDuDocument(tard.faits), null);
+    assert.equal(reponseTypeDuDocument(tard.faits), 'T200');
+    assert.deepEqual(manque({ commande: { livreeIlYaJours: null, expedieeIlYaJours: 20 } })?.faits, tard.faits, 'date de livraison inconnue, parti depuis longtemps');
+    assert.deepEqual(manque({ commande: { livreeIlYaJours: null, expedieeIlYaJours: 6 } })?.faits, [FAIT_JUSTIFICATIFS, FAIT_MANQUANT], 'date inconnue, parti il y a peu');
+    assert.doesNotMatch(sansDejaRecu(rendreArticleManquant(lireMd(fichierDuModele('T200')), null).corps, tard.faits), /7 jours|\n{3}/);
+    // Le mot « manque » ne suffit pas.
+    for (const texte of ['Il ne manque rien, mais la colle reçue n’est pas la bonne.', 'Rien ne manque mais vous avez envoyé la mauvaise teinte.', 'J’ai manqué le livreur, puis reçu le mauvais produit.', 'Quel est le sujet de votre demande ?: Produit manquant ou erreur de commande. J’ai reçu une autre teinte.'])
+      assert.deepEqual(faits({ intention: 'erreur_preparation', texte })?.faits, [FAIT_JUSTIFICATIFS], texte);
     // Une lecture dit « mauvais produit » : le texte seul ne tranche pas.
     const e = { ...entree({ intention: 'erreur_preparation', texte: 'il manque la bonne colle' }), A: { intention: 'erreur_preparation', sousType: 'mauvais_produit' } } as unknown as Entree;
     assert.deepEqual(documentAJoindre(e, { intention: 'erreur_preparation', numeroRetenu: NUMERO, numerosStricts: 1, numerosNonAncres: 0 }, NUMERO)?.faits, [FAIT_JUSTIFICATIFS]);
@@ -75,8 +81,16 @@ describe('document joint à une réponse de l\'IA', () => {
     const renvoi = { commande: { renvoi: true }, tickets: 'en_cours' };
     assert.deepEqual(faits({ intention: 'erreur_preparation', texte: 'il manque des produits', ...renvoi })?.faits, [FAIT_JUSTIFICATIFS, FAIT_MANQUANT]);
     assert.equal(faits(renvoi), null);
+    assert.equal(faits({ intention: 'erreur_preparation', texte: 'il manque des produits', tickets: 'en_cours', commande: { renvoi: true, etat: 60, etatsColis: [60] } }), null, 'renvoi encore en route : il est déjà la solution');
     assert.equal(faits({ intention: 'erreur_preparation', tickets: 'en_cours' }), null, 'sans renvoi : le ticket parle de ce colis');
     assert.equal(faits({ intention: 'erreur_preparation', ...renvoi, commande: { renvoi: true, remboursement: true } }), null);
+  });
+  it('réponse type seulement si le message ne parle que de cette erreur ; au moindre doute, l\'IA et son juge', () => {
+    for (const t of ['Bonjour, il manque la colle dans mon colis.', 'j\'ai recup ma commande dans un locker sans scotch et renversé mais il ya pas tout les produits', 'Il manque un produit. Pouvez-vous me le renvoyer ? Merci, cordialement.', 'Il manque un pinceau, que dois-je faire ?', 'Quel est le sujet de votre demande ?: Produit manquant ou erreur de commande\nJe n\'ai reçu qu\'un exemplaire.'])
+      assert.equal(seulementCetteErreur(t, ['famille', 'piece_lue_photo_produit']), true, t);
+    for (const t of ['Il manque la colle. Combien de temps se conserve la teinture ouverte ?', 'Il manque la colle. Merci aussi d’annuler l’autre commande.', 'Il manque la colle, je veux être remboursée.', 'Il manque la colle, sinon je dépose plainte.', 'Il manque la colle. Quand allez-vous l’envoyer ?', 'Il manque la colle et ma facture.', 'x'.repeat(601)])
+      assert.equal(seulementCetteErreur(t, []), false, t);
+    for (const l of ['mixte', 'litige', 'remboursement', 'urgence', 'langue_etrangere']) assert.equal(seulementCetteErreur('Il manque la colle.', [l]), false, l);
   });
   it('T200 : ce que la cliente a déjà envoyé n\'est pas redemandé ; un texte modifié par l\'équipe reste entier', () => {
     const r = rendreArticleManquant(lireMd(fichierDuModele('T200')), 'Camille');

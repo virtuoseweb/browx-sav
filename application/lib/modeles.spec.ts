@@ -123,6 +123,8 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
     for (const t of [bon, `${bon} `, `${bon}\n\n`, `Bonjour,\n\nMerci.\n\nL'équipe Service Client`, `Bonjour,\n\nMerci.\n\nL’équipe Brow.X Professionnel`, 'Bonjour,\n\nMerci.']) assert.equal(avecSignature(t), bon, JSON.stringify(t));
     assert.equal(avecSignature('Bonjour,\n\nL’équipe vous répondra dès que votre colis sera de nouveau en mouvement chez le transporteur.').split('\n').at(-1), SIGNATURE_MODELE);
     assert.match(avecSignature('Bonjour,\n\nL’équipe vous répondra dès que votre colis sera de nouveau en mouvement chez le transporteur.'), /transporteur\.\n\nL/, 'une phrase n\'est pas une signature');
+    assert.equal(avecSignature('Bonjour,\n\nMerci.\n\nL’équipe vous souhaite une belle journée !'), `Bonjour,\n\nMerci.\n\nL’équipe vous souhaite une belle journée !\n\n${SIGNATURE_MODELE}`);
+    assert.equal(avecSignature(`Bonjour,\n\nMerci.\n\n${SIGNATURE_MODELE}\nPS : fermé lundi.`), `Bonjour,\n\nMerci.\n\nPS : fermé lundi.\n\n${SIGNATURE_MODELE}`);
     assert.equal(avecSignature('  '), '  ');
   });
   it('texte vide : le parseur le refuse (signature absente), l\'action de l\'équipe le refuse avant (texte_trop_long), en mots', () => {

@@ -8,6 +8,7 @@ import type { AdresseShopify, ConfigShopify } from './shopify.ts';
 export const REQUETE_ARTICLES = `query ArticlesARenvoyer($recherche: String!) {
   orders(first: 3, query: $recherche) { nodes {
     name
+    email
     shippingAddress { name company address1 address2 zip city country phone }
     shippingLines(first: 5) { nodes { title code source } }
     customAttributes { key value }
@@ -17,6 +18,7 @@ export const REQUETE_ARTICLES = `query ArticlesARenvoyer($recherche: String!) {
 export interface ArticleCommande { sku: string | null; titre: string; variante: string | null; quantite: number }
 export interface CommandeARenvoyer {
   numero: string;
+  email: string | null; // comparé à la cliente de la demande (empreinte), jamais montré ni gardé
   articles: ArticleCommande[] | null; // null : plus de 50 lignes, lecture incomplète
   adresse: AdresseShopify | null;
   pointRelais: boolean;
@@ -31,7 +33,7 @@ export function decoderCommandeARenvoyer(brut: unknown): CommandeARenvoyer {
   const li = estObjet(brut.lineItems) ? brut.lineItems : {};
   const suite = estObjet(li.pageInfo) && li.pageInfo.hasNextPage === true;
   return {
-    numero: livraison.numero, adresse: livraison.adresse, pointRelais: livraison.pointRelais !== null, mode: livraison.modes[0]?.titre ?? null,
+    numero: livraison.numero, email: texte(brut.email), adresse: livraison.adresse, pointRelais: livraison.pointRelais !== null, mode: livraison.modes[0]?.titre ?? null,
     articles: suite || !Array.isArray(li.nodes) ? null : li.nodes.filter(estObjet).flatMap((n) => {
       const quantite = typeof n.currentQuantity === 'number' && Number.isInteger(n.currentQuantity) ? n.currentQuantity : 0; // 0 : article retiré de la commande
       const variante = texte(n.variantTitle);

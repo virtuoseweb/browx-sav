@@ -2608,6 +2608,7 @@ export const GESTE = {
     essai: { texte: 'Cette action est un essai : aucun clic n’est possible.', erreur: true },
     introuvable: { texte: 'Cette action n’existe plus.', erreur: true },
     confirmation_requise: { texte: 'Cochez la confirmation avant de cliquer.', erreur: true },
+    renvoi_a_verifier: { texte: 'Rien n’est parti : un brouillon existe déjà, ou la commande est celle d’une autre adresse e-mail. Vérifiez, cochez la case sur la fiche, puis recommencez.', erreur: true },
     motif_invalide: { texte: 'Écrivez pourquoi vous refusez, en 3 à 500 caractères.', erreur: true },
     constat_inconnu: { texte: 'Je n’ai pas compris ce que Futurlog a fait. Rechargez la page.', erreur: true },
     position_coupee: { texte: 'Cette action est coupée dans Réglages : rien n’est fait.', erreur: true },

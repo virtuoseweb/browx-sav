@@ -8,7 +8,7 @@ import { stripQuoted } from './anonymize.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { ATTESTATIONS_MANQUANT, ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
 import type { PieceJointe } from './modeles.ts';
-import { articleManquant, articleManquantLu, documentSeulementAccompagne, formulaireAttendu, pieceContraire } from './route/pieces.ts';
+import { DELAI_RECLAMATION_JOURS, articleManquant, articleManquantLu, delaiPasse, documentSeulementAccompagne, formulaireAttendu, pieceContraire } from './route/pieces.ts';
 import type { CodesPiece, PhotoRecue } from './route/pieces.ts';
 import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
 
@@ -25,7 +25,6 @@ export const ETIQUETTE_DEJA_LA = 'sans_photo_etiquette';
 // écrit (il serait déjà passé) et la réponse type, qui le donne, ne part pas à la place de celle de l'IA.
 export const FAIT_MANQUANT = 'article_manquant';
 export const FAIT_DELAI_PASSE = 'delai_reclamation_passe';
-export const DELAI_RECLAMATION_JOURS = 7;
 export const FAIT_COMPLEMENT = 'attestation_a_completer';
 export const MANQUES = ['manque_champs', 'manque_date', 'manque_signature', 'manque_attestation', 'manque_lisibilite', 'manque_format'] as const;
 export type Manque = (typeof MANQUES)[number];
@@ -67,7 +66,9 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
   if (!c.etatRelu) return non('etat_non_relu');
   // RECU-AVANT-LE-RELEVE-1225 (demande 826) : elle décrit ce qu'elle a reçu ; Futurlog peut dire « en route » longtemps après. L'attestation de non-réception, elle, exige « livré ».
   if (erreur ? !colisEntreSesMains(c) : c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
-  // PRODUIT-MANQUANT-1228 (926, #19451) : une erreur dans un colis déjà renvoyé se documente comme une autre ; demander n'ouvre ni ticket ni renvoi.
+  // PRODUIT-MANQUANT-1228 (926, #19451) : une erreur dans un colis déjà renvoyé se documente comme une autre ; demander n'ouvre ni ticket ni renvoi. Seulement quand ce colis est
+  // livré : encore en route, son message parle du premier, et le renvoi est la solution.
+  if (erreur && c.renvoi === true && (c.etat !== 90 || !c.etatsColis.every((x) => x === 90))) return non('commande_traitee');
   if ((nonRecu && c.renvoi === true) || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return non('commande_traitee');
   if (nonRecu && ecritAvantLivraison(e, c)) return non('livree_apres_message');
   const age = c.livreeIlYaJours ?? c.expedieeIlYaJours;
@@ -85,7 +86,7 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
     if (c.etatsColis.length !== 1) return non('plusieurs_colis'); // la réclamation doit nommer le colis (F3 : un seul n° de suivi)
     return { code: 'T7', faits: [FAIT_ATTESTATION] };
   }
-  const passe = c.livreeIlYaJours !== null && c.livreeIlYaJours !== undefined && c.livreeIlYaJours > DELAI_RECLAMATION_JOURS;
+  const passe = delaiPasse(c);
   return { code: 'T4', faits: [FAIT_JUSTIFICATIFS, ...(articleManquant(e, e.messages.map((m) => stripQuoted(m.texte)).join('\n')) ? [FAIT_MANQUANT] : []), ...(passe ? [FAIT_DELAI_PASSE] : []), ...photosLues(pieces)] };
 }
 
@@ -205,18 +206,35 @@ export function paragrapheDocument(faits: readonly string[]): string | null {
 }
 
 // PRODUIT-MANQUANT-1228 (Simon, 2026-12-28 : « la bonne réponse a été enregistrée […] mais elle n'en tient pas compte ») : quand la demande ne contient que cette erreur, la réponse
-// est la réponse type de l'équipe, mot pour mot (T200, T4 ou T183, version active), et non un texte de l'IA. Pas si le délai qu'elle donne est passé, ni si elle redemanderait
-// ce que la cliente a déjà donné (T200 seule sait retirer une ligne).
+// est la réponse type de l'équipe, mot pour mot (T200, T4 ou T183, version active), et non un texte de l'IA. Pas si elle redemanderait ce que la cliente a déjà donné (T200 seule
+// sait retirer une ligne).
 export function reponseTypeDuDocument(faits: readonly string[]): 'T200' | 'T4' | 'T183' | null {
   const code = codeDuDocument(faits);
-  if ((code !== 'T4' && code !== 'T183') || faits.includes(FAIT_DELAI_PASSE)) return null;
+  if (code !== 'T4' && code !== 'T183') return null;
   if (code === 'T4' && faits.includes(FAIT_MANQUANT)) return 'T200';
   return [NUMERO_CONNU, PHOTO_DEJA_LA, ETIQUETTE_DEJA_LA].some((x) => faits.includes(x)) ? null : code;
 }
-// Lignes de T200 déjà satisfaites, retirées ; un texte modifié où elles ne se reconnaissent pas reste entier.
+// Le message ne parle-t-il QUE de cette erreur ? Liste fermée, au moindre doute l'IA répond et le juge relit (relecture du 2026-12-28 : « combien de temps se conserve la teinture ? »,
+// « annulez l'autre commande », « remboursée sinon je dépose plainte » partaient avec la seule réponse type). `levees` : ce que la préparation a déjà vu (core/redaction.ts).
+const AUTRE_DEMANDE = /annul|modif|rembours|[ée]chang|factur|adresse|plainte|avocat|litige|juridi|tribunal|justice|arnaque|escro|honte|inadmissible|inacceptable|paypal|banque|avis (?:n[ée]gatif|google|trust)|promo|r[ée]duction|remise|formation|revend|partenari|conserv|utilis|allerg|br[uû]l|irrit|gonfl|naus[ée]e|douleur|autre commande|prochaine commande|(?:deux|2|mes) commandes|relance|sans r[ée]ponse|toujours pas|d[ée]j[àa] (?:[ée]crit|contact|demand|signal)|t[ée]l[ée]phon|\bappel(?:er|ez)?\b|whatsapp/iu;
+const QUESTION_PERMISE = /renvo[iy]|envo[iy]|exp[ée]di|\bfaire\b|proc[ée]d|solution|manqu|possible/iu;
+const QUESTION_AUTRE = /combien|quand|d[ée]lai|pourquoi|(?:^|\s)o[uù]\s/iu;
+const LEVEES_AUTRE: readonly string[] = ['urgence', 'mixte', 'remboursement', 'paiement', 'paiement_facture', 'plainte', 'litige', 'menace', 'langue_etrangere', 'langue_discordante', 'divergence_relue', 'divergence_reprise', 'identite'];
+const SEULE_DEMANDE_MAX = 600;
+export function seulementCetteErreur(texte: string, levees: readonly string[]): boolean {
+  if (levees.some((l) => LEVEES_AUTRE.includes(l))) return false;
+  // Formulaire du site : ses étiquettes (« Quel est le sujet de votre demande ? : … ») et le sujet choisi ne sont pas des phrases de la cliente.
+  const net = texte.replace(/quel est le sujet de votre demande\s*\?\s*:?[^\n]*?(?=produit manquant ou erreur de commande|livraison \/ suivi de colis|\n|$)/giu, ' ')
+    .replace(/produit manquant ou erreur de commande|livraison \/ suivi de colis/giu, ' ');
+  if (net.trim().length > SEULE_DEMANDE_MAX || AUTRE_DEMANDE.test(net)) return false;
+  return (net.match(/[^.!?\n]*\?/gu) ?? []).every((q) => QUESTION_PERMISE.test(q) && !QUESTION_AUTRE.test(q));
+}
+// Lignes de T200 déjà satisfaites, retirées, et phrase du délai s'il est passé ; un texte modifié où elles ne se reconnaissent pas reste entier.
+const PHRASE_DELAI = /\bd[ée]lai de \d+ (?:jours?|semaines?)\b/iu;
 export function sansDejaRecu(corps: string, faits: readonly string[]): string {
   const deja = [...(faits.includes(PHOTO_DEJA_LA) ? [/articles reçus|produits? reçus?/i] : []), ...(faits.includes(ETIQUETTE_DEJA_LA) ? [/étiquette/i] : [])];
-  return corps.split('\n').filter((l) => !(l.startsWith('•') && !/attestation/i.test(l) && deja.some((r) => r.test(l)))).join('\n');
+  return corps.split('\n').filter((l) => !(l.startsWith('•') && !/attestation/i.test(l) && deja.some((r) => r.test(l))) && !(faits.includes(FAIT_DELAI_PASSE) && PHRASE_DELAI.test(l)))
+    .join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
 // Fichiers vierges à joindre (empreintes contrôlées à la lecture, core/modeles.ts lirePiece). Transporteur inconnu : ErreurModele, rien n'est envoyé.

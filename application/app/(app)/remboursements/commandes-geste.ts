@@ -28,6 +28,7 @@ import { demanderBrouillon, tableBrouillonsPresente } from '../../../../store/br
 import { commandeCiteeParLaDemande } from '../../../../store/commande-citee.ts';
 import { variantesGardees } from '../../../../store/logistique.ts';
 import { commandeARenvoyer, peutCreerBrouillon } from '../../../../connectors/shopify-renvoi.ts';
+import { alertesDuRenvoi } from '../../../lib/renvoi-page.ts';
 import { adresseShopify } from '../../../lib/business.ts';
 import { lireAvecShopify } from '../../../lib/lecture-directe.ts';
 import { articlesDeLaCommande, chercherArticles, erreursDesLignes, lignesSaisies } from '../../../lib/renvoi.ts';
@@ -104,6 +105,11 @@ export async function confirmerAction(f: FormData): Promise<void> {
     if (permis === null) return 'deja';
     if (!permis.permis) return permis.motif;
     if (g.etat === 'confirme' && permis.confirmer !== true) return 'deja';
+    // Jamais deux colis, ni un colis chez une autre personne, sans l'avoir dit : relu au clic, la fiche a pu s'ouvrir avant (components/adresse-renvoi.tsx).
+    if (g.type === 'renvoi' && champ(f, 'alertes_vues') !== 'oui') {
+      const a = await alertesDuRenvoi(db, g);
+      if (a.brouillon || a.autreCliente) return 'renvoi_a_verifier';
+    }
     const r = await confirmerGeste(db, id, auteur);
     if (!r.ok) return codeDe(r, 'confirme');
     return (await lancerManuels(auteur)) ? 'confirme' : 'confirme_attente';

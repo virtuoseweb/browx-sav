@@ -94,7 +94,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
     return (
       <li key={`g${g.id}`}>
         <FicheGeste g={a.g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lien(g.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS_GESTE} lienDemande
-          adresseRenvoi={g.type === 'renvoi' && !g.simule ? <Suspense fallback={<p className="secondaire marge-nulle" role="status">{RENVOI.lecture}</p>}><AdresseRenvoi numero={g.commande} /></Suspense> : null} />
+          adresseRenvoi={g.type === 'renvoi' && !g.simule ? <Suspense fallback={<p className="secondaire marge-nulle" role="status">{RENVOI.lecture}</p>}><AdresseRenvoi fiche={g} /></Suspense> : null} />
       </li>
     );
   };

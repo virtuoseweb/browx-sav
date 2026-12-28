@@ -2,8 +2,11 @@
 // brouillons demandés. Une lecture en échec ne bloque jamais la saisie par référence.
 import { cache } from 'react';
 import { commandeARenvoyer } from '../../connectors/shopify-renvoi.ts';
-import { brouillonsDuDossier, tableBrouillonsPresente } from '../../store/brouillons-renvoi.ts';
+import { eq } from 'drizzle-orm';
+import { brouillonDeLaCommande, brouillonsDuDossier, tableBrouillonsPresente } from '../../store/brouillons-renvoi.ts';
+import { hacherDemandeur } from '../../store/db.ts';
 import type { Db } from '../../store/db.ts';
+import { dossiers } from '../../store/schema.ts';
 import { adresseShopify } from './business.ts';
 import { lireAvecShopify } from './lecture-directe.ts';
 import { adresseEnLignes } from './livraison.ts';
@@ -29,6 +32,21 @@ export async function commandesDuRenvoi(numeros: readonly string[], montrables: 
       autreAdresse: montrables !== null && !montrable,
     };
   }));
+}
+
+// À dire avant « Créer le renvoi », sur la fiche comme au clic : un brouillon existe déjà pour cette commande (deux colis), ou elle est celle d'une autre adresse e-mail (le colis
+// partirait chez quelqu'un d'autre). Adresse illisible d'un côté : pas d'alerte, la fiche dit déjà quand Shopify ne répond pas.
+export interface AlertesRenvoi { brouillon: boolean; lien: string | null; autreCliente: boolean }
+export async function alertesDuRenvoi(db: Pick<Db, 'select' | 'execute'>, g: { dossierId: number; commande: string }): Promise<AlertesRenvoi> {
+  const [b, c, [d]] = await Promise.all([
+    brouillonDeLaCommande(db, g.commande), commandeRenvoiLue(g.commande),
+    db.select({ demandeur: dossiers.demandeurHache }).from(dossiers).where(eq(dossiers.id, g.dossierId)).limit(1),
+  ]);
+  const sienne = c?.email == null ? null : hacherDemandeur(c.email);
+  return {
+    brouillon: b !== null, lien: b?.brouillonShopify == null ? null : adresseShopify(process.env.SHOPIFY_STORE_HANDLE ?? '', { type: 'brouillon', id: b.brouillonShopify }),
+    autreCliente: sienne !== null && d?.demandeur != null && sienne !== d.demandeur,
+  };
 }
 
 // Table absente (déploiement avant migration) ou lecture en échec : aucun brouillon montré.

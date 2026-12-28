@@ -31,6 +31,8 @@ export const RENVOI = {
   pointRelais: 'Point relais',
   adresseIllisible: 'Je n’arrive pas à lire l’adresse : vérifiez-la dans Shopify avant de renvoyer.',
   autreAdresse: 'Cette commande n’a pas été passée avec l’adresse e-mail de la cliente. Vérifiez dans Shopify à qui elle est avant de renvoyer.',
+  brouillonExiste: 'Un brouillon de renvoi existe déjà dans Shopify pour cette commande.',
+  alertesVues: 'J’ai vérifié dans Shopify : je crée quand même ce renvoi',
   pourquoi: 'Pourquoi ce renvoi',
   constat: { decision_equipe: 'L’équipe décide de renvoyer', futurlog_reconnait_erreur: 'Futurlog reconnaît l’erreur de préparation', perte_confirmee: 'Futurlog confirme la perte du colis' },
   confirme: 'Je confirme les articles et l’adresse du renvoi',

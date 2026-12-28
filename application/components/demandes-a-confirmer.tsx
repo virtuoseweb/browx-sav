@@ -39,7 +39,7 @@ function Repondre({ d, envoi, principal }: { d: DemandeAConfirmer; envoi: EnvoiE
   const geste = d.quoi === 'geste' ? gesteADire(d) : null;
   const types = reponsesProposees(envoi.modeles, d.commande);
   const pose = types.find((t) => geste !== null && t.code === REPONSE_DU_GESTE[geste]) ?? null;
-  const facture = d.commande !== null && geste === 'facture';
+  const facture = d.commande !== null && geste === 'facture' && d.autreCliente !== true;
   return (
     <details className="ac-repondre" data-repondre-ici={d.id}>
       <summary className={`bouton ${teinte(principal)}`}>{A_CONFIRMER.repondre}</summary>

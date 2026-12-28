@@ -57,6 +57,7 @@ export interface DemandeAConfirmer {
   question: string | null; ecritLe: Date | null; // ce qu'elle a écrit en dernier, seul (conversation gardée, lib/carte-a-confirmer.ts) ; montré à l'équipe, jamais écrit ailleurs
   reponse: { texte: string | null; type: string | null; le: Date } | null; // ce que le service a répondu
   faits: FaitCarte[]; // ce que la base sait de la commande ; rien d'inconnu, aucun appel à Shopify ni à Futurlog
+  autreCliente?: boolean; // la commande est, dans Shopify, celle d'une autre adresse
   filId: string | null; vu: number | null; vuFil: number | null; // conversation où répondre ; derniers messages connus (de la cliente, du fil), relus à l'envoi
 }
 
@@ -85,7 +86,9 @@ async function lireFaits(db: Db, lignes: readonly { id: number; commande: string
       .where(and(ou(gestesTable.dossierId, gestesTable.commande), eq(gestesTable.simule, false), eq(gestesTable.etat, 'fait'))).orderBy(asc(gestesTable.id)).catch(() => []),
     lireLecturesGardees<ClientShopify>(db, ids.map(cleClientDossier)).catch(() => new Map<string, { valeur: ClientShopify }>()),
   ]);
-  return (l: { id: number; commande: string | null }, photos: number, ticketCite: string | null, maintenant: Date): FaitCarte[] => {
+  // Lecture gardée qui dit que la commande est celle d'une autre adresse : sa facture n'est pas cochée d'avance.
+  const autreCliente = (l: { id: number; commande: string | null }): boolean => clients.get(cleClientDossier(l.id))?.valeur?.fiches?.some((f) => f.numero === l.commande && !f.duClient) === true;
+  const faitsDe = (l: { id: number; commande: string | null }, photos: number, ticketCite: string | null, maintenant: Date): FaitCarte[] => {
     const fiche = clients.get(cleClientDossier(l.id))?.valeur?.fiches?.find((f) => f.numero === l.commande && f.duClient)?.commande ?? null;
     const commandeLe = fiche === null ? null : new Date(fiche.creeeLe);
     const p = deLaLigne(portail, l).at(-1);
@@ -100,6 +103,7 @@ async function lireFaits(db: Db, lignes: readonly { id: number; commande: string
       ], photos,
     }, maintenant);
   };
+  return { faitsDe, autreCliente };
 }
 
 export const LIMITE_A_CONFIRMER = 50;
@@ -148,8 +152,8 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
       preuve: preuves.get(l.id) ?? null, sansPiece: pieces.get(l.id)?.length === 0, ticket: t?.ticket ?? null, futurlog: l.futurlog || t !== undefined ? { texte: t?.texte == null ? null : messageDeFuturlog(t.texte), le: futurlogLe } : null,
       mailFuturlog: parMail.includes(l.id),
       rembourse: fait === undefined ? null : { le: fait.le!, centimes: fait.centimes }, etiquettes: etiquettes.get(l.id) ?? [], gestes: (conseil.get(l.id) ?? []).filter((g) => fait === undefined || g !== 'remboursement'),
-      question: c?.dernierTexte ?? null, ecritLe: c?.ecritLe == null ? null : new Date(c.ecritLe), reponse: repondu, faits: faits(l, Math.max(c?.photos ?? 0, (pieces.get(l.id) ?? []).filter((p) => /^(?:image|video)\//.test(p.type)).length), t?.texte == null ? null : t.ticket, maintenant),
-      filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null,
+      question: c?.dernierTexte ?? null, ecritLe: c?.ecritLe == null ? null : new Date(c.ecritLe), reponse: repondu, faits: faits.faitsDe(l, Math.max(c?.photos ?? 0, (pieces.get(l.id) ?? []).filter((p) => /^(?:image|video)\//.test(p.type)).length), t?.texte == null ? null : t.ticket, maintenant),
+      filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null, autreCliente: faits.autreCliente(l),
     };
   });
 }
