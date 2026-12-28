@@ -2157,7 +2157,7 @@ automatiquement une commande en brouillon dans Shopify. » Tranché par déléga
 - **« L'équipe décide de renvoyer »** : toujours un clic « Créer le renvoi », même si le renvoi est « automatique ».
 - **Commande** : celle que la personne voit et choisit, si la demande la cite (relu en base) ; le n° du routeur ne la remplace jamais en silence.
 - **Article hors de la commande** : relu dans Shopify (référence, stock, prix), jamais sans le clic d'une personne. Vingt articles au plus (cinq avant), pour le service aussi, dans ses plafonds.
-- **Jamais deux colis, ni un colis chez une autre personne, sans le dire** : un brouillon et un renvoi de la même commande se signalent l'un l'autre, sur la fiche aussi, comme une commande d'une autre adresse e-mail (case à cocher, relue au clic) ; une commande déjà renvoyée par Futurlog (`#17754BIS`) est refusée avant et après le clic.
+- **Jamais deux colis, ni un colis chez une autre personne, sans le dire** : un brouillon et un renvoi de la même commande se signalent l'un l'autre, sur la fiche aussi, comme une commande d'une autre adresse e-mail (case à cocher, relue au clic) ; un renvoi déjà ouvert chez Futurlog (« BIS ») après la fiche est nommé et le clic refusé, sans case (#19060, 2026-12-28) ; une commande déjà renvoyée par Futurlog (`#17754BIS`) est refusée avant et après le clic.
 - **Protections gardées** : conversation reprise par l'équipe, nouveau message de la cliente ou réponse de l'équipe après la préparation : le service ne crée pas le renvoi. Le formulaire dit la première avant le clic ; le brouillon
   reste possible dans tous les cas.
 - **Adresse** : relue dans Shopify à l'affichage, jamais gardée ; une commande passée avec une autre adresse e-mail ne la montre pas dans le formulaire.

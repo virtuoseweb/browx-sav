@@ -31,6 +31,7 @@ export const RENVOI = {
   pointRelais: 'Point relais',
   adresseIllisible: 'Je n’arrive pas à lire l’adresse : vérifiez-la dans Shopify avant de renvoyer.',
   autreAdresse: 'Cette commande n’a pas été passée avec l’adresse e-mail de la cliente. Vérifiez dans Shopify à qui elle est avant de renvoyer.',
+  dejaRenvoyee: (reference: string) => `Un renvoi existe déjà chez Futurlog pour cette commande : ${reference}. Choisissez « Plus lieu d’être » : je n’en crée pas un second.`,
   brouillonExiste: 'Un brouillon de renvoi existe déjà dans Shopify pour cette commande.',
   alertesVues: 'J’ai vérifié dans Shopify : je crée quand même ce renvoi',
   pourquoi: 'Pourquoi ce renvoi',
