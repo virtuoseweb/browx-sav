@@ -782,6 +782,10 @@ function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; 
     if (renvoi) return r('auto_sans_plafond', `Automatique demandé, mais ${limitesRenvoiManquantes(e.plafondsRenvoiManquants)} : les fiches attendent un clic.`);
     return r('auto_sans_plafond', 'Automatique demandé, mais aucun plafond n’est fixé : les fiches attendent un clic.');
   }
+  // ANNULATION-AUTO-1228 : la première annulation passe par un clic, qui prouve le trajet complet (jobs/actions.ts positionAnnulation).
+  if (action === 'annulation' && e.preuve !== true) {
+    return r('auto_sans_preuve', 'Automatique dès qu’une première annulation aura réussi avec un clic, jusque dans Shopify. D’ici là, chaque annulation attend votre clic.');
+  }
   const pb = e.plafondsBase ?? { parPassage: DEFAUT_BASE_PAR_PASSAGE, parJour: DEFAUT_BASE_PAR_JOUR };
   // `sans_plafond` (remboursement seulement, décision du 2026-12-01) : la limite du jour ne retient rien ; le calcul local n'écrit nulle part ce nombre.
   const plafondJour = e.plafondJour === SANS_PLAFOND ? Number.POSITIVE_INFINITY : e.plafondJour;
@@ -814,7 +818,7 @@ function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; 
   }
   // Revue de la vague 4 : en automatique, un « trop tard » de Futurlog fait partir seule T13 (jobs/actions.ts reponseTropTard) ; la carte le nomme.
   if (action === 'annulation') {
-    return r('auto', `Le service agit seul, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}). Si Futurlog dit que c’est trop tard, la cliente reçoit seule la réponse « commande trop avancée » selon où en est la commande chez Futurlog ; sinon, la demande vous revient.`);
+    return r('auto', `Quand la commande n’est pas encore préparée, le service demande l’annulation à Futurlog, puis l’annule dans Shopify une fois confirmée, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}). Au moindre doute sur la demande, la fiche attend un clic. Le remboursement garde son propre réglage. Si Futurlog dit que c’est trop tard, la cliente reçoit seule la réponse « commande trop avancée » selon où en est la commande chez Futurlog ; sinon, la demande vous revient.`);
   }
   return r('auto', `Le service agit seul, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}).`);
 }

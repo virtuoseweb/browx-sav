@@ -179,6 +179,16 @@ describe('GESTES-REELS-1225', () => {
     const deux = { ...s('veto_autoErreur') } as Sortie;
     deux.diagnostic = { ...deux.diagnostic, numerosStricts: [N, '#99999'] };
     assert.equal(gesteAConfirmerDeDecision(dire(texte, prete), deux, 'annulation', 'annulation'), null, 'deux commandes citées');
+    // RETOUR-COLIS-PRET-1228 : colis prêt, pas parti : Futurlog n'annule plus, il propose le retour. Fiche « retour » à confirmer.
+    const colis = { etat: 30, colise: true, etatsColis: [35], expedieeIlYaJours: null } as Partial<CommandeLue>;
+    assert.deepEqual(juger(colis), { type: 'retour', commande: '#15432', voie: 'ticket_f9' });
+    assert.equal(juger(colis, 'suivi_colis'), null, 'A et B en désaccord');
+    for (const c of [{ ...colis, etat: 40, etatsColis: [40] }, { ...colis, etatsColis: [35, 40] }, { ...colis, expedieeIlYaJours: 0 }, { ...colis, annulee: true }, { ...colis, retourExistant: true }] as Partial<CommandeLue>[]) {
+      assert.equal(juger(c), null, JSON.stringify(c));
+    }
+    const suivie = dire(texte, { ...prete, ...colis });
+    const avecTicket = { ...suivie, contexte: { ...suivie.contexte, ticketsFuturlog: { '#15432': 'ouvert' } } } as typeof suivie;
+    assert.equal(gesteAConfirmerDeDecision(avecTicket, s('veto_autoErreur'), 'annulation', 'annulation'), null, 'un ticket existe déjà : jamais une seconde demande');
   });
   it('changement d\'adresse : fiche ; point relais : jamais par l\'adresse Shopify', () => {
     assert.equal(gesteAConfirmerDeDecision(dire('Je me suis trompée d\'adresse de livraison, pouvez-vous la modifier ?'), s('piece_jointe_inattendue'), 'modification', 'modification')?.type, 'adresse');

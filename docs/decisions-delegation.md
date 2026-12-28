@@ -2276,3 +2276,15 @@ Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L
 - **Laissé fermé** (demande 927) : un simple merci qui cite une commande passée avec une autre adresse e-mail. L'identité n'est pas prouvée ; une personne répond ou ferme.
 - Répétition sans envoi, même code : 909 acceptée 2 fois sur 4, 937 4 fois sur 5. Le juge varie d'un essai à l'autre ; un refus laisse la demande à l'équipe, avec sa réponse préparée.
 - `SUFFIXE_REPRISE` passe à 9 : les demandes encore sans réponse sont relues une fois au premier passage après la fusion.
+
+## Annulation sans clic (2026-12-28, Simon : « Oui, automatique »)
+
+- **Avant la mise en colis** (`ANNULATION-AUTO-1228`, demande 934) : quand `geste_annulation` vaut `auto`, le service demande seul l'annulation à Futurlog (F6), attend l'état 6 dans GetShipments, puis annule dans Shopify sans
+  rembourser. **La première passe toujours par un clic** : tant que `preuve_ordercancel_sans_remboursement` n'est pas posée par une annulation réussie, chaque fiche naît à confirmer. Conditions, toutes nécessaires : plafond
+  `gestes_max_par_jour`, aucun ticket Futurlog sur la commande (équipe comprise), A et B lisent une annulation, une seule commande de la cliente (voie 1), payée, états 1, 25 ou 30 sans colis.
+- **Hors du vocabulaire fermé** (autre langue, « commande passée par erreur ») : l'IA relit les messages et rend une fiche fermée (`core/annulation-sure.ts`). Condition, alternative, un seul article, autre commande, retour sur la demande,
+  confiance non haute : un clic. Banc `eval/annulation-sure-run.ts` : 25 cas inventés, cinq essais, 125 justes sur 125, aucune annulée à tort. Vraies demandes relues : 47, 294, 407, 508, 662, 689 et 934 sans réserve ; 63, 395 et 647 au clic.
+- **Un seul e-mail** : quand l'annulation part sans clic, T54 est la seule réponse ; la voie C ne rédige rien pour ce message. **Changement d'avis** : un message plus récent dans une autre conversation de la demande rend la fiche à confirmer.
+- **Colis déjà prêt** (`RETOUR-COLIS-PRET-1228`) : l'idée de demander à Futurlog de « bloquer le colis » est abandonnée. Sur chaque ticket retrouvé (113329, 112719, 106337, 100541, 99693, 99519), Futurlog répond qu'une commande colisée ne s'annule plus et
+  propose son retour. La demande donne donc la fiche « retour » (F9 puis T180), **toujours à confirmer** : l'équipe préfère parfois laisser partir le colis (113329). Le remboursement garde son propre réglage.
+- Vérifié en lecture : les 13 commandes annulées par Futurlog et encore au relevé sont toutes à l'état 6 sans colis ; la suite dans Shopify a donc son signal. Aucun réglage n'est changé par ce lot.

@@ -150,8 +150,11 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     if (o.confirmer !== false && (o.position ?? 'confirme') === 'confirme') assert.equal((await confirmerGeste(base.db, c.id, MYRIAM, HORLOGE)).ok, true);
     return c.id;
   }
+  let sansClic: ((d: any) => Promise<any>) | undefined; // ANNULATION-AUTO-1228
+  let redactionTest: any;
   function ecriture(mode: 'ombre' | 'brouillon' | 'envoi' = 'ombre', db: any = base.db) {
     return creerEcriture({
+      ...(sansClic === undefined ? {} : { annulationSansClic: sansClic }), ...(redactionTest === undefined ? {} : { redaction: redactionTest }),
       depot: depotReel(db, passageId, 'v'), boite: BOITE, plafond: plafondEnvois, passageMode: mode, journal: () => {},
       manuel: { depot: depotManuelReel(db, passageId, 'v'), outils: { async lireBrouillon(id: string) { return brouillons[id] ?? null; }, async supprimerBrouillon() { return 'supprime' as const; } } },
       gestes: {
@@ -1279,10 +1282,88 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     await ecriture('envoi').apresDecision(ctx);
     assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:plafond_vide:-'], 'automatique sans plafond : à confirmer');
     await base.sql`truncate gestes restart identity cascade`;
-    await reglages({ gestes_max_par_jour: '1' });
-    await ecriture('envoi').apresDecision(ctx);
-    assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'sous le plafond : née confirmée, sans clic');
-    assert.deepEqual(appels, [], 'préparation : aucune écriture dehors (annulation : aucune lecture non plus)');
+    // ANNULATION-AUTO-1228 (Simon, 2026-12-28) : la première passe par un clic ; ensuite seulement, et sans réserve, le service agit seul.
+    const demandes: any[] = [];
+    let avis = 'permise';
+    sansClic = async (d) => { demandes.push(d); return avis; };
+    try {
+      await reglages({ gestes_max_par_jour: '1' });
+      let e = ecriture('envoi');
+      await e.apresDecision(ctx);
+      assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], 'aucune annulation encore réussie avec un clic : à confirmer');
+      assert.equal(e.comptes.annulation_auto_attend_premier_clic, 1);
+      assert.equal(demandes.length, 0, 'aucun contrôle payé pour rien');
+      await reglages({ preuve_ordercancel_sans_remboursement: 'oui' });
+      for (avis of ['doute', 'ticket_existant', 'en_echec']) {
+        await base.sql`truncate gestes restart identity cascade`;
+        await ecriture('envoi').apresDecision(ctx);
+        assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], avis);
+      }
+      avis = 'permise';
+      await base.sql`truncate gestes restart identity cascade`;
+      await ecriture('envoi').apresDecision(ctx);
+      assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'sous le plafond : née confirmée, sans clic');
+      assert.deepEqual([demandes.at(-1)!.commande, demandes.at(-1)!.strict], ['#15432', true]);
+      // Demande que le routeur n'a pas conclue (autre langue, « par erreur ») : même chemin, relue par l'IA.
+      await base.sql`truncate gestes restart identity cascade`;
+      const es = { ...ctx, sortie: { ...sortie, motif: 'veto_autoErreur' } };
+      await ecriture('envoi').apresDecision(es);
+      assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'hors vocabulaire fermé, sans réserve');
+      assert.equal(demandes.at(-1)!.strict, false);
+      assert.equal(demandes.at(-1)!.messages.length > 0, true);
+      sansClic = undefined;
+      await base.sql`truncate gestes restart identity cascade`;
+      await ecriture('envoi').apresDecision(es);
+      assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], 'contrôle absent : un clic');
+      assert.deepEqual(appels, [], 'préparation : aucune écriture dehors (annulation : aucune lecture non plus)');
+    } finally {
+      sansClic = undefined;
+    }
+  });
+  it('ANNULATION-AUTO-1228 : une seule réponse : la voie C se tait quand l\'annulation part sans clic, et part quand la fiche attend un clic', async () => {
+    await base.sql`update decisions set motif = 'intention_annulation_sans_flux' where id = ${decisionId}`;
+    const entree = entreeReprise('Bonjour, je souhaite annuler ma commande #15432 svp.', { intention: 'annulation', a: { numero: '15432' }, b: { numero: '15432' },
+      commande: { etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED', statutFinancier: 'PAID', carrierCode: null, expedieeIlYaJours: null } as any });
+    const ctx = { passageId, mode: 'envoi', filId: FIL, messageGmail: 'm1', decisionId, rejeu: false, demandeurHache: H, entree, sortie: router(entree), commande: null, expeditions: [],
+      intentions: { A: 'annulation', B: 'annulation' }, redaction: { id: 1 } } as any;
+    let demandees = 0;
+    redactionTest = { async reglages() { demandees++; return { ouvert: false }; } };
+    sansClic = async () => 'permise';
+    try {
+      await reglages({ mode_cron: 'envoi', geste_annulation: 'auto', gestes_max_par_jour: '5', preuve_ordercancel_sans_remboursement: 'oui' });
+      const e = ecriture('envoi');
+      await e.apresDecision(ctx);
+      assert.equal(demandees, 0, 'aucune réponse de la voie C');
+      assert.equal(e.comptes.reponse_laissee_a_l_annulation, 1);
+      await base.sql`truncate gestes restart identity cascade`;
+      await reglages({ geste_annulation: 'confirme' });
+      await ecriture('envoi').apresDecision(ctx);
+      assert.equal(demandees, 1, 'fiche à confirmer : la réponse suit son chemin');
+      const [n] = await base.sql`select count(*)::int n from gestes`;
+      assert.equal(n!.n, 1, 'une seule fiche');
+    } finally {
+      sansClic = undefined; redactionTest = undefined;
+    }
+  });
+  it('ANNULATION-AUTO-1228 : un message plus récent dans une autre conversation de la demande, ou un colis préparé entre-temps : aucun ticket d\'annulation', async () => {
+    await reglages(OUVERT_AUTO);
+    decorH13();
+    const id = await annulation(true);
+    await base.sql`insert into fils (id, etat, dernier_message, dernier_message_le) values (${FIL2}, 'AUTO', 'm8', now()) on conflict (id) do update set dernier_message_le = now()`;
+    await base.sql`update fils set dernier_message_le = now() - interval '1 hour' where id = ${FIL}`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${dossierId}, ${FIL2}) on conflict do nothing`;
+    const e = ecriture('envoi');
+    await e.traiterGestes();
+    assert.equal(await gesteA(id), 'a_confirmer:ticket_f6', 'la fiche attend un clic');
+    assert.equal(e.comptes.geste_annulation_ecrit_ailleurs, 1);
+    assert.deepEqual(await tickets(), []);
+    await base.sql`truncate gestes restart identity cascade`;
+    await base.sql`update fils set dernier_message_le = now() - interval '2 hours' where id = ${FIL2}`;
+    const id2 = await annulation(true);
+    suivi = { etats: [30], colise: true, colis: [] };
+    await ecriture('envoi').traiterGestes();
+    assert.equal((await geste(id2)).etat, 'sans_objet', 'colis préparé : trop tard, une personne reprend');
+    assert.deepEqual(await tickets(), []);
   });
   // Lot V5 : une préparation qui ne peut pas naître (décision sans dossier) ne reste pas un simple compteur : une exception du message, une seule.
   it('lot V5 : préparation impossible (décision sans dossier) : une exception preparation_impossible_annulation, une seule malgré deux passages, aucune fiche', async () => {
