@@ -2297,3 +2297,20 @@ Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L
 - **Colis déjà prêt** (`RETOUR-COLIS-PRET-1228`) : l'idée de demander à Futurlog de « bloquer le colis » est abandonnée. Sur chaque ticket retrouvé (113329, 112719, 106337, 100541, 99693, 99519), Futurlog répond qu'une commande colisée ne s'annule plus et
   propose son retour. La demande donne donc la fiche « retour » (F9 puis T180), **toujours à confirmer** : l'équipe préfère parfois laisser partir le colis (113329). Le remboursement garde son propre réglage.
 - Vérifié en lecture : les 13 commandes annulées par Futurlog et encore au relevé sont toutes à l'état 6 sans colis ; la suite dans Shopify a donc son signal. Aucun réglage n'est changé par ce lot.
+
+## Une seule réponse par demande, bien informée (`UNE-REPONSE-PAR-DEMANDE-1229`, 2026-12-29, Simon : « oui corrige »)
+
+Demande 934 : la cliente avait écrit dans plusieurs conversations. Futurlog avait répondu (« colisée, je demande le retour »), l'e-mail qui le disait attendait, et le service en
+avait préparé un second, qui ne le savait pas. La garde de l'envoi n'aurait laissé partir que le premier, mais l'autre revenait à l'équipe pour rien.
+
+- Quand une cliente réécrit pour la même commande, l'IA lit ses deux autres conversations les plus utiles et la réponse de Futurlog que personne ne lui a encore dite. L'e-mail de la
+  commande, relu dans Shopify, doit être celui de la conversation.
+- Cela change seulement ce que l'IA et la relecture lisent. Les faits, l'attestation ou les justificatifs à joindre et le ticket se décident comme avant.
+- La réponse la plus récente remplace la nouvelle de Futurlog qui attendait (`remplacee_par_recente`), dans la même transaction, si elle a relu cette conversation jusqu'à son dernier
+  message, si elle dit la nouvelle, retour compris, et si elle annonce encore la suite. Une réponse à une question de la cliente ne cède jamais : elle part la première, et l'autre
+  revient à l'équipe, comme avant.
+- Aucune nouvelle n'est remise si nous avons écrit à la cliente depuis, si la commande est livrée ou annulée, si la cliente dit avoir reçu son colis, ou si la réponse la plus récente de Futurlog, même sur un autre ticket,
+  attend l'équipe ou parle d'argent.
+- Limite : une conversation reprise par l'équipe sort du routeur sans n° de commande retenu ; la réponse de Futurlog n'y est pas encore donnée à l'IA.
+- `SYSTEME_JUGE` est inchangé. Essai du vrai modèle sur un cas fictif calqué sur 934, dix fois : la nouvelle et le retour sont dits 7 fois ; les 3 autres, l'ancienne réponse part.
+- Un passage envoie d'abord ce qui est dû, puis décide : deux réponses n'attendent ensemble que si le passage tourne hors de la fenêtre d'envoi (10 h 30 à 20 h 30) ou disjoncteur ouvert.
