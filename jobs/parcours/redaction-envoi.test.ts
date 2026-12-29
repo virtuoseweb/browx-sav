@@ -233,14 +233,14 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.comptes.redaction_reprise_retenue, 1, JSON.stringify(i.comptes));
     assert.equal(i.comptes.redaction_non_apprise_conversation, 1);
     assert.equal((await h.sql`select count(*)::int as n from modeles_appris`)[0]!.n, 0);
-    assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise_' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
+    assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise_%' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
   });
 
   it('12. conversation reprise, `redaction_envoi` fermé au premier passage puis ouvert : relue au passage suivant, réponse envoyée une fois', async () => {
     const i = await jouer({ prefixe: reprise, passages: 3, entre: async (hh) => { await regler(hh, { redaction_envoi: 'envoi' }); } });
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [[`REDACTION:${i.redactions[0]!.id}`, 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes.length, 1);
-    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
+    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_%' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
   });
 
   it('12 bis. DEJA-REPONDU-1223 (dossier 429) : l\'équipe a répondu depuis, dans Gmail ou depuis l\'application : aucune reprise, aucune décision de plus, aucun appel', async () => {
@@ -254,7 +254,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       } });
       assert.equal(i.m.envoyes.length, 0, JSON.stringify(i.comptes));
       assert.equal(i.redactions.length, 0, `${parOu} ${JSON.stringify(i.comptes)}`);
-      assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false], `${parOu} : une seule décision ${JSON.stringify(i.comptes)}`);
+      assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_%' as r from decisions order by id`].map((x) => x.r), [false], `${parOu} : une seule décision ${JSON.stringify(i.comptes)}`);
       assert.deepEqual([i.comptes.reprise_fils_relus, i.comptes.reprise_deja_repondue], parOu === 'gmail' ? [1, 1] : [undefined, undefined], parOu);
     }
   });
@@ -293,7 +293,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       assert.equal(i.comptes.autre_conversation_relue, 1);
       assert.ok(r!.includes(EN_TETE_AILLEURS), 'le rédacteur sait que ces messages viennent d\'une autre conversation');
       assert.equal(filsRelusDe({ versionOmbre: String(i.redactions.at(-1)!.version_ombre) }).length, 1, 'la conversation relue est gardée dans la clé');
-      const [d] = await h.sql`select motif, version_routeur like '%+reprise_' as r from decisions where fil_id = ${neuf} order by id limit 1`;
+      const [d] = await h.sql`select motif, version_routeur like '%+reprise_%' as r from decisions where fil_id = ${neuf} order by id limit 1`;
       assert.deepEqual([d!.motif, d!.r], ['relance_dossier_suivi', true]);
       assert.deepEqual(i.envois.map((e) => [e.statut, e.detail]), depuis ? [['annule', 'reponse_equipe_autre_conversation']] : [['envoye', null]], JSON.stringify(i.comptes));
     }
@@ -1181,7 +1181,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.envoyes.length, 1);
     const non = await jouer({ reglages: { redaction_envoi: 'envoi' }, juge: JUGE_NON, passages: 4 });
     assert.equal(non.m.envoyes.length, 0);
-    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false, true], 'deux lectures, jamais trois');
+    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_%' as r from decisions order by id`].map((x) => x.r), [false, true], 'deux lectures, jamais trois');
   });
 
   it('28 bis. deux conversations d\'une même demande : une seule réponse au second essai, dans la plus récente', async () => {
