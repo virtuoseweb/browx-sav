@@ -54,6 +54,7 @@ const CAUSES_SERVICE: Record<string, readonly [string, string]> = {
   redaction_juge: ['la réponse rédigée n\'a pas été acceptée par la relecture', 'la réponse rédigée n’a pas été acceptée'],
   redaction_sans_gabarit: ['la réponse rédigée est vide', 'la réponse rédigée est vide'],
   redaction_a_personnaliser: ['la réponse rédigée garde une partie à compléter', 'la réponse rédigée est incomplète'],
+  remplacee_par_recente: ['une réponse plus récente à la même demande l\'a remplacée', 'une réponse plus récente l’a remplacée'],
   remplace_equipe: ['l\'équipe a répondu avant l\'envoi', 'l’équipe a répondu avant'],
   redaction_suivi: ['le suivi du colis a changé ou ne se lit plus', 'le suivi du colis a changé ou ne se lit plus'],
   redaction_document: ['la commande a changé depuis, le document ne pouvait plus être envoyé', 'la commande a changé depuis, le document n’est pas parti'],
