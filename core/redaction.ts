@@ -20,6 +20,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { FAIT_NON_RETIRE, commandeAReexpedier, ditSeulementNonRetire } from './colis-non-retire.ts';
 import { FAITS_DOCUMENT, FAITS_PHOTO, documentAJoindre, reponseTypeDuDocument, seulementCetteErreur } from './documents-ia.ts';
 import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
@@ -342,6 +343,8 @@ const REMBOURSEMENT_A_L_ETUDE = /\b(?:etudi|examin|analys)\p{L}* (?:\p{L}+ ){0,4
 export const EN_TETE_AILLEURS = 'Messages d\'une autre conversation avec la même cliente, peut-être au sujet d\'une autre commande :';
 export const echangesAilleurs = (echanges: string): boolean => echanges.startsWith(EN_TETE_AILLEURS);
 const messagesDesEchanges = (echanges: string): string[] => echanges.split(/\n\n(?=(?:Cliente|Équipe|Service|Logisticien) : )/);
+const sansReponseDeNotreCote = (echanges: string | undefined): boolean =>
+  echanges === undefined || (!echangesAilleurs(echanges) && !messagesDesEchanges(echanges).some((m) => /^(?:Équipe|Service|Logisticien) : /.test(m)));
 
 // Ce que la cliente a écrit plus haut dans la conversation (ETAT-SANS-NUMERO-1225 : « avec une autre adresse », dit au premier message, vaut encore au second).
 export const ditParLaCliente = (echanges: string | undefined): string =>
@@ -1753,7 +1756,7 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
 }
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
-export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; choix?: (c: ChoixRecu) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null>; ticket?: (t: TicketService) => Promise<boolean>; maintenant?: Date } = {}): Promise<IssueRedaction | null> {
+export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; choix?: (c: ChoixRecu) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null>; nonRetire?: (numero: string) => Promise<boolean>; ticket?: (t: TicketService) => Promise<boolean>; maintenant?: Date } = {}): Promise<IssueRedaction | null> {
   if (d.entree.contexte.spamAncien === true) { // SPAM-REMONTE-1223 : à l'équipe, réponse préparée ; rien ne part seul
     compter('redaction_non_tentee_spam_ancien');
     return null;
@@ -1830,6 +1833,13 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   } else if (remboursementChoisi(d.echanges, d.texte) && !dejaRembourse) faits.push('remboursement_choisi');
   else if (remboursementPrevu(d.echanges) && !dejaRembourse) faits.push(remboursementDesEnvoi(d.echanges) ? 'remboursement_des_envoi'
     : remboursementAuRetour(d.echanges) && (faits.includes('commande_expediee') || faits.includes('commande_colisee')) ? 'remboursement_au_retour' : 'remboursement_prevu');
+  // COLIS-NON-RETIRE-1228 : aucune réponse de notre côté, colis reparti du point relais prouvé par le relevé des retours, aucune autre demande : T181, ni rédacteur ni juge.
+  if (d.envoi === true && n !== null && o.nonRetire !== undefined && d.entree.fil.messagesSortants === 0 && sansReponseDeNotreCote(d.echanges) && absent === null
+    && commandeAReexpedier(d.entree.commandes[n]) && ditSeulementNonRetire(d.entree, d.texte, levees) && await o.nonRetire(n).catch(() => { compter('redaction_retours_en_echec'); return false; })) {
+    compter('redaction_colis_non_retire');
+    await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'question_precision', gabarit: GABARIT_NON_RETIRE, juge: null, jugeCodes: [], faitsCites: [FAIT_NON_RETIRE] }, null);
+    return 'ok';
+  }
   if (n !== null && !faits.includes('commande_remboursee') && !faits.includes('remboursement_des_envoi') && o.retours !== undefined) {
     const etat = await o.retours(n).catch(() => { compter('redaction_retours_en_echec'); return null; });
     if (etat !== null) {
@@ -2069,6 +2079,10 @@ export const GABARIT_COMPLEMENT = `${SALUTATION}\n\nMerci pour votre envoi.`;
 // Réponse type de l'équipe envoyée à la place d'un texte de l'IA (core/documents-ia.ts reponseTypeDuDocument) : ce gabarit n'est qu'un repère, le texte est relu à l'envoi.
 export const GABARIT_JUSTIFICATIFS = `${SALUTATION}\n\nNous vous demandons les photos et l’attestation nécessaires à la réclamation.`;
 export const estReponseType = (l: Pick<LigneRedactionLue, 'gabarit'> | null | undefined): boolean => l?.gabarit === GABARIT_JUSTIFICATIFS;
+// COLIS-NON-RETIRE-1228 : de même, T181 part à sa place (core/colis-non-retire.ts).
+export const GABARIT_NON_RETIRE = `${SALUTATION}\n\nNous vous indiquons les solutions possibles au retour de votre colis non retiré.`;
+export const estNonRetire = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'> | null | undefined): boolean =>
+  l?.gabarit === GABARIT_NON_RETIRE && l.faitsCites?.includes(FAIT_NON_RETIRE) === true;
 export const estComplement = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_COMPLEMENT) === true;
 // Code d'envoi : `REDACTION` pour la première rédaction d'un fil ; `REDACTION:<id de la rédaction>` pour une reprise (l'index unique fil + code de la table
 // `envois` ne laisse qu'une ligne `REDACTION` par fil : une reprise, plus tard dans la même conversation, en prend une à elle).
@@ -2077,7 +2091,7 @@ export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTI
 export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
   if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
   if (estComplement(l) && l.issue === 'ok' && l.gabarit === GABARIT_COMPLEMENT) return null;
-  if (estReponseType(l) && l.issue === 'ok') return null; // écrite par l'équipe
+  if ((estReponseType(l) || l.gabarit === GABARIT_NON_RETIRE) && l.issue === 'ok') return null; // écrite par l'équipe
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';

@@ -1082,8 +1082,19 @@ export function nomsRenseignesEcrits(texteBrut: string, valeurs: Readonly<Record
 // référencer, wholesale, reseller, tarif partenaire, revente) : une demande de distribution est une piste (T69, T70), jamais un silence. Échec fermé.
 const OFFRE_SERVICE = compiler(['prestataire*', 'devis', 'agence*', 'notre societe', 'nos services', 'agency|agencies']);
 const PISTE_DISTRIBUTION = compiler(['distribu*', 'referenc*', 'revend*', 'revente', 'grosiste*', 'tarif* partenaire*', 'distributor*', 'wholesale*', 'reseler*']);
+// DEMARCHAGE-VENTES-1228 (demande 944) : la même offre à la première personne : « je peux vous aider à générer des commandes », payée à la commission ou au partage, ET le
+// n° de messagerie privée demandé à la boutique. Les deux ensemble : une cliente qui donne son WhatsApp, une créatrice ou une revendeuse n'y sont jamais.
+const OFFRE_DE_VENTES = compiler([
+  'generer|augmenter|booster|multiplier vos|tes|des ventes|commandes', 'a la comision', 'commandes|ventes suplementaire*',
+]);
+const MESSAGERIE_DEMANDEE = compiler(['votre|ton|vos numero*|contact* whatsap|telegram']);
+const MOT_DE_CREATRICE = compiler(['instagram', 'tiktok', 'contenu*', 'ugc', 'institut*', 'salon*', 'mes clientes', 'ambassadrice*', 'influenceu*']);
+export function offreDeVentesSeule(replie: string): boolean {
+  return aUnMotif(replie, OFFRE_DE_VENTES) && aUnMotif(replie, MESSAGERIE_DEMANDEE) && !aUnMotif(replie, PISTE_DISTRIBUTION) && !aUnMotif(replie, MOT_DE_CREATRICE);
+}
 export function offreDeServiceSeule(texteSansChampCommande: string): boolean {
   const replie = plier(texteSansChampCommande);
+  if (offreDeVentesSeule(replie)) return true;
   return voixEntreprise(texteSansChampCommande) && aUnMotif(replie, OFFRE_SERVICE) && !aUnMotif(replie, PISTE_DISTRIBUTION);
 }
 // PRO-PARTENARIAT-1202 (décision 38 de Simon, 2026-12-02 : « Professionnels et partenariats ») : vocabulaire fermé des quatre lectures de

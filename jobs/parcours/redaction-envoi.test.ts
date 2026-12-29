@@ -823,6 +823,32 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(sans.m.envoyes.length, 0, 'aucun retour relevé : la phrase est refusée');
   });
 
+  // COLIS-NON-RETIRE-1228 (947) : Futurlog ne rend plus l'expédition, le relevé des retours porte le même n° de suivi : T181, la réponse de Brow.X, sans IA.
+  it('32 quater. colis non retiré reparti du point relais : T181 part mot pour mot ; retour de la cliente, autre pays ou commande remboursée : jamais', async () => {
+    const cas = async (p: { suiviRetour?: string; code?: number; commande?: Parameters<typeof commande>[2] } = {}) => jouer({
+      ...QUAND, textes: ['Bonjour, ma commande 28746 a été renvoyée à l\'expéditeur, je n\'ai pas pu récupérer le colis à temps. Pourriez-vous me renvoyer cette commande ? Merci.'],
+      sortie: { intention: 'point_relais' as const, numero: '28746', passages: ['a été renvoyée à l\'expéditeur'] }, redaction: redige('Texte de l\'IA qui ne doit pas partir.'), juge: JUGE_NON,
+      prefixe: (m, _fil, cliente) => { m.commandes.set('#28746', commande('#28746', cliente, { pays: 'FR', ...p.commande })); },
+      avant: async (hh) => {
+        await hh.sql`delete from retours_futurlog`;
+        await hh.sql`delete from etats_futurlog`;
+        await hh.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#28746', ${JSON.stringify([{ etat: 'Disponible', codeEtat: 70, colis: [{ transporteur: 'MRE_24R', numeroSuivi: '10000001', etat: 'Disponible', codeEtat: 70, dateExpedition: null }] }])}::text::jsonb, now() - interval '9 days')`;
+        await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, transporteur, numero_suivi, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', ${p.code ?? 200}, 'Mondial Relay (Point Relais)', ${p.suiviRetour ?? '10000001'}, '[]', now(), ${creneauSuivant(new Date(), 11).toISOString()})`;
+      },
+    });
+    const oui = await cas();
+    assert.equal(oui.m.envoyes.length, 1, JSON.stringify([oui.comptes, oui.envois]));
+    assert.match(oui.m.envoyes[0]!.texte, /votre colis de la commande n° #?28746 n’ayant pas été retiré[\s\S]*5,99 €[\s\S]*7,99 €[\s\S]*remboursement de vos produits[\s\S]*L’équipe Brow\.X/i);
+    assert.doesNotMatch(oui.m.envoyes[0]!.texte, /\?|Texte de l'IA/, 'sans question : sa réponse ne prépare aucun geste seule');
+    assert.equal(oui.appels.includes('redaction') || oui.appels.includes('juge'), false);
+    assert.equal(oui.aTraiter, 0, 'à la cliente de répondre');
+    for (const [nom, p] of [['autre n° de suivi', { suiviRetour: '20000002' }], ['déjà arrivé', { code: 215 }], ['Belgique', { commande: { pays: 'BE' } }], ['remboursée', { commande: { remboursement: true } }]] as const) {
+      const non = await cas(p);
+      assert.equal(non.m.envoyes.some((e) => /5,99/.test(e.texte)), false, `${nom} ${JSON.stringify(non.comptes)}`);
+      assert.equal(non.comptes.redaction_colis_non_retire, undefined, nom);
+    }
+  });
+
   // PROMESSE-EQUIPE-1224 (890) : ce que l'équipe a promis fait foi, étape comprise.
   it('32 ter. remboursement déjà promis : dès l\'expédition, jamais soumis à la réception ; après réception, l\'étape de l\'équipe est rappelée', async () => {
     const ENVOI = 'Nous vérifions votre envoi pour donner suite au remboursement prévu.', ETAPE = 'Votre remboursement est prévu une fois votre retour reçu.';

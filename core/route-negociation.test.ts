@@ -133,6 +133,17 @@ describe('NEGO-1201 : gardes qui restent fermées (exception, équipe)', () => {
     exceptionDe(t);
     assert.equal(formateurADocumente(FORMATEUR), false);
   });
+  // CODE-PARTENARIAT-1228 (948) : le code demandé dans un partenariat est pour sa communauté ; une cliente qui a déjà commandé n'a pas droit au code de première commande.
+  it('code promo dans une proposition de partenariat, ou d\'une cliente qui a déjà commandé : jamais T162', () => {
+    const partenariat = 'Bonjour, je tiens un institut et je publie des vidéos chaque jour. J\'aimerais vous proposer un partenariat, en échange d\'un code promo à partager à ma communauté. Merci, Camille';
+    assert.equal(familleNegociation(partenariat), 'code_premiere_commande', 'lu ainsi avant la garde');
+    assert.equal(exceptionDe(partenariat), 'intention_hors_perimetre_sans_flux');
+    const dejaCliente = (e: Entree): void => {
+      e.autresCommandes = [{ numero: '#15001', etat: 90, colise: true, creeeIlYaJours: 30, expedieeIlYaJours: 28, livreeIlYaJours: 25, colisLivres: true } as unknown as Entree['autresCommandes'][number]];
+    };
+    exceptionDe(CODE, { intention: 'autre_sav', entree: dejaCliente });
+    assert.equal(decider(CODE, { intention: 'autre_sav' }).codeMessage, 'T162', 'contre-exemple : une nouvelle cliente garde sa réponse');
+  });
   it('deux familles dans un même message : l\'équipe', () => {
     exceptionDe('Bonjour, je souhaite revendre vos produits et existe-t-il un code de réduction pour une première commande ? Merci');
     exceptionDe('Bonjour, un geste commercial et un tarif professionnel pour revendre vos produits ? Merci');

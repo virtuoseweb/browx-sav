@@ -43,6 +43,7 @@ import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
 import { varianteT4, articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { NON_RETIRE } from './route/non-retire.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -130,22 +131,6 @@ const RETRAIT_EN_DIFFICULTE: readonly RegExp[] = [
   'abholcode*|abholnummer*',
   'kein|keinen code*',
 ].map((m) => motif(m));
-// MODELES-MANQUANTS-1202 (point 2, décision 29) : colis non retiré, revenu ou renvoyé à l'expéditeur (formes repliées : « dépassé » devient « depase »,
-// « d'aller » devient « daler »). Liste fermée, positive : un retrait encore possible, une adresse ou un point relais à changer n'y sont pas.
-const NON_RETIRE: readonly RegExp[] = [
-  'pas retire*',
-  'pas ete retire*',
-  'non retire*',
-  'pas eu le temps de le|la|les recuper*|retir*|chercher',
-  'pas eu le temps daler le|la|les chercher|recuper*',
-  'pas pu daler le|la|les chercher',
-  'retour* a|chez lexpediteur',
-  'retourne* a|chez lexpediteur',
-  'renvoy* a|chez lexpediteur',
-  'delai* de retrait|garde depase*',
-  'delai* depase*',
-].map((m) => motif(m));
-
 // COLIS-IMMOBILE-1223 (Brow.X, commande #19541) : la cliente dit que son colis n'avance plus (formes repliées). Avec cette plainte ET la date du dernier événement lue
 // chez le transporteur, deux jours ouvrés pleins sans mouvement suffisent ; sans elle, le délai de la ligne C (IMMOBILE_N_JO, strictement dépassé) ne change pas.
 const COLIS_BLOQUE_DIT: readonly RegExp[] = [
@@ -1966,8 +1951,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // lecturePartenariat) : partenariat porteur (l'équipe, signalé), distribution (jamais T161 : l'exception d'avant, où le moteur choisit T69 ou T70),
     // débutante (T160). Un professionnel qui écrit en anglais pour des prix ou un compte de gros : T161 (familleProAnglaise, vocabulaire fermé).
     const pro = langue === 'fr' ? lecturePartenariat(texteFaq) : null;
-    const famille = pro === 'debutante' ? 'ambassadrice' : pro !== null ? null
+    const familleLue = pro === 'debutante' ? 'ambassadrice' : pro !== null ? null
       : langue === 'fr' ? familleNegociation(texteFaq, nomsAdmis()) : langue === 'en' ? familleProAnglaise(texteFaq, nomsAdmis()) : null;
+    // CODE-PARTENARIAT-1228 (demande 948) : « un code promo à partager à ma communauté » dans une proposition de partenariat, ou d'une cliente qui a déjà commandé, n'est pas le
+    // code de première commande (T162) : l'exception d'avant, avec sa réponse préparée.
+    const famille = familleLue === 'code_premiere_commande' && (partenariatEcrit(texteFaq) || clienteACommandeAvantLeMessage()) ? null : familleLue;
     // Le geste commercial est lu « remboursement » par le lexique de l'argent : seul le reste du texte compte pour les familles et la demande d'argent.
     const reste = famille === 'geste_commercial' ? sansGesteCommercial(texteFaq) : texteFaq;
     const sansAutreDemande = famille === 'geste_commercial'
