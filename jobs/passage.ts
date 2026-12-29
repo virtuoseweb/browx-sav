@@ -142,6 +142,7 @@ import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
+import { retourNonRetire } from '../core/colis-non-retire.ts';
 import { fichesValidees, titresProduits } from '../store/connaissance.ts';
 import { produitsNommes } from '../core/produits-nommes.ts';
 import { etatStockProduit, INCONNU, produitUnique } from '../core/stock-produit.ts';
@@ -150,7 +151,7 @@ import { motsDeReprise } from '../core/route/lexiques.ts';
 import type { RetourDeCommande } from '../store/logistique.ts';
 import { NOMS_MAX_PAR_PASSAGE, identifierClient, pistesDesFaits } from './identite.ts';
 import type { IdentiteClient, SourcesIdentite } from './identite.ts';
-import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
+import { garderEtatsFuturlog, lignesEtatsFuturlog, requeteEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { garderErreurs, garderMemoireAlertes, lireMemoireAlertes } from '../store/alertes-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
@@ -2991,6 +2992,10 @@ export async function redactionEnvoiDuPassage(
         return true;
       },
       retours: async (n) => etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date()), // FAITS-RETOUR-1223
+      nonRetire: async (n) => { // COLIS-NON-RETIRE-1228 : encore en route vers l'entrepôt, sous le n° de suivi de l'aller
+        const lus = (await retoursDesCommandes(db, [n])).get(n) ?? [];
+        return etatDesRetours(lus, new Date()) === 'en_route' && retourNonRetire(lus, (await requeteEtatsFuturlog(db, [n])).flatMap((x) => x.expeditions));
+      },
     });
     const l = await lireRedactionDeSimulation(db, simulation);
     if (l === null) return null;

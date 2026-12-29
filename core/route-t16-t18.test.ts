@@ -339,6 +339,19 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
     const devis = decider(null, { ...P18, texte: `${PARTENARIAT} Notre agence vous enverra un devis.` });
     assert.equal(motifDe(devis), 'aucune_action/-/demarchage_sans_reponse');
   });
+  // DEMARCHAGE-VENTES-1228 (944) : offre de ventes à la première personne ET messagerie privée de la boutique demandée.
+  it('offre de ventes à la commission avec demande de WhatsApp : aucune réponse ; cliente, créatrice, revendeuse ou offre sans messagerie : jamais ce silence', () => {
+    const offre = 'Bonjour, je peux vous aider à obtenir 20 commandes supplémentaires par jour, uniquement à la commission. Partagez votre numéro WhatsApp avec moi.';
+    const jouer = (texte: string) => decider(null, { ...P18, entree: undefined, texte, passage: texte.slice(0, 30) });
+    assert.equal(motifDe(jouer(offre)), 'aucune_action/-/demarchage_sans_reponse');
+    for (const texte of [
+      'Bonjour, quel est votre numéro WhatsApp ? J\'ai une question sur ma commande.',
+      'Bonjour, je suis sur WhatsApp, vous pouvez m\'écrire au sujet de mes commandes supplémentaires.',
+      'Bonjour, je crée du contenu sur Instagram et je peux augmenter vos ventes à la commission. Votre numéro WhatsApp ?',
+      'Bonjour, je souhaite revendre vos produits à la commission, quel est votre numéro WhatsApp ?',
+      'Bonjour, je peux vous aider à augmenter vos ventes à la commission. Merci de votre retour.',
+    ]) assert.notEqual(jouer(texte).motif, 'demarchage_sans_reponse', texte);
+  });
   // Revue du lot 6 : la catégorie n'est qu'une déclaration. Sans mot de partenariat dans le message, ou avec une demande qui n'en est pas une
   // (formation, tarifs, achat en gros, candidature), la demande garde l'exception d'avant le lot ; une agence reste du démarchage.
   it('revue du lot 6 : catégorie Partenariat sans partenariat écrit, ou autre demande : exception d\'avant le lot', () => {

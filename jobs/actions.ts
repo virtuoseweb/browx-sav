@@ -58,7 +58,7 @@ import { CLES_GESTES, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManqu
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import { numeroDuFait, paragrapheCommandeSeule } from '../core/commande-seule.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estRedactionDeReprise, estReponseType, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, annonceUneSuite, codeRedactionDe, corpsRedaction, estAnnonceLivraison, estCodeRedaction, estComplement, estNonRetire, estRedactionDeReprise, estReponseType, estSuiteFuturlog, filsRelusDe, paragrapheSuivi, redactionEnvoyable, reponseTardive, suiviAJoindre } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { FAIT_DELAI_PASSE, FLUX_DU_DOCUMENT, REGLE_F3_PIECES_LUES, codeDuDocument, paragrapheDocument, piecesDuDocument, reponseTypeDuDocument, sansDejaRecu } from '../core/documents-ia.ts';
 import type { CodeDocument } from '../core/documents-ia.ts';
@@ -1622,6 +1622,26 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       document = paragrapheDocument(r.faitsCites ?? []);
       if (document === null) return 'document';
       compter(`redaction_document_joint_${code}`);
+    }
+    // COLIS-NON-RETIRE-1228 : T181 active, la commande relue à cet instant ; remboursée, retournée ou refaite depuis : l'équipe reprend.
+    if (estNonRetire(r)) {
+      if (l.commande === null) return 'document';
+      let lue: CommandeRelue | null;
+      let s: SuiviRelu | null;
+      try {
+        lue = await o.outils.commandeShopify(l.commande);
+        s = await o.outils.suivi(l.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthFuturlog || e instanceof ErreurAuthShopify) throw e;
+        compter('envoi_lecture_document_en_echec'); // reste planifie
+        journal(`fil ${hacherId(l.filId)} : relecture du colis non retiré en échec (${cleErreurLecture(e)})`);
+        return null;
+      }
+      if (lue === null || lue.pays !== 'FR' || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse || s?.renvoi === true) return 'document';
+      const t = rendreMessageDe('T181', await modeles('T181'), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null });
+      refuserAPersonnaliser(t);
+      compter('redaction_reponse_type_T181');
+      return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: t.fichier, empreinteModele: t.empreinteModele, objet: null, corps: t.corps, pieces };
     }
     // PRODUIT-MANQUANT-1228 : la réponse type active, lue à cet instant (l'équipe la modifie dans l'application), à la place du texte de l'IA.
     const type = estReponseType(r) ? reponseTypeDuDocument(r.faitsCites ?? []) : null;

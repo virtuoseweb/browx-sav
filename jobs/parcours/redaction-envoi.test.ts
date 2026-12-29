@@ -233,14 +233,14 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.comptes.redaction_reprise_retenue, 1, JSON.stringify(i.comptes));
     assert.equal(i.comptes.redaction_non_apprise_conversation, 1);
     assert.equal((await h.sql`select count(*)::int as n from modeles_appris`)[0]!.n, 0);
-    assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise_' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
+    assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise_%' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
   });
 
   it('12. conversation reprise, `redaction_envoi` fermé au premier passage puis ouvert : relue au passage suivant, réponse envoyée une fois', async () => {
     const i = await jouer({ prefixe: reprise, passages: 3, entre: async (hh) => { await regler(hh, { redaction_envoi: 'envoi' }); } });
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [[`REDACTION:${i.redactions[0]!.id}`, 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes.length, 1);
-    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
+    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_%' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
   });
 
   it('12 bis. DEJA-REPONDU-1223 (dossier 429) : l\'équipe a répondu depuis, dans Gmail ou depuis l\'application : aucune reprise, aucune décision de plus, aucun appel', async () => {
@@ -254,7 +254,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       } });
       assert.equal(i.m.envoyes.length, 0, JSON.stringify(i.comptes));
       assert.equal(i.redactions.length, 0, `${parOu} ${JSON.stringify(i.comptes)}`);
-      assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false], `${parOu} : une seule décision ${JSON.stringify(i.comptes)}`);
+      assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_%' as r from decisions order by id`].map((x) => x.r), [false], `${parOu} : une seule décision ${JSON.stringify(i.comptes)}`);
       assert.deepEqual([i.comptes.reprise_fils_relus, i.comptes.reprise_deja_repondue], parOu === 'gmail' ? [1, 1] : [undefined, undefined], parOu);
     }
   });
@@ -293,7 +293,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       assert.equal(i.comptes.autre_conversation_relue, 1);
       assert.ok(r!.includes(EN_TETE_AILLEURS), 'le rédacteur sait que ces messages viennent d\'une autre conversation');
       assert.equal(filsRelusDe({ versionOmbre: String(i.redactions.at(-1)!.version_ombre) }).length, 1, 'la conversation relue est gardée dans la clé');
-      const [d] = await h.sql`select motif, version_routeur like '%+reprise_' as r from decisions where fil_id = ${neuf} order by id limit 1`;
+      const [d] = await h.sql`select motif, version_routeur like '%+reprise_%' as r from decisions where fil_id = ${neuf} order by id limit 1`;
       assert.deepEqual([d!.motif, d!.r], ['relance_dossier_suivi', true]);
       assert.deepEqual(i.envois.map((e) => [e.statut, e.detail]), depuis ? [['annule', 'reponse_equipe_autre_conversation']] : [['envoye', null]], JSON.stringify(i.comptes));
     }
@@ -823,6 +823,48 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(sans.m.envoyes.length, 0, 'aucun retour relevé : la phrase est refusée');
   });
 
+  // COLIS-NON-RETIRE-1228 (947) : Futurlog ne rend plus l'expédition, le relevé des retours porte le même n° de suivi : T181, la réponse de Brow.X, sans IA.
+  it('32 quater. colis non retiré reparti du point relais : T181 part mot pour mot ; retour de la cliente, autre pays ou commande remboursée : jamais', async () => {
+    const cas = async (p: { suiviRetour?: string; code?: number; commande?: Parameters<typeof commande>[2] } = {}) => jouer({
+      ...QUAND, textes: ['Bonjour, ma commande 28746 a été renvoyée à l\'expéditeur, je n\'ai pas pu récupérer le colis à temps. Pourriez-vous me renvoyer cette commande ? Merci.'],
+      sortie: { intention: 'point_relais' as const, numero: '28746', passages: ['a été renvoyée à l\'expéditeur'] }, redaction: redige('Texte de l\'IA qui ne doit pas partir.'), juge: JUGE_NON,
+      prefixe: (m, _fil, cliente) => { m.commandes.set('#28746', commande('#28746', cliente, { pays: 'FR', ...p.commande })); },
+      avant: async (hh) => {
+        await hh.sql`delete from retours_futurlog`;
+        await hh.sql`delete from etats_futurlog`;
+        await hh.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#28746', ${JSON.stringify([{ etat: 'Disponible', codeEtat: 70, colis: [{ transporteur: 'MRE_24R', numeroSuivi: '10000001', etat: 'Disponible', codeEtat: 70, dateExpedition: null }] }])}::text::jsonb, now() - interval '9 days')`;
+        await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, transporteur, numero_suivi, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', ${p.code ?? 200}, 'Mondial Relay (Point Relais)', ${p.suiviRetour ?? '10000001'}, '[]', now(), ${creneauSuivant(new Date(), 11).toISOString()})`;
+      },
+    });
+    const oui = await cas();
+    assert.equal(oui.m.envoyes.length, 1, JSON.stringify([oui.comptes, oui.envois]));
+    assert.match(oui.m.envoyes[0]!.texte, /votre colis de la commande n° #?28746 n’ayant pas été retiré[\s\S]*5,99 €[\s\S]*7,99 €[\s\S]*remboursement de vos produits[\s\S]*L’équipe Brow\.X/i);
+    assert.doesNotMatch(oui.m.envoyes[0]!.texte, /\?|Texte de l'IA/, 'sans question : sa réponse ne prépare aucun geste seule');
+    assert.equal(oui.appels.includes('redaction') || oui.appels.includes('juge'), false);
+    assert.equal(oui.aTraiter, 0, 'à la cliente de répondre');
+    for (const [nom, p] of [['autre n° de suivi', { suiviRetour: '20000002' }], ['déjà arrivé', { code: 215 }], ['Belgique', { commande: { pays: 'BE' } }], ['remboursée', { commande: { remboursement: true } }]] as const) {
+      const non = await cas(p);
+      assert.equal(non.m.envoyes.some((e) => /5,99/.test(e.texte)), false, `${nom} ${JSON.stringify(non.comptes)}`);
+      assert.equal(non.comptes.redaction_colis_non_retire, undefined, nom);
+    }
+  });
+
+  // Le chemin de la demande 947 en production : refusée à la première lecture, relue une fois après la correction.
+  it('32 quinquies. colis non retiré refusé au premier passage : la relecture envoie T181, une seule fois', async () => {
+    const i = await jouer({
+      ...QUAND, textes: ['Bonjour, ma commande 28746 a été renvoyée à l\'expéditeur, je n\'ai pas pu récupérer le colis à temps. Pourriez-vous me renvoyer cette commande ? Merci.'],
+      sortie: { intention: 'point_relais' as const, numero: '28746', passages: ['a été renvoyée à l\'expéditeur'] }, juge: JUGE_NON, passages: 3,
+      prefixe: (m, _fil, cliente) => { m.commandes.set('#28746', commande('#28746', cliente, { pays: 'FR' })); },
+      avant: async (hh) => { await hh.sql`delete from retours_futurlog`; await hh.sql`delete from etats_futurlog`; },
+      entre: async (hh) => {
+        await hh.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#28746', ${JSON.stringify([{ etat: 'Disponible', codeEtat: 70, colis: [{ transporteur: 'MRE_24R', numeroSuivi: '10000001', etat: 'Disponible', codeEtat: 70, dateExpedition: null }] }])}::text::jsonb, now() - interval '9 days') on conflict do nothing`;
+        await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, transporteur, numero_suivi, lignes, premiere_vue, vu_le) select '#28746', now() - interval '9 days', 200, 'Mondial Relay (Point Relais)', '10000001', '[]', now(), now() where not exists (select 1 from retours_futurlog)`;
+      },
+    });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify([i.comptes, i.envois, i.redactions]));
+    assert.match(i.m.envoyes[0]!.texte, /n’ayant pas été retiré[\s\S]*5,99 €/);
+  });
+
   // PROMESSE-EQUIPE-1224 (890) : ce que l'équipe a promis fait foi, étape comprise.
   it('32 ter. remboursement déjà promis : dès l\'expédition, jamais soumis à la réception ; après réception, l\'étape de l\'équipe est rappelée', async () => {
     const ENVOI = 'Nous vérifions votre envoi pour donner suite au remboursement prévu.', ETAPE = 'Votre remboursement est prévu une fois votre retour reçu.';
@@ -1155,7 +1197,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.m.envoyes.length, 1);
     const non = await jouer({ reglages: { redaction_envoi: 'envoi' }, juge: JUGE_NON, passages: 4 });
     assert.equal(non.m.envoyes.length, 0);
-    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_' as r from decisions order by id`].map((x) => x.r), [false, true], 'deux lectures, jamais trois');
+    assert.deepEqual([...await h.sql`select version_routeur like '%+reprise_%' as r from decisions order by id`].map((x) => x.r), [false, true], 'deux lectures, jamais trois');
   });
 
   it('28 bis. deux conversations d\'une même demande : une seule réponse au second essai, dans la plus récente', async () => {

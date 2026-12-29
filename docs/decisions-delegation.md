@@ -2298,6 +2298,21 @@ Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L
   propose son retour. La demande donne donc la fiche « retour » (F9 puis T180), **toujours à confirmer** : l'équipe préfère parfois laisser partir le colis (113329). Le remboursement garde son propre réglage.
 - Vérifié en lecture : les 13 commandes annulées par Futurlog et encore au relevé sont toutes à l'état 6 sans colis ; la suite dans Shopify a donc son signal. Aucun réglage n'est changé par ce lot.
 
+## Colis non retiré, code dans un partenariat, démarchage (2026-12-28 au soir, demandes 944, 947, 948)
+
+- **`COLIS-NON-RETIRE-1228` (947)** : la cliente écrit que son colis est reparti du point relais et demande un nouvel envoi. Futurlog ne rend plus cette expédition : le routeur s'arrêtait à `etat_non_relu`
+  avant T181, et l'IA ne savait parler que d'un remboursement après retour. Le code envoie désormais T181, la réponse validée par Brow.X le 2026-12-15, mot pour mot dans sa version active, sans rédacteur ni juge.
+  Conditions, toutes exigées (`core/colis-non-retire.ts`) : un seul retour relevé, encore en route, sous le même n° de suivi Mondial Relay que l'aller ; dernier état gardé autre que « livré » ; commande de la même
+  adresse e-mail, livrée en France, ni remboursée, ni retournée, ni renvoyée ; aucune réponse de notre côté, dans aucune conversation de cette demande ; message en français qui ne parle de rien d'autre. Commande relue juste avant l'envoi.
+  Jamais à une cliente qui dit que le retour n'est pas de son fait (pas prévenue, point fermé ou complet, colis refusé ou abîmé, reparti trop tôt, erreur du transporteur) : T181 dit « pas retiré à temps » et fait payer.
+  Un remboursement demandé n'y entre pas (il est déjà un choix). Le choix de la cliente revient à l'équipe, aucun geste n'est préparé.
+- **`CODE-PARTENARIAT-1228` (948)** : « un code promo à partager à ma communauté » dans une proposition de partenariat était lu comme une demande du code de première commande (T162). Une proposition de partenariat, ou une
+  cliente qui a déjà commandé, ne reçoit plus T162 : l'équipe garde la demande, avec une réponse préparée.
+- **`DEMARCHAGE-VENTES-1228` (944)** : offre de ventes à la première personne ET n° de messagerie privée de la boutique demandé : `demarchage_sans_reponse`, sous toutes ses gardes. Un mot de créatrice, d'institut, de
+  revente ou de distribution l'exclut.
+- **Gardes assouplies** : T181 part sans clic et cite deux tarifs fixes (5,99 € et 7,99 €) et la règle de remboursement hors port ; un démarchage de plus ne reçoit aucune réponse et ne se voit plus dans « À vous de répondre ».
+- `SUFFIXE_REPRISE` passe à 10 : les demandes encore sans réponse sont relues une fois.
+
 ## Une seule réponse par demande, bien informée (`UNE-REPONSE-PAR-DEMANDE-1229`, 2026-12-29, Simon : « oui corrige »)
 
 Demande 934 : la cliente avait écrit dans plusieurs conversations. Futurlog avait répondu (« colisée, je demande le retour »), l'e-mail qui le disait attendait, et le service en
