@@ -43,5 +43,16 @@ describe('colis non retiré : preuve par le relevé des retours', () => {
       ['Bonjour, où est mon colis ? Merci de votre réponse.', {}],
       [OUI, { mixed: true }], [OUI, { pieces: 1 }], [OUI, { intention: 'retractation' }], [OUI, { levees: ['plainte'] }],
     ] as const) assert.equal(lu(t, p as never), false, `${t} ${JSON.stringify(p)}`);
+    // Relecture du 2026-12-29 : T181 dit « pas retiré à temps » et fait payer la réexpédition ; jamais à une cliente qui dit que ce n'est pas de son fait.
+    for (const t of [
+      'Bonjour, mon colis a été renvoyé à l\'expéditeur alors que je n\'ai jamais reçu de notification. Pouvez-vous me le renvoyer ?',
+      'Bonjour, mon colis a été renvoyé à l\'expéditeur, je n\'ai pas été prévenue. Pouvez-vous me le renvoyer ?',
+      'Bonjour, mon colis est retourné à l\'expéditeur, le point relais était fermé toute la semaine.',
+      'Bonjour, mon colis a été renvoyé à l\'expéditeur car il était endommagé, que faire ?',
+      'Bonjour, le point relais m\'a refusé le colis, il est renvoyé à l\'expéditeur, ce n\'est pas de ma faute.',
+      'Bonjour, mon colis a été renvoyé à l\'expéditeur au bout de deux jours seulement, je n\'ai pas pu le récupérer.',
+      'Bonjour, mon colis a été renvoyé à l\'expéditeur suite à une erreur du transporteur.',
+      'Bonjour, mon colis a été renvoyé à l\'expéditeur, le point relais était complet.',
+    ]) assert.equal(lu(t), false, t);
   });
 });
