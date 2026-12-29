@@ -1,7 +1,7 @@
 // CHOIX-CLIENTE-1225 : règle pure. Mutants visés : négation ignorée, question oubliée, deux solutions nommées, article deviné entre deux.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PROPOSITION_CHOIX, articleNomme, choixDeLaCliente, choixPropose, souhaitDeLaCliente } from './choix-cliente.ts';
+import { PROPOSITION_CHOIX, articleNomme, choixDeLaCliente, choixDeReexpedition, choixPropose, souhaitDeLaCliente } from './choix-cliente.ts';
 
 const LIGNES = [
   { titre: 'Noemi - Innovate Cysteamine Lash Lift - Step 1x2 - Duo Pack', sku: 'NOEMDUO1', quantite: 1 },
@@ -32,5 +32,24 @@ describe('choix de la cliente : renvoi ou remboursement', () => {
     assert.equal(articleNomme(LIGNES, 'il manque un produit'), null);
     assert.equal(articleNomme(LIGNES.slice(0, 1), 'peu importe'), 0);
     assert.equal(articleNomme(null, 'patchs'), null);
+  });
+});
+
+describe('CHOIX-REEXPEDITION-1229 (947) : colis revenu, la cliente choisit', () => {
+  const EQUIPE = 'Votre commande nous a bien été retournée à l\'entrepôt. Nous pouvons tout à fait vous la renvoyer. Merci de nous indiquer l\'option souhaitée : • Envoi en point relais : 5,99 € • Envoi à domicile : 7,99 €';
+  const T181 = 'Deux solutions sont possibles : une réexpédition, à régler d’avance : 5,99 € en point relais Mondial Relay ou 7,99 € à domicile ; un remboursement de vos produits. Merci de nous indiquer l’option choisie.';
+  it('une seule option nommée : son choix', () => {
+    for (const propose of [EQUIPE, T181]) {
+      assert.equal(choixDeReexpedition(propose, 'Bonjour, je souhaite une livraison à domicile. 12 rue des Lilas. Je vous remercie.'), 'domicile');
+      assert.equal(choixDeReexpedition(propose, 'En point relais s\'il vous plaît, merci'), 'relais');
+    }
+    assert.equal(choixDeReexpedition(T181, 'Je préfère le remboursement, merci.'), 'remboursement');
+  });
+  it('rien de proposé, deux options, une question ou un doute : une personne lit', () => {
+    for (const [n, t] of [
+      [null, 'À domicile, merci'], ['Nous vérifions votre demande.', 'À domicile, merci'], ['Votre colis vous attend au point relais.', 'Livraison à domicile, merci'],
+      [EQUIPE, 'À domicile ou en point relais, comme vous voulez'], [EQUIPE, 'Est-ce possible à domicile sans frais ?'], [EQUIPE, 'Je ne veux pas payer pour une livraison à domicile'],
+      [EQUIPE, 'Merci pour votre réponse, bonne journée'],
+    ] as const) assert.equal(choixDeReexpedition(n, t), null, t);
   });
 });

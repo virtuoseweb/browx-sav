@@ -865,6 +865,28 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.match(i.m.envoyes[0]!.texte, /n’ayant pas été retiré[\s\S]*5,99 €/);
   });
 
+  // CHOIX-REEXPEDITION-1229 (947) : l'équipe propose le renvoi du colis revenu, la cliente choisit ; l'IA ajoutait « le remboursement se fait après la réception ».
+  it('32 sexies. réexpédition choisie : son choix est pris en compte et revient à l\'équipe ; ni retour ni remboursement ne sont donnés à l\'IA', async () => {
+    const cas = async (offre: string, texte: string) => jouer({
+      ...QUAND, textes: [texte], sortie: { intention: 'modification' as const, passages: [texte] }, redaction: redige('Merci pour votre message. Nous prenons bien en compte votre choix, notre équipe le valide.', { faits_cites: ['choix_recu'] }),
+      prefixe: (m: Monde, fil: string, cliente: string): void => {
+        conversation(PREMIER)(m, fil, cliente);
+        m.ecrireMessage(fil, { ...message({ id: `${fil}e1`, de: BOITE, date: new Date(Date.now() - 80_000_000), texte: offre, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+      },
+      avant: async (hh) => {
+        await hh.sql`delete from retours_futurlog`;
+        await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, lignes, premiere_vue, vu_le) values ('#28746', now() - interval '9 days', 200, '[]', now(), ${creneauSuivant(new Date(), 11).toISOString()})`;
+      },
+    });
+    const OFFRE = 'Bonjour, votre commande nous a bien été retournée à l\'entrepôt. Nous pouvons vous la renvoyer. Merci de nous indiquer votre option : envoi en point relais : 5,99 € ; envoi à domicile : 7,99 €. Myriam';
+    const choix = await cas(OFFRE, 'Bonjour, je souhaite une livraison à domicile. Je vous remercie.');
+    assert.match(faitsDonnes(choix), /- choix_recu : /, JSON.stringify(choix.comptes));
+    assert.doesNotMatch(faitsDonnes(choix), /- (?:retour|remboursement)/);
+    assert.deepEqual([choix.m.envoyes.length, choix.aTraiter], [1, 1], JSON.stringify(choix.comptes));
+    const question = await cas(OFFRE, 'Bonjour, avez-vous des nouvelles de mon colis ? Merci');
+    assert.doesNotMatch(faitsDonnes(question), /- (?:choix_recu|retour_en_route) : /, 'l\'équipe a dit le colis revenu : le relevé en retard ne la contredit pas');
+  });
+
   // PROMESSE-EQUIPE-1224 (890) : ce que l'équipe a promis fait foi, étape comprise.
   it('32 ter. remboursement déjà promis : dès l\'expédition, jamais soumis à la réception ; après réception, l\'étape de l\'équipe est rappelée', async () => {
     const ENVOI = 'Nous vérifions votre envoi pour donner suite au remboursement prévu.', ETAPE = 'Votre remboursement est prévu une fois votre retour reçu.';

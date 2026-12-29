@@ -33,6 +33,20 @@ export function choixDeLaCliente(notreDernier: string | null, texte: string): Ch
   const s = [...solutions(t)];
   return s.length === 1 && !DOUTE.test(t) && t.trim().split(' ').length <= 60 ? s[0]! : null;
 }
+// CHOIX-REEXPEDITION-1229 (demande 947) : l'équipe, ou T181, a proposé à une cliente dont le colis est revenu la réexpédition en point relais ou à domicile, parfois le remboursement.
+// Sa réponse en nomme une seule : c'est son choix, l'équipe l'organise. Aucune fiche n'en est tirée (décision 29 : le choix revient à l'équipe). Une question ou un doute : null.
+export type ChoixReexpedition = 'domicile' | 'relais' | 'remboursement';
+export function choixDeReexpedition(notreDernier: string | null, texte: string): ChoixReexpedition | null {
+  if (notreDernier === null || texte.includes('?')) return null;
+  const n = mots(notreDernier), t = mots(texte);
+  if (!/ (?:reexpedi\w*|renvoyer|renvoi) /.test(n) || !/ domicile /.test(n) || !/ (?:point relais|point de retrait) /.test(n)) return null;
+  const nommes: ChoixReexpedition[] = [
+    ...(/ (?:a domicile|domicile|chez moi) /.test(t) ? ['domicile' as const] : []),
+    ...(/ (?:points? relais|relais|point de retrait|locker|mondial relay) /.test(t) ? ['relais' as const] : []),
+    ...(/ rembours\w* /.test(t) ? ['remboursement' as const] : []),
+  ];
+  return nommes.length === 1 && !DOUTE.test(t) && t.trim().split(' ').length <= 60 ? nommes[0]! : null;
+}
 // Dès son premier message : « merci de me renvoyer l'article manquant ». Une seule solution nommée, demandée, sans doute.
 const DEMANDE = / (?:merci de|pouvez vous|pourriez vous|je (?:souhaite|voudrais|veux|prefere|demande|souhaiterais|prefererais)|j aimerais|quiero|quisiera|please) /;
 export function souhaitDeLaCliente(texte: string): Choix | null {
