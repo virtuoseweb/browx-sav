@@ -87,7 +87,7 @@ set -u
 # DOCUMENTS-EQUIPE-1228 : fichier neuf jobs/documents-equipe.test.ts 7 (fichier libre, guide et document de la liste, du clic à l'envoi ; pièce ajoutée dans Gmail refusée) ; MIN_TOTAL 2744 + 7 = 2751.
 # RENVOI-ARTICLES-1228 : fichier neuf store/brouillons-renvoi.test.ts 4 ; jobs/gestes-executeur.test.ts 119 (+7), application/lib/droits-geste.spec.ts 16 (+3), store/gestes.test.ts 33 (+1) ; MIN_TOTAL 2751 + 15 = 2766 (fichiers ciblés, suite complète non rejouée).
 # Alertes du renvoi au clic (RENVOI-ARTICLES-1228) : application/lib/droits-geste.spec.ts 17 (+1) ; MIN_TOTAL 2766 + 1 = 2767.
-MIN_TOTAL=2767
+MIN_TOTAL=2774
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -271,6 +271,7 @@ plancher_de() {
     store/spam.test.ts) echo 2 ;;
     store/tickets-commande.test.ts) echo 4 ;;
     jobs/parcours/suite-portail.test.ts) echo 9 ;;
+    jobs/parcours/une-reponse-par-demande.test.ts) echo 7 ;;
     store/suivi-reclamation.test.ts) echo 15 ;;
     store/traitement.test.ts) echo 14 ;;
     store/validations.test.ts) echo 20 ;;
