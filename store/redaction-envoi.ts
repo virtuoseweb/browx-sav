@@ -4,8 +4,9 @@
 //  - `redaction_envoi` et `redaction_envoi_max_jour` relus (illisibles : fermé, aucun envoi) ;
 //  - planification sous verrou du jour, comme store/connaissance.ts planifierLigneBase : `plafond` au-delà du plafond du jour, null si la rédaction a
 //    déjà sa ligne ou que le fil a déjà une ligne `REDACTION` non reprenable.
-import { and, eq, sql } from 'drizzle-orm';
-import { CODE_REDACTION, FICHIER_REDACTION } from '../core/redaction.ts';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { CODE_REDACTION, FICHIER_REDACTION, remplacable } from '../core/redaction.ts';
+import type { MessageDuTicket } from '../core/suite-portail.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { blocGenerales } from '../core/connaissance-reponse.ts';
 import { fichesGeneralesConnues } from './connaissance.ts';
@@ -14,7 +15,7 @@ import type { Db, LigneEnvoi } from './db.ts';
 import { lireReglagesRedaction } from './redactions.ts';
 import { closEnSql } from './dossiers.ts';
 import { redactions } from './schema-redaction.ts';
-import { dossiers } from './schema.ts';
+import { dossiers, envois } from './schema.ts';
 
 const VERROU_REDACTION_JOUR = 'browx-sav:redaction-envoi-jour';
 const colonnes = { id: redactions.id, filId: redactions.filId, issue: redactions.issue, juge: redactions.juge, jugeCodes: redactions.jugeCodes, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites, intention: redactions.intention };
@@ -47,13 +48,28 @@ export async function redactionsPlanifieesDuJour(db: Pick<Db, 'execute'>, mainte
   return n?.n ?? 0;
 }
 
-// `code` : `REDACTION`, ou `REDACTION:<id>` pour une reprise (core/redaction.ts codeRedactionDe).
-export async function planifierLigneRedaction(db: Db, l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, maintenant: Date, code: string = CODE_REDACTION): Promise<number | 'plafond' | null> {
+// UNE-REPONSE-PAR-DEMANDE-1229 (demande 934) : réponses de l'IA encore en attente dans les conversations que la nouvelle a relues, même cliente et même commande : annulées
+// dans la transaction qui programme la nouvelle, sans exception (la nouvelle répond). Une ligne déjà prise par un passage (`prevu`) n'est jamais touchée.
+export const DETAIL_REMPLACEE = 'remplacee_par_recente';
+async function remplacerAnciennes(tx: Pick<Db, 'select' | 'update'>, id: number, l: Pick<LigneEnvoi, 'demandeurHache' | 'commande'> & { redactionId: number }, relues: readonly string[]): Promise<void> {
+  if (relues.length === 0 || l.demandeurHache == null || l.commande == null) return;
+  const neuve = await lireRedactionParId(tx, l.redactionId);
+  if (neuve === null) return;
+  const lignes = await tx.select({ id: envois.id, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites }).from(envois)
+    .innerJoin(redactions, eq(redactions.id, envois.redactionId))
+    .where(and(ne(envois.id, id), eq(envois.statut, 'planifie'), inArray(envois.filId, [...relues]), eq(envois.demandeurHache, l.demandeurHache), eq(envois.commande, l.commande)));
+  const ids = lignes.filter((x) => remplacable(x, neuve)).map((x) => x.id);
+  if (ids.length > 0) await tx.update(envois).set({ statut: 'annule', detail: DETAIL_REMPLACEE }).where(and(inArray(envois.id, ids), eq(envois.statut, 'planifie')));
+}
+
+// `code` : `REDACTION`, ou `REDACTION:<id>` pour une reprise (core/redaction.ts codeRedactionDe). `relues` : autres conversations relues par cette rédaction (filsRelusDe).
+export async function planifierLigneRedaction(db: Db, l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, maintenant: Date, code: string = CODE_REDACTION, relues: readonly string[] = []): Promise<number | 'plafond' | null> {
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${VERROU_REDACTION_JOUR}))`);
       if ((await redactionsPlanifieesDuJour(tx, maintenant)) >= plafondJour) return 'plafond' as const;
       const [r] = await requetePlanifierEnvoi(tx, { ...l, codeMessage: code as LigneEnvoi['codeMessage'], modele: FICHIER_REDACTION });
+      if (r !== undefined) await remplacerAnciennes(tx, r.id, l, relues);
       return r?.id ?? null;
     });
   } catch (e) {
@@ -118,4 +134,29 @@ export async function ticketsASuivre(db: Pick<Db, 'execute'>, maintenant: Date):
     par.set(l.ticket, t);
   }
   return [...par.values()];
+}
+
+// UNE-REPONSE-PAR-DEMANDE-1229 (demande 934 : « le service lui a préparé deux e-mails […] c'est un défaut à corriger ») : ce qu'une réponse doit savoir de la même demande
+// (même cliente, même commande, dossier ouvert), quand la cliente écrit de nouveau. `fils` : ses autres conversations, celles où une réponse attend d'abord. `tickets` :
+// les messages récents de Futurlog sur les tickets de ce dossier ; l'appelant écarte ce que la cliente a déjà lu et trie le texte (core/suite-portail.ts).
+export interface DemandeOuverte { fils: string[]; tickets: { ticket: string; commande: string | null; nonRecu: boolean; messages: MessageDuTicket[] }[] }
+export async function demandeOuverte(db: Pick<Db, 'execute'>, q: { hache: string; commande: string; filId: string; depuis: Date; limite: number }, maintenant: Date): Promise<DemandeOuverte> {
+  const memeDemande = sql`${dossiers.demandeurHache} = ${q.hache} and ${dossiers.commande} = ${q.commande} and not ${closEnSql(maintenant)}`;
+  const autres = await db.execute(sql`select x.id as id from ${dossiers} join dossiers_fils df on df.dossier_id = ${dossiers.id} join fils x on x.id = df.fil_id
+    where ${memeDemande} and x.id <> ${q.filId} and x.dernier_message_le >= ${q.depuis.toISOString()}::timestamptz
+    group by x.id, x.dernier_message_le
+    order by exists (select 1 from envois e where e.fil_id = x.id and e.statut = 'planifie') desc, x.dernier_message_le desc, x.id desc limit ${q.limite}`) as unknown as { id: string }[];
+  const depuisTicket = new Date(Math.max(SUITE_PORTAIL_DEPUIS.getTime(), maintenant.getTime() - SUITE_PORTAIL_JOURS * 24 * 3600_000));
+  const lignes = await db.execute(sql`select p.ticket_futurlog as ticket, p.commande as commande, m.message_id as id, m.le as le, m.texte as texte,
+      (coalesce(${dossiers.flux}, '') = 'flux_4' or exists (select 1 from decisions d join dossiers_fils df on df.fil_id = d.fil_id where df.dossier_id = p.dossier_id and 'livre_non_recu' in (d.intention_a, d.intention_b))) as "nonRecu"
+    from messages_portail m join tickets_portail p on p.ticket_futurlog = m.ticket_futurlog join ${dossiers} on ${dossiers.id} = p.dossier_id
+    where ${memeDemande} and m.auteur = 'futurlog' and m.le >= ${depuisTicket.toISOString()}::timestamptz
+    order by p.ticket_futurlog, m.le, m.message_id`) as unknown as { ticket: string; commande: string | null; id: string; le: string | Date; texte: string; nonRecu: boolean }[];
+  const par = new Map<string, DemandeOuverte['tickets'][number]>();
+  for (const l of lignes) {
+    const t = par.get(l.ticket) ?? { ticket: l.ticket, commande: l.commande, nonRecu: l.nonRecu, messages: [] };
+    t.messages.push({ id: l.id, le: new Date(l.le), texte: l.texte });
+    par.set(l.ticket, t);
+  }
+  return { fils: autres.map((x) => x.id), tickets: [...par.values()] };
 }

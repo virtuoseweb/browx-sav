@@ -2297,3 +2297,16 @@ Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L
 - **Colis déjà prêt** (`RETOUR-COLIS-PRET-1228`) : l'idée de demander à Futurlog de « bloquer le colis » est abandonnée. Sur chaque ticket retrouvé (113329, 112719, 106337, 100541, 99693, 99519), Futurlog répond qu'une commande colisée ne s'annule plus et
   propose son retour. La demande donne donc la fiche « retour » (F9 puis T180), **toujours à confirmer** : l'équipe préfère parfois laisser partir le colis (113329). Le remboursement garde son propre réglage.
 - Vérifié en lecture : les 13 commandes annulées par Futurlog et encore au relevé sont toutes à l'état 6 sans colis ; la suite dans Shopify a donc son signal. Aucun réglage n'est changé par ce lot.
+
+## Une seule réponse par demande, bien informée (`UNE-REPONSE-PAR-DEMANDE-1229`, 2026-12-29, Simon : « oui corrige »)
+
+Demande 934 : la cliente avait écrit dans plusieurs conversations. Futurlog avait répondu (« colisée, je demande le retour »), l'e-mail qui le disait attendait, et le service en
+avait préparé un second, qui ne le savait pas. La garde de l'envoi n'aurait laissé partir que le premier, mais l'autre revenait à l'équipe pour rien.
+
+- Quand une cliente réécrit pour la même commande, l'IA lit ses deux autres conversations les plus utiles et la réponse de Futurlog que personne ne lui a encore dite. L'e-mail de la
+  commande, relu dans Shopify, doit être celui de la conversation.
+- La réponse la plus récente remplace celle qui attendait (`remplacee_par_recente`), dans la même transaction, sans exception. Jamais si l'ancienne portait un document, un ticket, un
+  choix ou un texte fixe ; une nouvelle de Futurlog ne cède qu'à un texte qui la dit, retour compris. Sinon l'ancienne part, et la nouvelle est annulée comme avant.
+- Une cliente qui vient de recevoir une réponse du service dans une autre conversation de la demande n'en reçoit pas une seconde au même passage.
+- `SYSTEME_JUGE` est inchangé. Essai du vrai modèle sur un cas fictif calqué sur 934, dix fois : la nouvelle et le retour sont dits 7 fois ; les 3 autres, l'ancienne réponse part.
+- Un passage envoie d'abord ce qui est dû, puis décide : deux réponses n'attendent ensemble que si le passage tourne hors de la fenêtre d'envoi (10 h 30 à 20 h 30) ou disjoncteur ouvert.

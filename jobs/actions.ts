@@ -461,7 +461,7 @@ export interface DepotRedactionEnvoi {
   reglages(): Promise<{ ouvert: boolean; maxJour: number }>;
   relire(id: number): Promise<LigneRedactionLue | null>;
   // Ligne `REDACTION` (store/redaction-envoi.ts planifierLigneRedaction) : sous verrou, `plafond` au-delà du plafond du jour, null si déjà planifiée.
-  planifier(l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, code?: string): Promise<number | 'plafond' | null>;
+  planifier(l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, code?: string, relues?: readonly string[]): Promise<number | 'plafond' | null>; // `relues` : UNE-REPONSE-PAR-DEMANDE-1229
 }
 
 // --- Gestes de H12 b (lot D) ---
@@ -1320,7 +1320,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     let id: number | 'plafond' | null;
     try {
-      id = await rd.planifier(ligne, r.maxJour, codeRedactionDe(l));
+      id = await rd.planifier(ligne, r.maxJour, codeRedactionDe(l), filsRelusDe(l));
     } catch (e) {
       await auMieux(lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'planification_en_echec', demandeurHache: c.demandeurHache }));
       throw e;
@@ -4205,7 +4205,7 @@ export function depotRedactionEnvoiReel(db: Db): DepotRedactionEnvoi {
   return {
     reglages: () => reglagesRedactionEnvoi(db),
     relire: (id) => lireRedactionParId(db, id),
-    planifier: (l, plafondJour, code) => planifierLigneRedaction(db, l, plafondJour, new Date(), code),
+    planifier: (l, plafondJour, code, relues) => planifierLigneRedaction(db, l, plafondJour, new Date(), code, relues),
   };
 }
 

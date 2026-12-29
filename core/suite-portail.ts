@@ -56,6 +56,12 @@ export const ditNonRecu = (texte: string): boolean => lireLexiques(texte).famill
 const DITE = /\b(?:va (?:bien )?partir|doit (?:bien )?partir|en entrepot|repart\w*|poursui\w*|retrouve\w*|pris en charge)\b/;
 export const ditUneNouvelle = (gabarit: string): boolean => phrases(gabarit).some((x) => /\blogisticien\b/.test(x) && (NOUVELLE.test(x) || DITE.test(x)));
 
+// UNE-REPONSE-PAR-DEMANDE-1229 : de même, et un retour demandé (dans la réponse de Futurlog, ou dans le texte que celui-ci remplacerait) n'est pas oublié : « votre commande est
+// colisée » seul laisse croire qu'elle part (essai sur un cas fictif calqué sur la demande 934 : oublié 6 fois sur 8 au premier jet).
+const RETOUR = /\bretours?\b/;
+export const nouvelleDite = (gabarit: string, nouvelle: string): boolean => ditUneNouvelle(gabarit)
+  && (!RETOUR.test(plier(nouvelle)) || phrases(gabarit).some((x) => /\blogisticien\b/.test(x) && RETOUR.test(x)));
+
 // Ce qu'une suite peut dire d'un ticket : ses nouvelles dans l'ordre, et la clé de la plus récente (une seule suite par nouvelle). Si le dernier message de Futurlog
 // attend l'équipe ou parle d'argent, rien : une personne répond d'abord, même après une nouvelle.
 export interface MessageDuTicket { id: string; le: Date; texte: string }

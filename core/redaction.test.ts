@@ -12,7 +12,7 @@ import { PRICES } from './prix-claude.ts';
 import {
   APPRIS_PAR_INTENTION_MAX, apprenable, controlerRedaction, deciderNaissance, empreinteGabarit, estCodeAppris, exclusionRedaction, faitsDisponibles, ficheApprise,
   francais, jaccard, MODELE_JUGE_REDACTION, MODELE_REDACTION, rediger, socleDe, verdictDuJuge, compteurRedaction, traiterRedaction, PLAFOND_REDACTION_PASSAGE,
-  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION,
+  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION, attenteRepetee, remplacable, EN_TETE_MEME_DEMANDE, GABARIT_COMPLEMENT, PREFIXE_LIVRAISON, GABARIT_JUSTIFICATIFS,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
 import type { ControleRedaction, DemandeRedaction, DepotRedaction, FaitRedaction, ModeleConnu } from './redaction.ts';
@@ -1065,5 +1065,38 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     assert.equal(remboursementChoisi('Équipe : Nous ne pouvons pas procéder au remboursement, seulement à un échange. Que souhaitez-vous ?', 'Je souhaite le remboursement'), false, 'remboursement refusé');
     for (const x of ['toujours aucun remboursement reçu', 'j\'attends le remboursement', 'je n\'ai rien reçu du remboursement']) assert.equal(remboursementChoisi(q, x), false, x);
     assert.equal(dire('Merci pour votre réponse. Nous prenons bien en compte votre choix du remboursement.', 'remboursement_choisi').issue, 'ok');
+  });
+});
+
+describe('UNE-REPONSE-PAR-DEMANDE-1229 : une seule réponse par demande, bien informée (demande 934)', () => {
+  const DITE = 'Notre logisticien nous indique que votre commande est colisée et qu\'il demande le retour du colis. Nous vérifions la suite à donner à votre demande.';
+  const SANS_RETOUR = 'Notre logisticien nous indique que votre commande est colisée. Nous étudions votre demande.';
+  const VAGUE = 'Nous étudions votre demande de remboursement.';
+  const suite = { versionOmbre: 'reprise-futurlog-p114150-1', gabarit: DITE, faitsCites: [] };
+  it('la réponse qui dit une nouvelle de Futurlog ne cède qu\'à un texte qui la dit, retour compris', () => {
+    assert.equal(remplacable(suite, { gabarit: DITE }), true);
+    assert.equal(remplacable(suite, { gabarit: SANS_RETOUR }), false);
+    assert.equal(remplacable(suite, { gabarit: VAGUE }), false);
+    assert.equal(remplacable({ ...suite, gabarit: SANS_RETOUR }, { gabarit: SANS_RETOUR }), true);
+    assert.equal(remplacable(suite, { gabarit: null }), false);
+  });
+  it('une réponse d\'attente cède ; un document, un ticket, un choix ou un texte fixe, jamais', () => {
+    const attente = { versionOmbre: 'passage-1', gabarit: VAGUE, faitsCites: ['commande_connue'] };
+    assert.equal(remplacable(attente, { gabarit: VAGUE }), true);
+    for (const fait of ['attestation_jointe', 'justificatifs_joints', 'ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_propose', 'choix_recu']) assert.equal(remplacable({ ...attente, faitsCites: [fait] }, { gabarit: DITE }), false, fait);
+    assert.equal(remplacable({ ...attente, versionOmbre: `${PREFIXE_LIVRAISON}12` }, { gabarit: DITE }), false);
+    assert.equal(remplacable({ ...attente, gabarit: GABARIT_JUSTIFICATIFS }, { gabarit: DITE }), false);
+  });
+  it('dire la nouvelle n\'est pas une attente répétée ; sans elle, si', () => {
+    const echanges = `${EN_TETE_MEME_DEMANDE}\n\nCliente : Annulez ma commande.\n\nService : Nous étudions votre demande d'annulation.\n\nLogisticien : Commande colisée, je demande le retour.`;
+    assert.equal(attenteRepetee({ gabarit: DITE, faitsCites: [] }, echanges), false);
+    assert.equal(attenteRepetee({ gabarit: VAGUE, faitsCites: [] }, echanges), true);
+  });
+  it('contrôle : l\'état se dit rapporté au logisticien ; annoncer une démarche reste refusé sans ticket', () => {
+    const c = (corps: string, rapport: boolean) => controlerRedaction({ corps, acte: 'information', faitsCites: [], disponibles: ['commande_identifiee'], noms: [], ...(rapport ? { rapport: true } : {}) }).issue;
+    const rapporte = 'Notre logisticien nous indique que votre colis est de nouveau expédié vers vous.';
+    assert.equal(c(rapporte, true), 'ok');
+    assert.equal(c(rapporte, false), 'etat_non_etaye');
+    assert.notEqual(c('Nous demandons à notre logisticien le retour de votre colis.', true), 'ok');
   });
 });

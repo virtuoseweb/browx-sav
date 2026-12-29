@@ -641,9 +641,9 @@ const derniersPassages = new WeakMap<Monde, Date>();
 export interface IssuePassage { code: number; passageId: number | null; journal: string[] }
 
 // Passage par le vrai `main` : planifié (GITHUB_EVENT_NAME=schedule), ou lancé (`--mode fil|manuels`). La sortie console est gardée, jamais affichée.
-export async function passer(h: BaseHarnais, m: Monde, o: { mode: 'planifie' | 'fil' | 'manuels'; fil?: string } = { mode: 'planifie' }): Promise<IssuePassage> {
+export async function passer(h: BaseHarnais, m: Monde, o: { mode: 'planifie' | 'fil' | 'manuels' | 'courant'; fil?: string } = { mode: 'planifie' }): Promise<IssuePassage> {
   const env = envFactice(o.mode === 'planifie' ? { GITHUB_EVENT_NAME: 'schedule' } : {});
-  const argv = o.mode === 'planifie' ? [] : o.mode === 'fil' ? ['--mode', 'fil', '--fil', o.fil ?? ''] : ['--mode', 'manuels'];
+  const argv = o.mode === 'planifie' ? [] : o.mode === 'fil' ? ['--mode', 'fil', '--fil', o.fil ?? ''] : ['--mode', o.mode];
   const avant = (await h.sql`select coalesce(max(id), 0)::int as id from passages`)[0]!.id as number;
   const journal: string[] = [];
   m.debutsPassage.push(m.journalAppels.at(-1)?.n ?? 0);
