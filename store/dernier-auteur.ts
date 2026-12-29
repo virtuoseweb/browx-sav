@@ -12,7 +12,8 @@ import { dossiers, dossiersFils, envois, envoisManuels, fils } from './schema.ts
 import type { AuteurMessage } from './schema.ts';
 
 // Fils relus en plus de la liste, par passage, et toujours dans le plafond de lecture du passage (jobs/passage.ts).
-export const RELECTURE_MAX = 10;
+// 10 jusqu'au 2026-12-29 : après une nuit où l'équipe avait répondu à de nombreuses clientes, 24 fils attendaient et 16 demandes déjà répondues restaient « À vous de répondre ».
+export const RELECTURE_MAX = 60;
 // Fenêtre de la liste `in:sent`, indépendante du curseur : un fil laissé au-delà de RELECTURE_MAX est encore listé aux passages suivants.
 export const RELECTURE_JOURS = 7;
 
