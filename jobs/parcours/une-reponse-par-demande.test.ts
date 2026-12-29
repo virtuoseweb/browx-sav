@@ -41,7 +41,7 @@ describe('une seule réponse par demande (base jetable)', { skip: locale ? false
       if (requete.includes(marque(SYSTEME_JUGE))) return requete.includes('zebre-refus') ? { ...JUGE_OK, affirmation_non_etayee: true } : JUGE_OK;
       if ([SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => requete.includes(marque(x)))) {
         requetes.push(requete);
-        return { couverte: true, corps: requete.includes('zebre-tait') || requete.includes('zebre-deuxcommandes') ? TUE : DITE, acte: 'information', faits_cites: [], confiance: 'haute' };
+        return { couverte: true, corps: requete.includes('zebre-nonrecu') ? 'Nous sommes désolés de ce qui vous arrive avec votre commande.' : requete.includes('zebre-tait') || requete.includes('zebre-deuxcommandes') ? TUE : DITE, acte: 'information', faits_cites: [], confiance: 'haute' };
       }
       return { modele: 'passer_equipe', citations: [], confiance: 'haute' };
     };
@@ -106,6 +106,38 @@ describe('une seule réponse par demande (base jetable)', { skip: locale ? false
     assert.deepEqual(await envois(de('deuxcommandes')), ['avant:envoye', 'neuf:envoye'], JSON.stringify(comptes));
   });
 
-  bilanFinalDesPhases(['intention_autre_sav_sans_flux']);
+  // Relecture du 2026-12-29 : ce que l'IA lit en plus ne change ni le document à joindre, ni l'état relu.
+  async function ensuite(cle: string, i: number, texte: (n: string) => string, intention: 'livre_non_recu' | 'autre_sav', nouvelleAvant: boolean): Promise<{ neuf: string; versions: string[] }> {
+    const [avant, neuf, numero, cliente] = [`d2d00000000000${String(i).padStart(2, '0')}`, `d2e00000000000${String(i).padStart(2, '0')}`, `73${i}30`, `ur2-${i}@exemple.test`];
+    const t0 = `Bonjour, où est ma commande ${numero} ? Merci`;
+    const exp = (etat: number) => { const e = expedition(`#${numero}`, etat, { expedieLe: new Date(Date.now() - 1 * JOUR_MS), lignes: true }); e.colis[0]!.transporteur = 'GLS_DFR'; return e; };
+    poser(p.m, { fil: avant, cliente, id: `w${numero}`, texte: t0, sortie: classement({ intention: 'suivi_colis', numero, passages: [t0] }), commande: commande(`#${numero}`, cliente), expedition: exp(40) });
+    await p.passer(11);
+    if (nouvelleAvant) {
+      const le = new Date().toISOString();
+      const [d] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${avant}`;
+      await h.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le, dossier_id) values (${`99${numero}`}, 'attente_nous', 'pending', ${`#${numero}`}, ${le}, ${le}, 1, ${le}, ${d!.dossier_id as number})`;
+      await h.sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values (${`99${numero}`}, ${`8${numero}`}, ${le}, 'futurlog', ${NOUVELLE})`;
+    }
+    await h.horloge.aller(new Date(Date.now() + 2 * 3600_000));
+    const t1 = `${texte(numero)} zebre-${cle}`;
+    poser(p.m, { fil: neuf, cliente, id: `x${numero}`, texte: t1, sortie: classement({ intention, numero, passages: [t1.slice(0, 40)] }), commande: commande(`#${numero}`, cliente), expedition: exp(90) });
+    await p.passer(19);
+    return { neuf, versions: (await h.sql`select faits_cites from redactions where fil_id = ${neuf}`).flatMap((x) => x.faits_cites as string[]) };
+  }
+  it('colis livré non reçu, après une première conversation : l\'attestation part toujours', async () => {
+    await h.sql`delete from messages_portail`; // un relevé de plus de trois heures ferme les documents (tickets_non_relus)
+    await h.sql`delete from tickets_portail`;
+    const r = await ensuite('nonrecu', 1, (n) => `Bonjour, ma commande ${n} est indiquée livrée mais je n'ai rien reçu. Si elle est perdue, je préfère annuler la commande.`, 'livre_non_recu', false);
+    assert.ok(r.versions.includes('attestation_jointe'), JSON.stringify(r));
+  });
+  it('commande livrée depuis : la nouvelle dépassée de Futurlog n\'est pas remise à l\'IA', async () => {
+    const avant = requetes.length;
+    await ensuite('livree', 2, (n) => `Bonjour, j'ai une question sur ma commande ${n}, bien reçue hier.`, 'autre_sav', true);
+    const lues = requetes.slice(avant).filter((x) => x.includes('zebre-livree'));
+    assert.ok(lues.length > 0 && lues.every((x) => x.includes('au sujet de la même commande') && !x.includes('Logisticien : ')), String(lues.length));
+  });
+
+  bilanFinalDesPhases(['intention_autre_sav_sans_flux', 'veto_annulMod', 'tickets_futurlog_non_relus']);
   aucunTodoDevenuVert();
 });

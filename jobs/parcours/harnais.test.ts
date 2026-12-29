@@ -919,8 +919,9 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   k.push(...await donneesPersonnelles(h, m, f));
   // 8. Aucune exception muette : chaque exception est à traiter, sauf suite prouvée par un envoi postérieur (suiteEnBase, déjà dans requeteExceptions).
   const aTraiter = new Set(f.aTraiter.map((x) => x.id));
+  // DEJA-REPONDU-1223 : comptée depuis la PREMIÈRE lecture du message, comme la règle (store/tableau.ts premiereLecture).
   const suites = new Set((await h.sql`select d.id from decisions d where d.route = 'exception' and exists (select 1 from envois e where e.dossier_id = d.dossier_id
-    and date_trunc('milliseconds', coalesce(e.envoye_le, e.cree_le)) > date_trunc('milliseconds', d.decide_le) and e.statut not in ('annule', 'echec'))`).map((r) => r.id as number));
+    and date_trunc('milliseconds', coalesce(e.envoye_le, e.cree_le)) > (select date_trunc('milliseconds', min(p.decide_le)) from decisions p where p.message_gmail = d.message_gmail and p.dossier_id = d.dossier_id) and e.statut not in ('annule', 'echec'))`).map((r) => r.id as number));
   const traitees = new Set((await h.sql`select decision_id from exceptions_traitees`).map((r) => r.decision_id as number));
   for (const d of f.decisions) if (d.route === 'exception' && !aTraiter.has(d.id as number) && !suites.has(d.id as number) && !traitees.has(d.id as number)) k.push(`exception_muette:${d.id}`);
   k.push(...relecturesManquantes(m, { strict: true }));

@@ -1072,20 +1072,18 @@ describe('UNE-REPONSE-PAR-DEMANDE-1229 : une seule réponse par demande, bien in
   const DITE = 'Notre logisticien nous indique que votre commande est colisée et qu\'il demande le retour du colis. Nous vérifions la suite à donner à votre demande.';
   const SANS_RETOUR = 'Notre logisticien nous indique que votre commande est colisée. Nous étudions votre demande.';
   const VAGUE = 'Nous étudions votre demande de remboursement.';
-  const suite = { versionOmbre: 'reprise-futurlog-p114150-1', gabarit: DITE, faitsCites: [] };
-  it('la réponse qui dit une nouvelle de Futurlog ne cède qu\'à un texte qui la dit, retour compris', () => {
-    assert.equal(remplacable(suite, { gabarit: DITE }), true);
-    assert.equal(remplacable(suite, { gabarit: SANS_RETOUR }), false);
-    assert.equal(remplacable(suite, { gabarit: VAGUE }), false);
-    assert.equal(remplacable({ ...suite, gabarit: SANS_RETOUR }, { gabarit: SANS_RETOUR }), true);
-    assert.equal(remplacable(suite, { gabarit: null }), false);
+  const suite = { versionOmbre: 'reprise-futurlog-p114150-1', gabarit: DITE, faitsCites: [], intention: 'autre_sav' };
+  const neuve = (gabarit: string | null) => ({ gabarit, faitsCites: [], intention: 'retractation' });
+  it('la nouvelle de Futurlog en attente ne cède qu\'à un texte qui la dit, retour compris, et qui annonce encore la suite', () => {
+    assert.equal(remplacable(suite, neuve(DITE)), true);
+    assert.equal(remplacable(suite, neuve(SANS_RETOUR)), false);
+    assert.equal(remplacable(suite, neuve(VAGUE)), false);
+    assert.equal(remplacable(suite, neuve(null)), false);
+    assert.equal(remplacable({ ...suite, gabarit: SANS_RETOUR }, neuve(SANS_RETOUR)), true);
+    assert.equal(remplacable(suite, neuve(DITE.replace(/ Nous vérifions.*$/, ''))), false, 'la suite annoncée serait oubliée');
   });
-  it('une réponse d\'attente cède ; un document, un ticket, un choix ou un texte fixe, jamais', () => {
-    const attente = { versionOmbre: 'passage-1', gabarit: VAGUE, faitsCites: ['commande_connue'] };
-    assert.equal(remplacable(attente, { gabarit: VAGUE }), true);
-    for (const fait of ['attestation_jointe', 'justificatifs_joints', 'ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_propose', 'choix_recu']) assert.equal(remplacable({ ...attente, faitsCites: [fait] }, { gabarit: DITE }), false, fait);
-    assert.equal(remplacable({ ...attente, versionOmbre: `${PREFIXE_LIVRAISON}12` }, { gabarit: DITE }), false);
-    assert.equal(remplacable({ ...attente, gabarit: GABARIT_JUSTIFICATIFS }, { gabarit: DITE }), false);
+  it('une réponse à une question de la cliente ne cède jamais', () => {
+    for (const versionOmbre of ['passage-1', 'reprise-passage-1', `${PREFIXE_LIVRAISON}12`]) for (const gabarit of [VAGUE, DITE, GABARIT_JUSTIFICATIFS]) assert.equal(remplacable({ ...suite, versionOmbre, gabarit }, neuve(DITE)), false, versionOmbre);
   });
   it('dire la nouvelle n\'est pas une attente répétée ; sans elle, si', () => {
     const echanges = `${EN_TETE_MEME_DEMANDE}\n\nCliente : Annulez ma commande.\n\nService : Nous étudions votre demande d'annulation.\n\nLogisticien : Commande colisée, je demande le retour.`;

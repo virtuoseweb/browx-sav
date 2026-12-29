@@ -2305,8 +2305,11 @@ avait préparé un second, qui ne le savait pas. La garde de l'envoi n'aurait la
 
 - Quand une cliente réécrit pour la même commande, l'IA lit ses deux autres conversations les plus utiles et la réponse de Futurlog que personne ne lui a encore dite. L'e-mail de la
   commande, relu dans Shopify, doit être celui de la conversation.
-- La réponse la plus récente remplace celle qui attendait (`remplacee_par_recente`), dans la même transaction, sans exception. Jamais si l'ancienne portait un document, un ticket, un
-  choix ou un texte fixe ; une nouvelle de Futurlog ne cède qu'à un texte qui la dit, retour compris. Sinon l'ancienne part, et la nouvelle est annulée comme avant.
-- Une cliente qui vient de recevoir une réponse du service dans une autre conversation de la demande n'en reçoit pas une seconde au même passage.
+- Cela change seulement ce que l'IA et la relecture lisent. Les faits, l'attestation ou les justificatifs à joindre et le ticket se décident comme avant.
+- La réponse la plus récente remplace la nouvelle de Futurlog qui attendait (`remplacee_par_recente`), dans la même transaction, si elle a relu cette conversation jusqu'à son dernier
+  message, si elle dit la nouvelle, retour compris, et si elle annonce encore la suite. Une réponse à une question de la cliente ne cède jamais : elle part la première, et l'autre
+  revient à l'équipe, comme avant.
+- Aucune nouvelle n'est remise si nous avons écrit à la cliente depuis, si la commande est livrée ou annulée, ou si la réponse la plus récente de Futurlog, même sur un autre ticket,
+  attend l'équipe ou parle d'argent.
 - `SYSTEME_JUGE` est inchangé. Essai du vrai modèle sur un cas fictif calqué sur 934, dix fois : la nouvelle et le retour sont dits 7 fois ; les 3 autres, l'ancienne réponse part.
 - Un passage envoie d'abord ce qui est dû, puis décide : deux réponses n'attendent ensemble que si le passage tourne hors de la fenêtre d'envoi (10 h 30 à 20 h 30) ou disjoncteur ouvert.

@@ -1032,7 +1032,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // UNE-REPONSE-PAR-DEMANDE-1229 (demande 934) : la cliente écrit de nouveau pour la même commande. Ses autres conversations de cette demande et la réponse de Futurlog que personne
   // ne lui a encore dite sont remises à l'IA, qui écrit une seule réponse informée ; celle qui attendait ailleurs lui cède (store/redaction-envoi.ts planifierLigneRedaction).
   // Seulement si l'e-mail de la commande, relu dans Shopify, est celui de la conversation : le ticket n'est rattaché que par le n° de commande. Null : rien de plus à savoir.
-  async function memeDemande(f: FilAnalyse, sortie: Readonly<Sortie>, echanges?: string): Promise<MemeDemande | null> {
+  async function memeDemande(f: FilAnalyse, sortie: Readonly<Sortie>, entree: Readonly<Entree>, echanges?: string): Promise<MemeDemande | null> {
     const numero = sortie.diagnostic.numeroRetenu;
     if (stockage.demandeOuverte === undefined || numero === null || !f.expediteur.authentifie || f.expediteur.replyToDifferent) return null;
     try {
@@ -1050,18 +1050,25 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const messages = autres.flatMap((x) => x.fil.messages).sort((x, y) => x.date - y.date);
       // Des échanges d'une autre commande gardent leur en-tête (ils ne disent rien de celle-ci) : seule la nouvelle de Futurlog s'y ajoute.
       const avant = echanges !== undefined && echangesAilleurs(echanges) ? null : echangesDuFil({ messages }, p.boite, nos, debut, stripQuoted);
-      // Relue : son dernier message, et le dernier écrit de notre côté, ont été remis (jobs/entree.ts echangesDuFil n'en garde que les plus récents).
+      // Relue : son tout dernier message, et le dernier écrit de notre côté, ont été remis (jobs/entree.ts echangesDuFil n'en garde que les plus récents d'avant celui-ci) :
+      // une conversation où la cliente a écrit depuis n'est pas relue.
       const remis = new Set(messages.filter((m) => m.date < debut).slice(-ECHANGES_MAX));
       const relues = avant === null ? [] : autres.filter(({ fil }) => {
-        const siens = fil.messages.filter((m) => m.date < debut);
+        const siens = [...fil.messages].sort((x, y) => x.date - y.date);
         return siens.length > 0 && [siens.at(-1), siens.filter((m) => deLEquipe(m, p.boite)).at(-1)].every((m) => m === undefined || remis.has(m));
       }).map((x) => x.fil.id);
       // Ce que nous avons écrit à la cliente depuis la réponse de Futurlog la lui a déjà dite, ou une personne en a décidé autrement.
-      const dernierDeNous = Math.max(0, ...lus.flatMap((x) => x.fil.messages).filter((m) => deLEquipe(m, p.boite) && !m.labelIds.includes('DRAFT')).map((m) => m.date));
+      const dernierDeNous = Math.max(0, d.derniereReponse?.getTime() ?? 0, ...lus.flatMap((x) => x.fil.messages).filter((m) => deLEquipe(m, p.boite) && !m.labelIds.includes('DRAFT')).map((m) => m.date));
       const dites = `${texteUnite(f)}\n${avant ?? ''}\n${echanges ?? ''}`;
-      const nouvelle = d.tickets.filter((t) => t.commande !== null && commandeDeBase(t.commande) === commande)
-        .map((t) => nouvellesDuTicket(t.messages.filter((m) => m.le.getTime() > dernierDeNous), commande, t.nonRecu))
-        .filter((n) => typeof n !== 'string').filter((n) => !(ditLivre(n.texte) && ditNonRecu(dites))).sort((x, y) => x.le.getTime() - y.le.getTime()).at(-1) ?? null;
+      // La réponse la plus récente décide : si elle attend l'équipe ou parle d'argent, même sur un autre ticket, rien n'est dit. Une commande livrée ou annulée depuis non plus :
+      // l'état relu dit mieux qu'une nouvelle d'il y a deux jours.
+      const etat = entree.commandes[numero]?.etat ?? null;
+      const lues = d.tickets.filter((t) => t.commande !== null && commandeDeBase(t.commande) === commande)
+        .map((t) => ({ t, messages: t.messages.filter((m) => m.le.getTime() > dernierDeNous) })).filter((x) => x.messages.length > 0)
+        .map(({ t, messages: siens }) => ({ le: Math.max(...siens.map((m) => m.le.getTime())), n: nouvellesDuTicket(siens, commande, t.nonRecu) })).sort((x, y) => x.le - y.le);
+      const derniere = lues.at(-1)?.n;
+      const candidate = etat === 90 || etat === 6 || derniere === 'equipe' || derniere === 'interne' ? null : lues.map((x) => x.n).filter((n) => typeof n !== 'string').at(-1) ?? null;
+      const nouvelle = candidate !== null && ditLivre(candidate.texte) && ditNonRecu(dites) ? null : candidate;
       if (avant === null && nouvelle === null) return null;
       compter(nouvelle === null ? 'meme_demande_relue' : 'meme_demande_nouvelle_futurlog');
       const blocs = [...(avant === null ? [] : [`${EN_TETE_MEME_DEMANDE}\n\n${avant}`]), ...(echanges === undefined ? [] : [echanges]), ...(nouvelle === null ? [] : [`Logisticien : ${nouvelle.texte}`])];
@@ -2042,7 +2049,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
             }
           }
           const seule = ecrits.length === 0 ? await commandeSeuleRelue(x.f, entreeLue, x.lectures, echanges) : null;
-          const meme = await memeDemande(x.f, sortie, echanges);
+          const meme = await memeDemande(x.f, sortie, entreeLue, echanges);
           redactionRetenue = await p.redactionEnvoi({
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(seule === null ? {} : { commandeSeule: seule }),
             message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [], ...(meme === null ? {} : { memeDemande: meme }),
@@ -2065,7 +2072,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const sansAncien = datee === null ? avantRecours : { ...avantRecours, diagnostic: { ...avantRecours.diagnostic, reprise: undefined, constatRecours: undefined } };
           const avant = constat !== null && constat.route === 'exception' && (datee !== null || constat.motif === avantRecours.motif) ? constat : sansAncien;
           const seule = sansNumero ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
-          const meme = datee === null ? await memeDemande(x.f, sortie) : null;
+          const meme = datee === null ? await memeDemande(x.f, sortie, entreeLue) : null;
           redactionRetenue = await p.redactionEnvoi({
             ...(seule === null ? {} : { commandeSeule: seule }),
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
@@ -2962,14 +2969,14 @@ export async function redactionEnvoiDuPassage(
       c.compter(`redaction_non_tentee_${reprise.nonTentee}`);
       return null;
     }
-    // UNE-REPONSE-PAR-DEMANDE-1229 : lus par le rédacteur et par le juge ; un texte qui en dépend n'est jamais appris.
-    const echanges = c.memeDemande?.echanges ?? c.echanges;
+    // UNE-REPONSE-PAR-DEMANDE-1229 : lu par le rédacteur et par le juge ; un texte qui en dépend n'est jamais appris.
+    const lus = c.memeDemande === undefined ? undefined : { echanges: c.memeDemande.echanges, nouvelle: c.memeDemande.nouvelle };
     const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `${reprise === null ? '' : PREFIXE_REPRISE}passage-${o.passageId}${suffixeFilsRelus([...new Set([...(c.filsRelus ?? []), ...(c.memeDemande?.fils ?? [])])])}` };
     const modeles = blocModelesProches(index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
     const ancre: { commande?: string; ticket?: TicketService } = {};
     await traiterRedaction(depot, v.client, {
-      ...(echanges === undefined ? {} : { echanges, sansApprentissage: true }), ...(c.memeDemande?.nouvelle === true ? { rapport: true } : {}),
-      ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
+      ...(lus === undefined ? {} : { lus, sansApprentissage: true }),
+      ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
       message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true, ...(c.commandeSeule === undefined ? {} : { commandeSeule: c.commandeSeule }),
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
@@ -2986,7 +2993,7 @@ export async function redactionEnvoiDuPassage(
     });
     const l = await lireRedactionDeSimulation(db, simulation);
     if (l === null) return null;
-    const refus = redactionEnvoyable(l) ?? (attenteRepetee(l, echanges) ? 'attente_repetee' : null);
+    const refus = redactionEnvoyable(l) ?? (attenteRepetee(l, lus?.echanges ?? c.echanges) ? 'attente_repetee' : null);
     if (refus !== null) c.compter(`redaction_envoi_refuse_${refus}`);
     return refus === null ? { id: l.id, ...ancre } : null;
   };

@@ -1608,7 +1608,9 @@ export interface DemandeTraitement {
   modeles?: string; // MODELES-PROCHES-1219
   envoi?: boolean; // ESCALIER-REDACTION-1222 : passage réel, le texte peut partir seul (DemandeRedaction.envoi)
   echanges?: string; // ESCALIER-REDACTION-1222 : conversation reprise par l'équipe, messages d'avant (DemandeRedaction.echanges)
-  rapport?: boolean; // UNE-REPONSE-PAR-DEMANDE-1229 : `echanges` finit par une nouvelle de Futurlog que personne n'a encore dite à la cliente
+  // UNE-REPONSE-PAR-DEMANDE-1229 : ce que le rédacteur et le juge lisent à la place de `echanges` : les autres conversations de la même demande et, à la fin (`nouvelle`), la
+  // réponse de Futurlog que personne n'a encore dite. Les faits, le document et le ticket se décident sur `echanges` seul, comme sans elles.
+  lus?: { echanges: string; nouvelle: boolean };
   numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
   // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts) ; `ailleurs` : son message parle d'une autre, son n° peut être demandé.
   commandeSeule?: CommandeSeule | 'ailleurs';
@@ -1900,9 +1902,10 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // Gardés sur la ligne par le code, six au plus (contrainte `redactions_codes`) : au-delà, les photos déjà reçues cèdent en premier (le texte les redemande, rien de plus).
   const tousPoses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])];
   const poses = tousPoses.length <= 6 ? tousPoses : [...tousPoses.filter((x) => !FAITS_PHOTO.includes(x)), ...tousPoses.filter((x) => FAITS_PHOTO.includes(x))].slice(0, 6);
+  const aLire = d.lus?.echanges ?? d.echanges;
   const demande: DemandeRedaction = {
-    message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits: d.rapport === true ? faits.filter((x) => !ETATS_DITS_PAR_LE_LOGISTICIEN.has(x)) : faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
-    ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(d.echanges === undefined ? {} : { echanges: d.echanges }), ...(d.rapport === true ? { rapport: true } : {}),
+    message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits: d.lus?.nouvelle === true ? faits.filter((x) => !ETATS_DITS_PAR_LE_LOGISTICIEN.has(x)) : faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }),
+    ...(d.modeles === undefined ? {} : { modeles: d.modeles }), ...(d.envoi === true ? { envoi: true } : {}), ...(aLire === undefined ? {} : { echanges: aLire }), ...(d.lus?.nouvelle === true ? { rapport: true } : {}),
   };
   // Chaque appel au rédacteur compte au plafond du passage et du jour, au disjoncteur et au coût (le juge, s'il a été appelé, à son coût).
   const compterAppel = async (x: ResultatRedaction): Promise<void> => {
@@ -1952,8 +1955,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     r = r2;
   }
   // UNE-REPONSE-PAR-DEMANDE-1229 : un texte juste qui tait la nouvelle est réécrit une fois ; le premier reste si la réécriture est refusée ou la tait encore.
-  const nouvelle = d.rapport === true ? messagesDesEchanges(d.echanges ?? '').at(-1)! : '';
-  if (d.rapport === true && r.issue === 'ok' && r.gabarit !== null && !nouvelleDite(r.gabarit, nouvelle) && arretRedaction(c) === null) {
+  const nouvelle = d.lus?.nouvelle === true ? messagesDesEchanges(d.lus.echanges).at(-1)! : null;
+  if (nouvelle !== null && r.issue === 'ok' && r.gabarit !== null && !nouvelleDite(r.gabarit, nouvelle) && arretRedaction(c) === null) {
     const r2 = await rediger(client, demande, { ...(o.delaiMs === undefined ? {} : { delaiMs: o.delaiMs }), refusees: ['nouvelle_du_logisticien_non_dite'] });
     await compterAppel(r2);
     const dite = r2.issue === 'ok' && r2.gabarit !== null && nouvelleDite(r2.gabarit, nouvelle);
@@ -2093,12 +2096,12 @@ export const estReponseType = (l: Pick<LigneRedactionLue, 'gabarit'> | null | un
 export const estComplement = (l: Pick<LigneRedactionLue, 'versionOmbre'> | null | undefined): boolean => l?.versionOmbre?.startsWith(PREFIXE_COMPLEMENT) === true;
 // Code d'envoi : `REDACTION` pour la première rédaction d'un fil ; `REDACTION:<id de la rédaction>` pour une reprise (l'index unique fil + code de la table
 // `envois` ne laisse qu'une ligne `REDACTION` par fil : une reprise, plus tard dans la même conversation, en prend une à elle).
-// UNE-REPONSE-PAR-DEMANDE-1229 : la réponse encore en attente dans une autre conversation de la même demande cède à la plus récente, qui l'a relue. Jamais si elle portait
-// un document, un ticket, un choix ou un texte fixe ; une nouvelle de Futurlog ne cède qu'à un texte qui la dit. Sinon elle part la première et l'autre est annulée, comme avant.
-const FAITS_NON_REMPLACABLES: ReadonlySet<string> = new Set<string>(['attestation_jointe', 'justificatifs_joints', 'ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_propose', 'choix_recu']);
-export function remplacable(ancienne: Pick<LigneRedactionLue, 'versionOmbre' | 'faitsCites' | 'gabarit'>, neuve: Pick<LigneRedactionLue, 'gabarit'>): boolean {
-  if (estAnnonceLivraison(ancienne) || estComplement(ancienne) || estReponseType(ancienne) || (ancienne.faitsCites ?? []).some((x) => FAITS_NON_REMPLACABLES.has(x))) return false;
-  return !estSuiteFuturlog(ancienne) || (neuve.gabarit !== null && ancienne.gabarit !== null && nouvelleDite(neuve.gabarit, ancienne.gabarit));
+// UNE-REPONSE-PAR-DEMANDE-1229 : la nouvelle de Futurlog encore en attente dans une autre conversation de la même demande cède à la réponse la plus récente, qui l'a relue, si
+// celle-ci dit la nouvelle, retour compris, et annonce encore la suite que l'autre annonçait (la demande revient alors à l'équipe à l'envoi). Elle seule : elle n'a été écrite
+// pour répondre à aucune question. Une réponse à une question de la cliente ne cède jamais : elle part la première et l'autre revient à l'équipe, comme avant.
+export function remplacable(ancienne: Pick<LigneRedactionLue, 'versionOmbre' | 'gabarit' | 'faitsCites' | 'intention'>, neuve: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites' | 'intention'>): boolean {
+  return estSuiteFuturlog(ancienne) && ancienne.gabarit !== null && neuve.gabarit !== null && nouvelleDite(neuve.gabarit, ancienne.gabarit)
+    && (!annonceUneSuite(ancienne) || annonceUneSuite(neuve));
 }
 export const codeRedactionDe = (l: Pick<LigneRedactionLue, 'id' | 'versionOmbre'>): string => estRedactionDeReprise(l) || estAnnonceLivraison(l) || estComplement(l) ? `${CODE_REDACTION}:${l.id}` : CODE_REDACTION;
 export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTION || code.startsWith(`${CODE_REDACTION}:`);

@@ -104,9 +104,6 @@ export async function filsReprisEnAttente(db: Pick<Db, 'selectDistinct'>, limite
       // DEJA-REPONDU-1223 : une réponse écrite depuis l'application (partie ou en route) après ce message : l'auteur relevé date du dernier passage, pas elle.
       sql`not exists (select 1 from "envois_manuels" "xm" where ("xm"."fil_id" = ${fils.id} or "xm"."dossier_id" = ${dossiers.id}) and "xm"."statut" not in ('annule', 'echec')
         and coalesce("xm"."envoye_le", "xm"."cree_le") > ${fils.dernierMessageLe})`,
-      // UNE-REPONSE-PAR-DEMANDE-1229 : de même pour une réponse du service partie dans une autre conversation de la demande après ce message (elle vient de la recevoir).
-      sql`not exists (select 1 from "envois" "xs" where "xs"."dossier_id" = ${dossiers.id} and "xs"."fil_id" <> ${fils.id} and "xs"."statut" in ('envoye', 'prevu', 'ambigu')
-        and coalesce("xs"."envoye_le", "xs"."cree_le") > ${fils.dernierMessageLe})`,
       demande === undefined ? sql`not exists (select 1 from "decisions" "xp" where "xp"."message_gmail" = ${fils.dernierMessage} and "xp"."version_routeur" like ${`%${SUFFIXE_REPRISE}`})` : inArray(fils.id, [...demande]),
     ));
   return lignes.sort((a, b) => (b.le?.getTime() ?? 0) - (a.le?.getTime() ?? 0) || (a.id < b.id ? -1 : 1)).slice(0, limite).map((l) => l.id);

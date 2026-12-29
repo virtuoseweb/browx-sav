@@ -48,14 +48,14 @@ export async function redactionsPlanifieesDuJour(db: Pick<Db, 'execute'>, mainte
   return n?.n ?? 0;
 }
 
-// UNE-REPONSE-PAR-DEMANDE-1229 (demande 934) : réponses de l'IA encore en attente dans les conversations que la nouvelle a relues, même cliente et même commande : annulées
+// UNE-REPONSE-PAR-DEMANDE-1229 (demande 934) : nouvelles de Futurlog encore en attente (core/redaction.ts remplacable) dans les conversations que la réponse a relues, même cliente et même commande : annulées
 // dans la transaction qui programme la nouvelle, sans exception (la nouvelle répond). Une ligne déjà prise par un passage (`prevu`) n'est jamais touchée.
 export const DETAIL_REMPLACEE = 'remplacee_par_recente';
 async function remplacerAnciennes(tx: Pick<Db, 'select' | 'update'>, id: number, l: Pick<LigneEnvoi, 'demandeurHache' | 'commande'> & { redactionId: number }, relues: readonly string[]): Promise<void> {
   if (relues.length === 0 || l.demandeurHache == null || l.commande == null) return;
   const neuve = await lireRedactionParId(tx, l.redactionId);
   if (neuve === null) return;
-  const lignes = await tx.select({ id: envois.id, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites }).from(envois)
+  const lignes = await tx.select({ id: envois.id, gabarit: redactions.gabarit, versionOmbre: redactions.versionOmbre, faitsCites: redactions.faitsCites, intention: redactions.intention }).from(envois)
     .innerJoin(redactions, eq(redactions.id, envois.redactionId))
     .where(and(ne(envois.id, id), eq(envois.statut, 'planifie'), inArray(envois.filId, [...relues]), eq(envois.demandeurHache, l.demandeurHache), eq(envois.commande, l.commande)));
   const ids = lignes.filter((x) => remplacable(x, neuve)).map((x) => x.id);
@@ -139,7 +139,8 @@ export async function ticketsASuivre(db: Pick<Db, 'execute'>, maintenant: Date):
 // UNE-REPONSE-PAR-DEMANDE-1229 (demande 934 : « le service lui a préparé deux e-mails […] c'est un défaut à corriger ») : ce qu'une réponse doit savoir de la même demande
 // (même cliente, même commande, dossier ouvert), quand la cliente écrit de nouveau. `fils` : ses autres conversations, celles où une réponse attend d'abord. `tickets` :
 // les messages récents de Futurlog sur les tickets de ce dossier ; l'appelant écarte ce que la cliente a déjà lu et trie le texte (core/suite-portail.ts).
-export interface DemandeOuverte { fils: string[]; tickets: { ticket: string; commande: string | null; nonRecu: boolean; messages: MessageDuTicket[] }[] }
+export interface DemandeOuverte { fils: string[]; derniereReponse: Date | null; // la dernière de notre côté, toutes conversations du dossier
+  tickets: { ticket: string; commande: string | null; nonRecu: boolean; messages: MessageDuTicket[] }[] }
 export async function demandeOuverte(db: Pick<Db, 'execute'>, q: { hache: string; commande: string; filId: string; depuis: Date; limite: number }, maintenant: Date): Promise<DemandeOuverte> {
   const memeDemande = sql`${dossiers.demandeurHache} = ${q.hache} and ${dossiers.commande} = ${q.commande} and not ${closEnSql(maintenant)}`;
   const autres = await db.execute(sql`select x.id as id from ${dossiers} join dossiers_fils df on df.dossier_id = ${dossiers.id} join fils x on x.id = df.fil_id
@@ -158,5 +159,9 @@ export async function demandeOuverte(db: Pick<Db, 'execute'>, q: { hache: string
     t.messages.push({ id: l.id, le: new Date(l.le), texte: l.texte });
     par.set(l.ticket, t);
   }
-  return { fils: autres.map((x) => x.id), tickets: [...par.values()] };
+  const [r] = await db.execute(sql`select greatest(
+      (select max(x.dernier_message_le) from ${dossiers} join dossiers_fils df on df.dossier_id = ${dossiers.id} join fils x on x.id = df.fil_id where ${memeDemande} and x.dernier_auteur in ('equipe', 'service')),
+      (select max(coalesce(e.envoye_le, e.cree_le)) from envois e join ${dossiers} on ${dossiers.id} = e.dossier_id where ${memeDemande} and e.statut in ('envoye', 'prevu', 'ambigu')),
+      (select max(coalesce(e.envoye_le, e.cree_le)) from envois_manuels e join ${dossiers} on ${dossiers.id} = e.dossier_id where ${memeDemande} and e.statut not in ('annule', 'echec'))) as le`) as unknown as { le: string | Date | null }[];
+  return { fils: autres.map((x) => x.id), derniereReponse: r?.le == null ? null : new Date(r.le), tickets: [...par.values()] };
 }
