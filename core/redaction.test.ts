@@ -1066,6 +1066,27 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     for (const x of ['toujours aucun remboursement reçu', 'j\'attends le remboursement', 'je n\'ai rien reçu du remboursement']) assert.equal(remboursementChoisi(q, x), false, x);
     assert.equal(dire('Merci pour votre réponse. Nous prenons bien en compte votre choix du remboursement.', 'remboursement_choisi').issue, 'ok');
   });
+
+  // CHOIX-SANS-QUESTION-1229 (demande 954) : l'équipe demande le choix sans point d'interrogation, les solutions en liste.
+  it('remboursement choisi : choix demandé sans point d\'interrogation, solutions en liste', () => {
+    const offre = (liste: string, fin = 'Nous vous remercions de bien vouloir nous communiquer l\'option que vous préférez afin que nous puissions procéder au remboursement ou à la suite.') =>
+      `Cliente : Où est ma commande ?\n\nÉquipe : Bonjour, nous vous avons déjà envoyé un e-mail. Le produit *Flacon A* ne pouvait pas être expédié. Nous vous avions demandé de nous indiquer la solution que vous souhaitiez :\n\n${liste}\n\n${fin}`;
+    const deux = '- *Échange* contre d\'autres produits (par exemple, notre gamme B).\n- *Remboursement intégral* des articles concernés.';
+    const choix = 'Bonjour, Je souhaite opter pour le remboursement intégral des articles concernés (Flacon A et Flacon B). Je vous remercie pour votre aide.';
+    assert.equal(remboursementChoisi(offre(deux), choix), true);
+    assert.equal(remboursementChoisi(offre(deux), `${choix} Bien cordialement, Prénom Nom Institut Exemple Am 29.12.26 um 02:04 schrieb Brow.X Professionnel`), true, 'un reste de citation, une signature');
+    assert.equal(remboursementChoisi(offre(deux), `${choix} ${'mot '.repeat(60)}`), false, 'long message : une personne lit');
+    assert.equal(remboursementChoisi('Équipe : Merci de nous indiquer votre choix : • un échange • un remboursement.', choix), true);
+    assert.equal(attenteRepetee({ gabarit: 'Nous prenons bien en compte votre choix du remboursement.', faitsCites: ['remboursement_choisi'] }, offre(deux)), false, 'la réponse part');
+    assert.equal(annonceUneSuite({ gabarit: 'Nous prenons bien en compte votre choix du remboursement.', faitsCites: ['remboursement_choisi'] }), true, 'une personne rembourse');
+    for (const x of ['Je préfère l\'échange', 'Un échange ou le remboursement', 'Pas de remboursement', 'Le remboursement, c\'est possible ?']) assert.equal(remboursementChoisi(offre(deux), x), false, x);
+    for (const [e, raison] of [
+      [offre('- *Échange* contre d\'autres produits.\n- Le remboursement n\'est pas possible.'), 'remboursement refusé'],
+      [offre('- *Remboursement intégral* des articles concernés.'), 'une seule solution'],
+      ['Équipe : Votre échange est parti. Le remboursement du reste est à l\'étude. Merci de nous indiquer votre adresse.', 'aucun choix proposé'],
+      ['Équipe : Nous avons bien noté que vous préférez un remboursement à un échange.', 'aucune demande'],
+    ] as const) assert.equal(remboursementChoisi(e, choix), false, raison);
+  });
 });
 
 describe('UNE-REPONSE-PAR-DEMANDE-1229 : une seule réponse par demande, bien informée (demande 934)', () => {
