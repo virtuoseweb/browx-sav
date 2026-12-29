@@ -2329,3 +2329,13 @@ avait préparé un second, qui ne le savait pas. La garde de l'envoi n'aurait la
 - Limite : une conversation reprise par l'équipe sort du routeur sans n° de commande retenu ; la réponse de Futurlog n'y est pas encore donnée à l'IA.
 - `SYSTEME_JUGE` est inchangé. Essai du vrai modèle sur un cas fictif calqué sur 934, dix fois : la nouvelle et le retour sont dits 7 fois ; les 3 autres, l'ancienne réponse part.
 - Un passage envoie d'abord ce qui est dû, puis décide : deux réponses n'attendent ensemble que si le passage tourne hors de la fenêtre d'envoi (10 h 30 à 20 h 30) ou disjoncteur ouvert.
+
+## La cliente choisit la réexpédition de son colis revenu (`CHOIX-REEXPEDITION-1229`, 2026-12-29, demande 947)
+
+L'équipe avait proposé un renvoi en point relais (5,99 €) ou à domicile (7,99 €). La cliente a choisi le domicile ; la réponse le notait, puis ajoutait que le remboursement se
+ferait après la réception du retour, et parlait d'un colis en route alors que l'équipe l'avait dit revenu.
+
+- Notre dernier message proposait la réexpédition en point relais ou à domicile (l'équipe, ou T181) et la cliente en nomme une seule, sans question ni doute : l'IA reçoit le fait
+  `choix_recu`, jamais l'état du retour. La demande revient à l'équipe avec l'envoi ; aucun geste n'est préparé (décision 29).
+- Quand l'équipe a écrit que le colis est arrivé à l'entrepôt, un relevé Futurlog qui le dit encore en route n'est plus donné à l'IA.
+- Essai du vrai modèle sur un cas fictif calqué sur 947, six fois : le remboursement était cité deux fois avant, aucune après. `SYSTEME_JUGE` est inchangé.

@@ -26,7 +26,7 @@ import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
 import { ditUneNouvelle, nouvelleDite } from './suite-portail.ts';
-import { articleNomme, choixDeLaCliente, souhaitDeLaCliente } from './choix-cliente.ts';
+import { articleNomme, choixDeLaCliente, choixDeReexpedition, souhaitDeLaCliente } from './choix-cliente.ts';
 import type { ChoixRecu } from './choix-cliente.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
@@ -367,6 +367,11 @@ export function etatDesRetours(retours: readonly { etatCode: number | null; anno
   return revenus === vus.length ? 'arrive' : revenus === 0 ? 'en_route' : 'partiel';
 }
 const FAIT_DU_RETOUR: Record<EtatRetours, FaitRedaction> = { en_route: 'retour_en_route', arrive: 'retour_arrive', partiel: 'retours_partiels' };
+
+const REVENU_DIT = /\b(?:retourne\w*|revenue?s?|arrivee?s?|receptionnee?s?|recue?s?)\b[^.!?]{0,60}\bentrepot\b|\bentrepot\b[^.!?]{0,30}\b(?:a bien recu|a recu|a receptionne)\b/;
+const REVENU_ATTENDU = /\b(?:des|une fois|apres|lorsqu\w*|quand|pas encore|sera|devra|doit|va|en attente)\b/;
+export const equipeDitRevenu = (echanges: string | undefined): boolean => echanges !== undefined && !echangesAilleurs(echanges)
+  && messagesDesEchanges(echanges).filter((m) => m.startsWith('Équipe : ')).some((m) => plie(m).split(/(?<=[.!?])\s+|\n+/).some((ph) => REVENU_DIT.test(ph) && !REVENU_ATTENDU.test(ph)));
 
 // JUSTIFICATIFS-SUITE-1225 (demandes 853, 888) : la conversation n'a que des réponses du service, aucune de l'équipe : elle n'est pas gelée, la pièce demandée sera lue à son
 // retour. Le document part donc comme à un premier message, une seule fois : rien si une réponse d'avant en demandait déjà, ou si les échanges viennent d'une autre conversation.
@@ -1837,8 +1842,12 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // La commande des faits, retenue par le routeur ou lue dans la conversation, est celle de la ligne d'envoi (762 : elle manquait, le suivi ne partait pas).
   if (n !== null) o.commandeAncree?.(n);
   const dejaRembourse = n !== null && d.entree.commandes[n]?.remboursement === true;
+  const reexpedition = d.envoi === true && !dejaRembourse && !annulee && !echangesAilleurs(d.echanges ?? '') ? choixDeReexpedition(dernierDeNotreCote(d.echanges), d.texte) : null; // CHOIX-REEXPEDITION-1229
   if (remboursementAnnonce(d.echanges) && !dejaRembourse) faits.push('remboursement_annonce');
-  else if (d.envoi === true && !dejaRembourse && !annulee && choixDeLaCliente(dernierDeNotreCote(d.echanges), d.texte) !== null) {
+  else if (reexpedition !== null) {
+    faits.push('choix_recu');
+    compter(`redaction_reexpedition_${reexpedition}`);
+  } else if (d.envoi === true && !dejaRembourse && !annulee && choixDeLaCliente(dernierDeNotreCote(d.echanges), d.texte) !== null) {
     faits.push('choix_recu');
     // L'article est nommé dans la réponse, ou l'était dans la conversation.
     if (n !== null) o.choix?.({ choix: choixDeLaCliente(dernierDeNotreCote(d.echanges), d.texte)!, commande: n, article: articleNomme(d.entree.commandes[n]?.lignesSku, d.texte) ?? articleNomme(d.entree.commandes[n]?.lignesSku, ditParLaCliente(d.echanges)) });
@@ -1852,9 +1861,12 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'question_precision', gabarit: GABARIT_NON_RETIRE, juge: null, jugeCodes: [], faitsCites: [FAIT_NON_RETIRE] }, null);
     return 'ok';
   }
-  if (n !== null && !faits.includes('commande_remboursee') && !faits.includes('remboursement_des_envoi') && o.retours !== undefined) {
+  // Elle choisit la réexpédition du colis revenu : son retour, et le remboursement qui le suivrait, ne sont pas sa question.
+  if (n !== null && reexpedition === null && !faits.includes('commande_remboursee') && !faits.includes('remboursement_des_envoi') && o.retours !== undefined) {
     const etat = await o.retours(n).catch(() => { compter('redaction_retours_en_echec'); return null; });
-    if (etat !== null) {
+    // Le relevé tarde : « pas encore arrivé » contredirait l'équipe, qui a écrit que le colis est revenu (947).
+    if (etat === 'en_route' && equipeDitRevenu(d.echanges)) compter('redaction_retour_dit_par_l_equipe');
+    else if (etat !== null) {
       faits.push(FAIT_DU_RETOUR[etat]);
       compter(`redaction_retour_${etat}`);
     }

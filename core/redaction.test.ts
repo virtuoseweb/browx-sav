@@ -12,7 +12,7 @@ import { PRICES } from './prix-claude.ts';
 import {
   APPRIS_PAR_INTENTION_MAX, apprenable, controlerRedaction, deciderNaissance, empreinteGabarit, estCodeAppris, exclusionRedaction, faitsDisponibles, ficheApprise,
   francais, jaccard, MODELE_JUGE_REDACTION, MODELE_REDACTION, rediger, socleDe, verdictDuJuge, compteurRedaction, traiterRedaction, PLAFOND_REDACTION_PASSAGE,
-  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION, attenteRepetee, remplacable, EN_TETE_MEME_DEMANDE, GABARIT_COMPLEMENT, PREFIXE_LIVRAISON, GABARIT_JUSTIFICATIFS,
+  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION, attenteRepetee, equipeDitRevenu, remplacable, EN_TETE_MEME_DEMANDE, GABARIT_COMPLEMENT, PREFIXE_LIVRAISON, GABARIT_JUSTIFICATIFS,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
 import type { ControleRedaction, DemandeRedaction, DepotRedaction, FaitRedaction, ModeleConnu } from './redaction.ts';
@@ -1096,5 +1096,12 @@ describe('UNE-REPONSE-PAR-DEMANDE-1229 : une seule réponse par demande, bien in
     assert.equal(c(rapporte, true), 'ok');
     assert.equal(c(rapporte, false), 'etat_non_etaye');
     assert.notEqual(c('Nous demandons à notre logisticien le retour de votre colis.', true), 'ok');
+  });
+});
+
+describe('CHOIX-REEXPEDITION-1229 : l\'équipe a dit le colis revenu', () => {
+  it('dit revenu : le relevé en retard ne la contredit pas ; attendu, ou dit par le service : rien', () => {
+    for (const t of ['Votre commande nous a bien été retournée à l\'entrepôt.', 'Votre colis est arrivé à notre entrepôt ce matin.', 'Notre entrepôt a bien reçu votre colis.']) assert.equal(equipeDitRevenu(`Équipe : Bonjour, ${t}`), true, t);
+    for (const e of [undefined, 'Équipe : Nous vous rembourserons une fois le colis arrivé à notre entrepôt.', 'Équipe : Dès que votre colis sera retourné à l\'entrepôt, nous vous écrirons.', 'Équipe : Votre colis n\'est pas encore arrivé à notre entrepôt.', 'Cliente : le colis est arrivé à votre entrepôt', 'Service : Votre colis est arrivé à notre entrepôt.']) assert.equal(equipeDitRevenu(e), false, e);
   });
 });
