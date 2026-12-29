@@ -63,7 +63,7 @@ import { preparerRemboursementAnnonce } from '../store/remboursement-annonce.ts'
 import type { AnnonceRemboursement } from '../store/remboursement-annonce.ts';
 import { blocFichesRedaction, cibleSuiteFuturlog, demandeOuverte, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi, ticketsASuivre } from '../store/redaction-envoi.ts';
 import type { CibleSuiteFuturlog, DemandeOuverte, TicketASuivre } from '../store/redaction-envoi.ts';
-import { ditLivre, ditNonRecu, ditUneNouvelle, nouvellesDuTicket } from '../core/suite-portail.ts';
+import { ditLivre, ditNonRecu, ditRecu, ditUneNouvelle, nouvellesDuTicket } from '../core/suite-portail.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -1060,14 +1060,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Ce que nous avons écrit à la cliente depuis la réponse de Futurlog la lui a déjà dite, ou une personne en a décidé autrement.
       const dernierDeNous = Math.max(0, d.derniereReponse?.getTime() ?? 0, ...lus.flatMap((x) => x.fil.messages).filter((m) => deLEquipe(m, p.boite) && !m.labelIds.includes('DRAFT')).map((m) => m.date));
       const dites = `${texteUnite(f)}\n${avant ?? ''}\n${echanges ?? ''}`;
-      // La réponse la plus récente décide : si elle attend l'équipe ou parle d'argent, même sur un autre ticket, rien n'est dit. Une commande livrée ou annulée depuis non plus :
+      // La réponse la plus récente décide : si elle attend l'équipe ou parle d'argent, même sur un autre ticket, rien n'est dit. Une commande livrée, annulée, ou qu'elle dit avoir reçue, non plus :
       // l'état relu dit mieux qu'une nouvelle d'il y a deux jours.
       const etat = entree.commandes[numero]?.etat ?? null;
       const lues = d.tickets.filter((t) => t.commande !== null && commandeDeBase(t.commande) === commande)
         .map((t) => ({ t, messages: t.messages.filter((m) => m.le.getTime() > dernierDeNous) })).filter((x) => x.messages.length > 0)
         .map(({ t, messages: siens }) => ({ le: Math.max(...siens.map((m) => m.le.getTime())), n: nouvellesDuTicket(siens, commande, t.nonRecu) })).sort((x, y) => x.le - y.le);
       const derniere = lues.at(-1)?.n;
-      const candidate = etat === 90 || etat === 6 || derniere === 'equipe' || derniere === 'interne' ? null : lues.map((x) => x.n).filter((n) => typeof n !== 'string').at(-1) ?? null;
+      const candidate = etat === 90 || etat === 6 || derniere === 'equipe' || derniere === 'interne' || ditRecu(texteUnite(f)) ? null
+        : lues.map((x) => x.n).filter((n) => typeof n !== 'string').sort((x, y) => x.le.getTime() - y.le.getTime()).at(-1) ?? null; // la nouvelle la plus récente, pas le ticket
       const nouvelle = candidate !== null && ditLivre(candidate.texte) && ditNonRecu(dites) ? null : candidate;
       if (avant === null && nouvelle === null) return null;
       compter(nouvelle === null ? 'meme_demande_relue' : 'meme_demande_nouvelle_futurlog');

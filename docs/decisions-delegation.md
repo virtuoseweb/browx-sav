@@ -2309,7 +2309,8 @@ avait préparé un second, qui ne le savait pas. La garde de l'envoi n'aurait la
 - La réponse la plus récente remplace la nouvelle de Futurlog qui attendait (`remplacee_par_recente`), dans la même transaction, si elle a relu cette conversation jusqu'à son dernier
   message, si elle dit la nouvelle, retour compris, et si elle annonce encore la suite. Une réponse à une question de la cliente ne cède jamais : elle part la première, et l'autre
   revient à l'équipe, comme avant.
-- Aucune nouvelle n'est remise si nous avons écrit à la cliente depuis, si la commande est livrée ou annulée, ou si la réponse la plus récente de Futurlog, même sur un autre ticket,
+- Aucune nouvelle n'est remise si nous avons écrit à la cliente depuis, si la commande est livrée ou annulée, si la cliente dit avoir reçu son colis, ou si la réponse la plus récente de Futurlog, même sur un autre ticket,
   attend l'équipe ou parle d'argent.
+- Limite : une conversation reprise par l'équipe sort du routeur sans n° de commande retenu ; la réponse de Futurlog n'y est pas encore donnée à l'IA.
 - `SYSTEME_JUGE` est inchangé. Essai du vrai modèle sur un cas fictif calqué sur 934, dix fois : la nouvelle et le retour sont dits 7 fois ; les 3 autres, l'ancienne réponse part.
 - Un passage envoie d'abord ce qui est dû, puis décide : deux réponses n'attendent ensemble que si le passage tourne hors de la fenêtre d'envoi (10 h 30 à 20 h 30) ou disjoncteur ouvert.

@@ -51,6 +51,11 @@ export function sorteReponseFuturlog(texte: string, commande: string | null, non
 export const ditLivre = (texte: string): boolean => phrases(texte).some((x) => LIVRE.test(x));
 export const ditNonRecu = (texte: string): boolean => lireLexiques(texte).familles.nonReception || /\b(?:trouve pas|introuvable|pas dans (?:ma|la) boite|disparue?|vole?e?|jamais (?:recu|eu|livre)\w*|rien recu)\b/.test(plier(texte));
 
+// UNE-REPONSE-PAR-DEMANDE-1229 : elle écrit avoir reçu son colis : une nouvelle de sa livraison est dépassée, même si Futurlog le dit encore en route. « Bien reçu votre message »
+// n'en parle pas ; au moindre « pas reçu », non.
+const RECU = /\b(?:bien (?:recue?s?|arr?ivee?s?)|(?:j ?ai|avons|nous avons) (?:(?:deja|enfin) )?recue?s?)\b(?! (?:votre|vos|un|une|le|ce|cette|la) (?:e ?)?(?:mail|mesage|message|reponse|courriel))/;
+export const ditRecu = (texte: string): boolean => RECU.test(plier(texte)) && !ditNonRecu(texte) && !/\bpas (?:encore |bien )*recu/.test(plier(texte));
+
 // La suite écrite dit-elle la nouvelle ? Essai du 2026-12-23 sur les 18 vraies nouvelles : trois textes acceptés par le juge ne disaient rien (« nous indique des éléments »,
 // « nous vérifions l'avancement »). Un e-mail sans nouvelle n'a aucune raison de partir : une phrase au moins rapporte au logisticien un fait sur le colis.
 const DITE = /\b(?:va (?:bien )?partir|doit (?:bien )?partir|en entrepot|repart\w*|poursui\w*|retrouve\w*|pris en charge)\b/;
