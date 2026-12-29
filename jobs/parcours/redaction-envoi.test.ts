@@ -849,6 +849,22 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     }
   });
 
+  // Le chemin de la demande 947 en production : refusée à la première lecture, relue une fois après la correction.
+  it('32 quinquies. colis non retiré refusé au premier passage : la relecture envoie T181, une seule fois', async () => {
+    const i = await jouer({
+      ...QUAND, textes: ['Bonjour, ma commande 28746 a été renvoyée à l\'expéditeur, je n\'ai pas pu récupérer le colis à temps. Pourriez-vous me renvoyer cette commande ? Merci.'],
+      sortie: { intention: 'point_relais' as const, numero: '28746', passages: ['a été renvoyée à l\'expéditeur'] }, juge: JUGE_NON, passages: 3,
+      prefixe: (m, _fil, cliente) => { m.commandes.set('#28746', commande('#28746', cliente, { pays: 'FR' })); },
+      avant: async (hh) => { await hh.sql`delete from retours_futurlog`; await hh.sql`delete from etats_futurlog`; },
+      entre: async (hh) => {
+        await hh.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#28746', ${JSON.stringify([{ etat: 'Disponible', codeEtat: 70, colis: [{ transporteur: 'MRE_24R', numeroSuivi: '10000001', etat: 'Disponible', codeEtat: 70, dateExpedition: null }] }])}::text::jsonb, now() - interval '9 days') on conflict do nothing`;
+        await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, transporteur, numero_suivi, lignes, premiere_vue, vu_le) select '#28746', now() - interval '9 days', 200, 'Mondial Relay (Point Relais)', '10000001', '[]', now(), now() where not exists (select 1 from retours_futurlog)`;
+      },
+    });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify([i.comptes, i.envois, i.redactions]));
+    assert.match(i.m.envoyes[0]!.texte, /n’ayant pas été retiré[\s\S]*5,99 €/);
+  });
+
   // PROMESSE-EQUIPE-1224 (890) : ce que l'équipe a promis fait foi, étape comprise.
   it('32 ter. remboursement déjà promis : dès l\'expédition, jamais soumis à la réception ; après réception, l\'étape de l\'équipe est rappelée', async () => {
     const ENVOI = 'Nous vérifions votre envoi pour donner suite au remboursement prévu.', ETAPE = 'Votre remboursement est prévu une fois votre retour reçu.';
