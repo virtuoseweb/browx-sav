@@ -425,16 +425,22 @@ const CHOIX_PROPOSE = /\b(?:prefer\p{L}*|souhait\p{L}*|choi(?:x|sir|sissez)|conv
 const AUTRE_CHOIX = /\b(?:renvo\p{L}*|echang\p{L}*|remplac\p{L}*|avoir|autres? (?:produits?|articles?)|pas|ni|mais|plutot que|sauf|si)\b/u;
 const SOLUTION = /\b(?:rembours|renvo|echang|remplac|avoir\b)/;
 const REMBOURSEMENT_ATTENDU = /\b(?:toujours|aucune?|jamais|rien|encore|deja|depuis|recue?s?|atten\p{L}*)\b/u;
-const MOTS_DU_CHOIX_MAX = 40;
+const MOTS_DU_CHOIX_MAX = 60; // comme choixDeLaCliente ; 40 jusqu'au 2026-12-29 : un merci et une signature y suffisaient
+// CHOIX-SANS-QUESTION-1229 (demande 954) : « nous vous remercions de nous communiquer l'option que vous préférez », solutions en liste, chacune finie par un point : la réponse
+// juste était retenue comme une attente répétée. La demande de choix vaut la question ; les lignes de liste qui suivent la phrase en font partie.
+const CHOIX_DEMANDE = /\bnous (?:indiquer|communiquer|preciser|dire|confirmer|repondre|faire (?:savoir|part))\b/;
+const EN_LISTE = /^\s*[-–•*]\s/;
 export function remboursementChoisi(echanges: string | undefined, texte: string): boolean {
   if (echanges === undefined || echangesAilleurs(echanges) || texte.includes('?')) return false;
   const equipe = messagesDesEchanges(echanges).filter((m) => m.startsWith('Équipe : ')).at(-1);
   const t = plie(texte);
   if (equipe === undefined || !/\brembours/.test(t) || AUTRE_CHOIX.test(t) || REMBOURSEMENT_ATTENDU.test(t) || t.split(' ').length > MOTS_DU_CHOIX_MAX) return false;
-  const phrases = equipe.split(/(?<=[.!?])\s+/).map(plie);
-  return equipe.includes('?') && phrases.some((ph, i) => {
-    if (!CHOIX_PROPOSE.test(ph)) return false;
-    const choix = SOLUTION.test(ph) ? ph : phrases[i - 1] ?? '';
+  const brutes = equipe.split(/(?<=[.!?])\s+/), phrases = brutes.map(plie);
+  return phrases.some((ph, i) => {
+    if (!CHOIX_PROPOSE.test(ph) || !(equipe.includes('?') || CHOIX_DEMANDE.test(ph))) return false;
+    const suite = brutes.slice(i + 1), fin = suite.findIndex((b) => !EN_LISTE.test(b));
+    const bloc = [ph, ...phrases.slice(i + 1, i + 1 + (fin === -1 ? suite.length : fin))].join(' ');
+    const choix = SOLUTION.test(bloc) ? bloc : phrases[i - 1] ?? '';
     return /\brembours/.test(choix) && /\b(?:renvo|echang|remplac|avoir\b)/.test(choix) && !/\b(?:ne|n|pas|non)\b/.test(choix);
   });
 }

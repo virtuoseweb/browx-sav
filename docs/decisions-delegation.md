@@ -2313,6 +2313,15 @@ Brow.X : « j'avais déjà partagé ces infos », avec le guide de neuf pages. L
 - **Gardes assouplies** : T181 part sans clic et cite deux tarifs fixes (5,99 € et 7,99 €) et la règle de remboursement hors port ; un démarchage de plus ne reçoit aucune réponse et ne se voit plus dans « À vous de répondre ».
 - `SUFFIXE_REPRISE` passe à 10 : les demandes encore sans réponse sont relues une fois.
 
+## Choix demandé sans point d'interrogation (`CHOIX-SANS-QUESTION-1229`, 2026-12-29, demande 954)
+
+L'équipe avait proposé un échange ou un remboursement, en liste, avec « nous vous remercions de bien vouloir nous communiquer l'option que vous préférez ». La cliente a choisi le
+remboursement. La réponse de l'IA le notait, mais elle a été retenue comme une attente répétée : le choix n'était reconnu que si l'équipe avait écrit un point d'interrogation.
+
+- `remboursementChoisi` admet aussi une demande de choix à l'impératif (« nous indiquer, communiquer, préciser… » avec « préférez, souhaitez, choix » dans la même phrase) et lit les
+  lignes de liste qui la suivent. La réponse de la cliente peut compter 60 mots au lieu de 40, comme `choixDeLaCliente`.
+- Inchangé : deux solutions proposées, aucune négation dans la proposition, un seul choix nommé, ni question ni doute. Le remboursement reste fait par une personne : la demande lui revient avec l'envoi.
+
 ## Une seule réponse par demande, bien informée (`UNE-REPONSE-PAR-DEMANDE-1229`, 2026-12-29, Simon : « oui corrige »)
 
 Demande 934 : la cliente avait écrit dans plusieurs conversations. Futurlog avait répondu (« colisée, je demande le retour »), l'e-mail qui le disait attendait, et le service en
