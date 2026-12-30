@@ -2348,3 +2348,11 @@ ferait après la réception du retour, et parlait d'un colis en route alors que 
   `choix_recu`, jamais l'état du retour. La demande revient à l'équipe avec l'envoi ; aucun geste n'est préparé (décision 29).
 - Quand l'équipe a écrit que le colis est arrivé à l'entrepôt, un relevé Futurlog qui le dit encore en route n'est plus donné à l'IA.
 - Essai du vrai modèle sur un cas fictif calqué sur 947, six fois : le remboursement était cité deux fois avant, aucune après. `SYSTEME_JUGE` est inchangé.
+
+## N° de suivi reconnu, refus que personne n'a demandé (`SUIVI-RECONNU-1230`, `REFUS-NON-DEMANDE-1230`, 2026-12-30, demandes 965 et 826)
+
+- La cliente écrit son n° de suivi et c'est celui d'un colis d'une seule commande chez Futurlog : l'IA reçoit le fait `commande_connue` et ne lui demande plus son n° de
+  commande. Rien n'est dit de cette commande (ni état, ni contenu, ni n°) et aucun geste n'en part : l'adresse de la commande n'est pas forcément la sienne.
+- « Nous ne pouvons plus la modifier » (ou l'annuler) est retiré par le code quand la cliente ne parle ni de changer, ni d'annuler, ni de livrer ailleurs. Si la phrase suivante s'y
+  appuie, ou si le reste ne dit plus rien, le texte est gardé tel quel.
+- `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.

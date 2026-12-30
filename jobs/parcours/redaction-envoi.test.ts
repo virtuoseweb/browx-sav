@@ -1303,6 +1303,34 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(i.aTraiter, 0);
   });
 
+  // SUIVI-RECONNU-1230 (dossier 965) : elle écrit d'une autre adresse et donne son n° de suivi, celui d'un colis lu chez Futurlog.
+  it('16 octies. n° de suivi reconnu, commande d\'une autre adresse : son n° de commande ne lui est plus demandé, rien n\'en est dit ; n° inconnu : comme avant', async () => {
+    const SUIVI_UPS = '1Z999AA10123456784';
+    const autre = (numeroSuivi: string) => (m: Monde): void => {
+      m.commandes.set('#28746', commande('#28746', 'autre.cliente@exemple.test'));
+      const x = expedition('#28746', 60, { expedieLe: new Date(Date.now() - 13 * 86_400_000), urlSuivi: LIEN });
+      m.expeditions.push({ ...x, colis: x.colis.map((c) => ({ ...c, numeroSuivi })) });
+    };
+    const demande = {
+      textes: [`Bonjour, mon colis vous est renvoyé, pouvez-vous me le renvoyer ou me rembourser ? Mon numéro de suivi UPS est le ${SUIVI_UPS}.`],
+      sortie: { intention: 'point_relais' as const, numero: null, passages: ['mon colis vous est renvoyé'] },
+      reglages: LEVEES,
+    };
+    const demandeur = redige('Nous sommes désolés que votre colis nous revienne. Pourriez-vous nous indiquer votre numéro de commande ?');
+    const reconnu = await jouer({ ...demande, prefixe: autre(SUIVI_UPS), redaction: demandeur });
+    assert.equal(reconnu.comptes.redaction_suivi_reconnu, 1, JSON.stringify(reconnu.comptes));
+    assert.match(faitsDonnes(reconnu), /déjà connue du service/);
+    assert.doesNotMatch(faitsDonnes(reconnu), /28746|aucune commande n'est citée/, 'ni la commande, ni le contraire');
+    assert.equal(reconnu.m.envoyes.length, 0, 'un texte qui redemande le n° ne part plus');
+    const juste = await jouer({ ...demande, prefixe: autre(SUIVI_UPS), redaction: redige('Nous sommes désolés que votre colis nous revienne. Nous vérifions sa situation pour vous proposer une solution.', { faits_cites: ['commande_connue'] }) });
+    assert.equal(juste.m.envoyes.length, 1, JSON.stringify(juste.comptes));
+    assert.doesNotMatch(juste.m.envoyes[0]!.texte, /28746|colisprive/);
+    assert.equal(juste.aTraiter, 1, 'la vérification promise reste à l\'équipe');
+    const inconnu = await jouer({ ...demande, prefixe: autre('1Z999AA10999999999'), redaction: demandeur });
+    assert.equal(inconnu.comptes.redaction_suivi_reconnu, undefined);
+    assert.equal(inconnu.m.envoyes.length, 1, JSON.stringify(inconnu.comptes));
+  });
+
   // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.
   it('30 ter. la cliente demande autre chose après la réponse de l\'IA : écrite avec les échanges et partie ; `suite_envoi` fermé ou santé : à l\'équipe', async () => {
     const demande = 'Bonjour, dans ce cas pouvez-vous annuler ma commande ? Je déménage le 14 mars.';

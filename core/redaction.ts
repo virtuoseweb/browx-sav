@@ -1358,7 +1358,9 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
   const sansMarqueur = d.envoi === true && porteUnMarqueur(n0.corps) ? retirerMarqueurs(n0.corps) : null;
   const n1 = sansMarqueur === null ? n0 : { ...n0, corps: sansMarqueur, corrections: [...n0.corrections, 'marqueur_retire'] };
   const neuf = d.envoi === true ? sansDejaDit(n1.corps, d.echanges) : n1.corps;
-  const n = neuf === n1.corps ? n1 : { ...n1, corps: neuf, corrections: [...n1.corrections, 'deja_dit_retire'] };
+  const n2 = neuf === n1.corps ? n1 : { ...n1, corps: neuf, corrections: [...n1.corrections, 'deja_dit_retire'] };
+  const utile = d.envoi === true ? sansRefusNonDemande(n2.corps, `${d.message.objet}\n${d.message.texte}`, d.echanges) : n2.corps;
+  const n = utile === n2.corps ? n2 : { ...n2, corps: utile, corrections: [...n2.corrections, 'refus_non_demande_retire'] };
   const base = { acte: n.acte, faitsCites: [...s.faits_cites], corrections: n.corrections };
   // Abstention : couverte = faux, corps vide, ou confiance basse ; la raison (en code) va dans les règles de la ligne. VOIEC-ABSTENTION-1124 : un modèle
   // écrit en confiance « moyenne » n'est plus jeté, il passe les contrôles du code et le juge, qui ne peut que refuser.
@@ -1628,6 +1630,7 @@ export interface DemandeTraitement {
   numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
   // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts) ; `ailleurs` : son message parle d'une autre, son n° peut être demandé.
   commandeSeule?: CommandeSeule | 'ailleurs';
+  suiviReconnu?: boolean; // SUIVI-RECONNU-1230 : le n° de suivi qu'elle écrit est celui d'un colis d'une seule commande (jobs/identite.ts commandeDuSuivi)
   // ESCALIER-REDACTION-1222 : texte propre à une conversation (il lit ce que l'équipe a écrit) : jamais appris comme modèle réutilisable.
   sansApprentissage?: boolean;
 }
@@ -1842,7 +1845,14 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     faits.push(absent);
     compter(`redaction_${absent}`);
   }
-  if (commandeConnue(d.entree, f) && d.commandeSeule !== 'ailleurs') faits.push('commande_connue');
+  // SUIVI-RECONNU-1230 (dossier 965) : elle donnait son n° de suivi, le service avait retrouvé la commande et lui en demandait quand même le n°. Même fait, même
+  // réserve : rien n'est dit de cette commande (l'adresse n'est pas la sienne, et elle connaît le suivi mieux que Futurlog, en retard sur un retour).
+  const parSuivi = d.suiviReconnu === true && f.numeroRetenu === null && f.numerosStricts === 0 && f.numerosNonAncres === 0;
+  if (parSuivi) compter('redaction_suivi_reconnu');
+  if (parSuivi || (commandeConnue(d.entree, f) && d.commandeSeule !== 'ailleurs')) {
+    faits.push('commande_connue');
+    if (faits.includes('sans_commande')) faits.splice(faits.indexOf('sans_commande'), 1); // « aucune commande n'est connue » dirait le contraire
+  }
   // Déjà fait, en tout ou en partie : « nous procédons au remboursement » serait en retard (468 : le geste annoncé était parti, elle attendait celui du retour).
   const n = ancree(f);
   // La commande des faits, retenue par le routeur ou lue dans la conversation, est celle de la ligne d'envoi (762 : elle manquait, le suivi ne partait pas).
@@ -2089,6 +2099,24 @@ export function sansDejaDit(corps: string, echanges: string | undefined): string
   const dites = new Set(avant.split(/(?<=[.!?…])\s+|\n+/).map((x) => plie(x).trim()).filter((x) => x.length >= DEJA_DIT_MIN));
   const reste = corps.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => !dites.has(plie(ph).trim())).join(' ').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return reste.length < ELAGAGE_MIN ? corps : reste;
+}
+// REFUS-NON-DEMANDE-1230 (dossiers 826 et 844) : « Votre commande a déjà été expédiée, nous ne pouvons donc plus la modifier », à une cliente qui demandait pourquoi il
+// lui manquait des produits. Le fait commande_expediee dit « à dire si la cliente le demande » ; le rédacteur l'ajoutait quand même. La phrase est retirée quand
+// rien, dans son message, ne parle de changer, d'annuler ou de livrer ailleurs, et que rien dans les échanges ne parle de changer ou d'annuler. Au moindre de ces mots, elle reste.
+const REFUS_DE_MODIFIER = /(?<!\p{L})(?:ne\s+(?:pouvons|pourrons|peut|pourra|sommes)\s+(?:[^.!?,;:]{0,30}?\s)?(?:plus|pas)|n['’]est\s+(?:[^.!?,;:]{0,20}?\s)?plus\s+possible)(?!\p{L})[^.!?,;:]{0,50}?(?:modifi|annul)/iu;
+const CHANGEMENT_ECRIT = /(?:modif|chang|annul|echang|remplac|rectifi|retract|cancel|cambi|anular|andern|stornier|umtausch)/;
+const CHANGEMENT_DEMANDE = /(?:adress|relais|ajout|retir|corrig|domicile|direccion|indirizzo|punto|abholstation)/;
+export function sansRefusNonDemande(corps: string, demande: string, echanges?: string): string {
+  if (!REFUS_DE_MODIFIER.test(corps) || CHANGEMENT_DEMANDE.test(plie(demande)) || CHANGEMENT_ECRIT.test(plie(`${demande}\n${echanges ?? ''}`))) return corps;
+  let suite = false;
+  let orpheline = false;
+  const reste = corps.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => {
+    const retiree = REFUS_DE_MODIFIER.test(ph);
+    if (!retiree && suite && ph.trim() !== '' && SUITE_DE_PHRASE.test(plie(ph))) orpheline = true;
+    if (ph.trim() !== '') suite = retiree;
+    return !retiree;
+  }).join(' ').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return orpheline || reste.length < ELAGAGE_MIN ? corps : reste;
 }
 export const suiviAJoindre = (l: Pick<LigneRedactionLue, 'faitsCites'>): boolean => l.faitsCites?.includes('suivi_joint') === true;
 // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 : « même si avant pendant le dossier un agent humain c'est occupé d'une partie du cas on traite auto la
