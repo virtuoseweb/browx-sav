@@ -615,7 +615,7 @@ export interface ParametresPassage {
   // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
-  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule | 'ailleurs'; echanges?: string; numerosAvant?: string[]; filsRelus?: string[]; memeDemande?: MemeDemande }) => Promise<RedactionRetenue | null>;
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule | 'ailleurs'; suiviReconnu?: boolean; echanges?: string; numerosAvant?: string[]; filsRelus?: string[]; memeDemande?: MemeDemande }) => Promise<RedactionRetenue | null>;
   // DOCUMENTS-IA-1223 : attestation demandée, revenue incomplète (core/documents-ia.ts complementADemander) : dépose la nouvelle demande à texte fixe, une par
   // conversation (store/complement-document.ts) ; null : déjà faite, l'équipe reprend. Mêmes conditions que `redactionEnvoi`.
   complementDocument?: (c: { filId: string; faits: string[] }) => Promise<number | null>;
@@ -1100,6 +1100,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       return null;
     }
   }
+
+  // SUIVI-RECONNU-1230 (dossier 965) : n° de suivi écrit par la cliente, celui d'un colis d'une seule commande : la rédaction ne lui demande plus son n°.
+  const suiviReconnu = (f: FilAnalyse): boolean => pistesDesFaits([...(f.faits ?? []), ...(faitsIA.get(f.filId) ?? [])], expeditions).commandeDuSuivi != null;
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
   // Lecture des pièces par l'IA : posée sur chaque entrée quand l'interrupteur est ouvert (lu une fois par passage), absente sinon.
@@ -2053,7 +2056,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const seule = ecrits.length === 0 ? await commandeSeuleRelue(x.f, entreeLue, x.lectures, echanges) : null;
           const meme = await memeDemande(x.f, sortie, entreeLue, echanges);
           redactionRetenue = await p.redactionEnvoi({
-            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(seule === null ? {} : { commandeSeule: seule }),
+            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(seule === null ? {} : { commandeSeule: seule }), suiviReconnu: suiviReconnu(x.f),
             message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [], ...(meme === null ? {} : { memeDemande: meme }),
           });
           compter(redactionRetenue === null ? 'redaction_reprise_escalade' : 'redaction_reprise_retenue');
@@ -2076,7 +2079,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const seule = sansNumero ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
           const meme = datee === null ? await memeDemande(x.f, sortie, entreeLue) : null;
           redactionRetenue = await p.redactionEnvoi({
-            ...(seule === null ? {} : { commandeSeule: seule }),
+            ...(seule === null ? {} : { commandeSeule: seule }), suiviReconnu: suiviReconnu(x.f),
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
             entree: structuredClone(avant === constat ? avecConstat : entreeLue), message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter,
             ...(meme === null ? {} : { memeDemande: meme }),
@@ -2979,7 +2982,7 @@ export async function redactionEnvoiDuPassage(
     await traiterRedaction(depot, v.client, {
       ...(lus === undefined ? {} : { lus, sansApprentissage: true }),
       ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
-      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true, ...(c.commandeSeule === undefined ? {} : { commandeSeule: c.commandeSeule }),
+      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true, ...(c.commandeSeule === undefined ? {} : { commandeSeule: c.commandeSeule }), ...(c.suiviReconnu === true ? { suiviReconnu: true } : {}),
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
       commandeAncree: (n) => { ancre.commande = n; },

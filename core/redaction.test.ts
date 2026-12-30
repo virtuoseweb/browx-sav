@@ -9,7 +9,7 @@ import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
 import { admissibles, budgetMoteurNeuf, deciderMoteur, PASSER_EQUIPE } from './moteur.ts';
 import { PRICES } from './prix-claude.ts';
-import {
+import { sansRefusNonDemande,
   APPRIS_PAR_INTENTION_MAX, apprenable, controlerRedaction, deciderNaissance, empreinteGabarit, estCodeAppris, exclusionRedaction, faitsDisponibles, ficheApprise,
   francais, jaccard, MODELE_JUGE_REDACTION, MODELE_REDACTION, rediger, socleDe, verdictDuJuge, compteurRedaction, traiterRedaction, PLAFOND_REDACTION_PASSAGE,
   EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION, attenteRepetee, equipeDitRevenu, remplacable, EN_TETE_MEME_DEMANDE, GABARIT_COMPLEMENT, PREFIXE_LIVRAISON, GABARIT_JUSTIFICATIFS,
@@ -1124,5 +1124,32 @@ describe('CHOIX-REEXPEDITION-1229 : l\'équipe a dit le colis revenu', () => {
   it('dit revenu : le relevé en retard ne la contredit pas ; attendu, ou dit par le service : rien', () => {
     for (const t of ['Votre commande nous a bien été retournée à l\'entrepôt.', 'Votre colis est arrivé à notre entrepôt ce matin.', 'Notre entrepôt a bien reçu votre colis.']) assert.equal(equipeDitRevenu(`Équipe : Bonjour, ${t}`), true, t);
     for (const e of [undefined, 'Équipe : Nous vous rembourserons une fois le colis arrivé à notre entrepôt.', 'Équipe : Dès que votre colis sera retourné à l\'entrepôt, nous vous écrirons.', 'Équipe : Votre colis n\'est pas encore arrivé à notre entrepôt.', 'Cliente : le colis est arrivé à votre entrepôt', 'Service : Votre colis est arrivé à notre entrepôt.']) assert.equal(equipeDitRevenu(e), false, e);
+  });
+});
+
+describe('REFUS-NON-DEMANDE-1230 : « nous ne pouvons plus la modifier » que personne n\'a demandé', () => {
+  const REPONSE = 'Nous comprenons que les quantités vous semblent incohérentes avec votre colis. Nous reprenons la composition de votre commande.';
+  const REFUS = 'Votre commande a déjà été expédiée, nous ne pouvons donc plus la modifier.';
+  const demande = 'Je ne comprends pas votre réponse, il me manque un exemplaire de chaque. Merci de m\'expliquer.';
+  it('826 : la phrase est retirée, le reste gardé', () => {
+    assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, demande), REPONSE);
+    assert.equal(sansRefusNonDemande(`${REPONSE}\n\nVotre commande est expédiée : nous ne pouvons plus la modifier.`, demande), REPONSE);
+    assert.equal(sansRefusNonDemande(`${REPONSE} Votre commande ne peut plus être annulée.`, demande), REPONSE);
+    assert.equal(sansRefusNonDemande(`${REPONSE} Il n\'est donc plus possible de la modifier.`, demande), REPONSE);
+  });
+  it('gardée dès qu\'elle parle de changer, d\'annuler ou de livrer ailleurs, ici ou plus haut', () => {
+    for (const x of ['Puis-je modifier ma commande ?', 'Je voudrais annuler.', 'Je me suis trompée d\'adresse.', 'Un autre point relais est-il possible ?', 'Pouvez-vous ajouter un article ?', '¿Puedo cambiar la dirección?', 'Can I cancel it?']) {
+      assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, x), `${REPONSE} ${REFUS}`, x);
+    }
+    assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, 'Alors, des nouvelles ?', 'Cliente : je voudrais échanger la teinte'), `${REPONSE} ${REFUS}`);
+    assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, demande, 'Cliente : une partie est à une autre adresse'), REPONSE, 'une adresse citée plus haut ne suffit pas');
+  });
+  it('rien n\'est retiré si la suite s\'y appuie ou si le reste ne dit plus rien', () => {
+    const suite = `${REPONSE} ${REFUS} Vous pouvez passer une nouvelle commande.`;
+    assert.equal(sansRefusNonDemande(suite, demande), suite);
+    assert.equal(sansRefusNonDemande(REFUS, demande), REFUS);
+  });
+  it('une phrase qui dit autre chose reste', () => {
+    for (const x of ['Votre commande n\'est pas encore expédiée, nous pouvons encore la modifier.', 'Votre commande n\'est pas encore partie et nous pouvons encore la modifier.', 'Nous ne pouvons pas vous donner de date.']) assert.equal(sansRefusNonDemande(`${REPONSE} ${x}`, demande), `${REPONSE} ${x}`);
   });
 });
