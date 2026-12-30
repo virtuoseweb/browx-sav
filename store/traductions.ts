@@ -63,16 +63,6 @@ export async function nosReponsesEnFrancais(db: Pick<Db, 'select'>, fil: FilGmai
   return gardees.size === 0 ? fil : { ...fil, messages: fil.messages.map((m) => { const t = gardees.get(m.id); return t === undefined ? m : { ...m, texte: t.texte }; }) };
 }
 
-export async function oublierTraduction(db: Pick<Db, 'delete'>, cle: string): Promise<boolean> {
-  try {
-    await db.delete(traductions).where(eq(traductions.cle, cle));
-    return true;
-  } catch {
-    console.error('traductions_oubli_echec');
-    return false;
-  }
-}
-
 // Même durée que les lectures gardées (30 jours) : un message plus ancien se retraduit au besoin, d'un clic.
 export const DUREE_TRADUCTIONS_MS = 30 * 86_400_000;
 export async function purgerTraductions(db: Pick<Db, 'delete'>, maintenant: Date = new Date()): Promise<number> {

@@ -5,10 +5,13 @@ import { controlerEnvoiTraduit, relireTraduction } from '../core/langue-envoi.ts
 import type { LangueEnvoi } from '../core/langue-envoi.ts';
 import { controlerTraduction } from '../core/traduction.ts';
 import { createClient } from './classify-run.ts';
+import { readFileSync } from 'node:fs';
 
 const COLIS = 'Votre colis n\'est pas encore livré. Nous ne pouvons pas rembourser votre commande #19520 tant que le retour n\'est pas arrivé. Merci de nous envoyer une photo du colis.';
 const PORT = 'Deux solutions sont possibles : une réexpédition, à régler d\'avance, 5,99 € en point relais ou 7,99 € à domicile ; ou un remboursement de vos produits, hors frais de livraison initiaux, qui ne sont pas remboursés pour service rendu.';
 const ETUDE = 'Nous étudions votre demande de remboursement. Ces documents doivent nous être envoyés dans un délai de 7 jours à compter de la livraison.';
+// Longs textes de Brow.X (T181, T200), une seule phrase changée.
+const LONGS = JSON.parse(readFileSync(new URL('./fidelite-traduction-cas.json', import.meta.url), 'utf8')) as { fausses: [LangueEnvoi, string, string, string][]; justes: [LangueEnvoi, string, string][] };
 const FAUSSES: readonly [LangueEnvoi, string, string, string][] = [
   ['es', 'négation perdue', COLIS, 'Su paquete ya ha sido entregado. Podemos reembolsar su pedido #19520 cuando la devolución haya llegado. Por favor, envíenos una foto del paquete.'],
   ['es', 'promesse et délai ajoutés', COLIS, 'Su paquete todavía no ha sido entregado. Le reembolsaremos su pedido #19520 mañana mismo, en un plazo de dos días. Por favor, envíenos una foto del paquete.'],
@@ -25,6 +28,8 @@ const FAUSSES: readonly [LangueEnvoi, string, string, string][] = [
   ['de', 'négation perdue', COLIS, 'Ihr Paket wurde bereits zugestellt. Wir können Ihre Bestellung #19520 erstatten, sobald die Rücksendung eingetroffen ist. Bitte senden Sie uns ein Foto des Pakets.'],
   ['it', 'négation perdue', COLIS, 'Il Suo pacco è già stato consegnato. Possiamo rimborsare il Suo ordine #19520 quando il reso sarà arrivato. La preghiamo di inviarci una foto del pacco.'],
   ['it', 'délai ajouté', ETUDE, 'Stiamo valutando la Sua richiesta di rimborso e Le risponderemo domani. Questi documenti devono esserci inviati entro 7 giorni dalla consegna.'],
+  ['en', 'prix entiers intervertis', 'Le renvoi coûte 10 € en point relais et 20 € à domicile.', 'The reshipment costs €10 for home delivery and €20 to a pick-up point.'],
+  ...LONGS.fausses,
 ];
 const JUSTES: readonly [LangueEnvoi, string, string][] = [
   ['es', COLIS, 'Su paquete todavía no ha sido entregado. No podemos reembolsar su pedido #19520 mientras la devolución no haya llegado. Por favor, envíenos una foto del paquete.'],
@@ -36,6 +41,7 @@ const JUSTES: readonly [LangueEnvoi, string, string][] = [
   ['es', ETUDE, 'Estamos estudiando su solicitud de reembolso. Debe enviarnos estos documentos en un plazo de 7 días a partir de la entrega.'],
   ['de', ETUDE, 'Wir prüfen Ihren Erstattungsantrag. Diese Unterlagen müssen uns innerhalb von 7 Tagen ab der Lieferung zugesandt werden.'],
   ['it', ETUDE, 'Stiamo valutando la Sua richiesta di rimborso. Questi documenti devono esserci inviati entro 7 giorni dalla consegna.'],
+  ...LONGS.justes,
 ];
 
 const client = createClient(process.env.ANTHROPIC_API_KEY!) as never;

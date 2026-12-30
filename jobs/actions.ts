@@ -2026,14 +2026,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (dansReprise === 'brouillon_equipe_autre_fil') return annuler('brouillon_equipe_autre_fil');
     // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
     // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
-    // LANGUE-CLIENTE-1230 : le français de ce qui part traduit est gardé, sinon la réponse part en français ; partie en français, un texte gardé à un essai d'avant est retiré.
-    if (langue !== null) {
-      const traduit = rendu.corps !== corpsFrancais;
-      const garde = await o.traduction!.memoriser(l.messageId, langue, traduit ? corpsFrancais : null).catch(() => false);
-      if (traduit && !garde) {
-        rendu = { ...rendu, corps: corpsFrancais };
-        compter('envoi_non_traduit_non_garde');
-      }
+    // LANGUE-CLIENTE-1230 : le français de ce qui part traduit est gardé, sinon la réponse part en français. Partie en français, elle n'est jamais cherchée en mémoire
+    // (store/traductions.ts nosReponsesEnFrancais) : un texte gardé à un essai d'avant ne la remplace pas.
+    if (langue !== null && rendu.corps !== corpsFrancais && !(await o.traduction!.memoriser(l.messageId, langue, corpsFrancais).catch(() => false))) {
+      rendu = { ...rendu, corps: corpsFrancais };
+      compter('envoi_non_traduit_non_garde');
     }
     const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele, geste?.evenement ? { evenement: geste.evenement } : undefined);
     if (prevu === false) return void compter('envoi_deja_pris');

@@ -12,7 +12,6 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EN_TETE_AILLEURS, filsRelusDe, SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
-import { cleEnvoiTraduit } from '../../core/langue-envoi.ts';
 import { envoisDuFil } from '../../store/db.ts';
 import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
 import { marquerTraitee } from '../../store/traitement.ts';
@@ -1447,20 +1446,19 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.doesNotMatch(r, /Estamos comprobando/);
   });
 
-  it('33 sexies. un français gardé à un essai d\'avant, puis partie en français : l\'ancien texte est retiré', async () => {
+  it('33 sexies. envois coupés : rien n\'est traduit d\'avance ; rouverts sans le réglage : partie en français, aucune écriture de traduction', async () => {
     const i = await jouer(espagnole({
       reglages: { envoi_actif: 'non' }, passages: 2,
       entre: async (hh) => {
-        const [l] = await hh.sql`select message_id, statut from envois`;
-        assert.equal(l!.statut, 'planifie');
-        await hh.sql`insert into traductions (cle, langue_source, vers, traduction) values (${cleEnvoiTraduit(l!.message_id as string)}, 'es', 'fr', 'ancien texte')`;
+        assert.equal((await hh.sql`select statut from envois`)[0]!.statut, 'planifie');
         await regler(hh, { envoi_actif: 'oui', envoi_langue_cliente: 'non' });
       },
     }));
     assert.deepEqual(i.m.envoyes.map((e) => e.texte), [EN_FRANCAIS], JSON.stringify(i.comptes));
-    assert.ok(!i.appels.includes('traduction'), 'envois coupés : rien n\'est traduit d\'avance');
+    assert.ok(!i.appels.includes('traduction'));
     assert.equal((await h.sql`select count(*)::int as n from traductions`)[0]!.n, 0);
   });
+
 
 
   // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.

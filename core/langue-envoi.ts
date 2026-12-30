@@ -20,21 +20,22 @@ export const estLangueEnvoi = (l: string | null | undefined): l is LangueEnvoi =
 // Mots courants PROPRES à chaque langue. La détection du français de la voie C (core/redaction.ts francais) ne suffit pas ici : « la », « de », « que », « un », « si » sont aussi
 // espagnols ou italiens, et un texte espagnol y passait pour du français. Un mot commun à deux de ces langues n'est dans aucune liste (« il », « non » : français et italien).
 export const MOTS_PROPRES: Readonly<Record<string, ReadonlySet<string>>> = {
-  fr: new Set(`les des du une et est je vous nous pour pas qui mon mes ma ses votre vos notre leur avec sur dans sans sous chez au aux cette elle ne merci bonjour bonsoir sont avez avons suis plus
-    tres aussi depuis quand comment pourquoi deja etre etait fait faut peut pouvez mais ou serait voudrais j ai qu cordialement commande colis recu recue livraison suivi manque marche remboursement
-    produit bien encore toujours tout tous toute`.split(/\s+/)),
+  fr: new Set(`des du une et est je vous nous pour pas qui mon ma ses votre vos notre leur avec sur dans sans sous chez au aux cette elle ne merci bonjour bonsoir
+    sont avez avons suis plus tres aussi depuis quand comment pourquoi deja etre etait fait faut peut pouvez mais ou serait voudrais j ai qu cordialement
+    commande colis recu recue livraison suivi manque marche remboursement produit encore toujours tout tous toute ils ces leurs pourriez avais cela`.split(/\s+/)),
   en: new Set(`the and is my you i to for not have of it hello hi dear order thank thanks please with when this was are been would your we our received can could how
-    what if from be has will at in within must us once back so any all these they their or an as more need where know did do but still why`.split(/\s+/)),
+    what if from be has will at in within must us once back so any all these they their or an as more need where know did do but still why want refund
+    parcel`.split(/\s+/)),
   es: new Set(`el los las y es por para mi mis su sus hola buenos buenas dias tardes gracias pedido lo esta estoy quiero quisiera muy cuando como pero he ha hay
     saludos ustedes usted puedo pueden puede paquete recibido no nuestro nuestra nuestros nuestras equipo estamos este estos deben debe plazo entrega
     hemos sido todavia solicitud envio direccion foto lamentamos agradecemos aqui necesito tengo tiene tienen hacer saber donde gustaria hasta porque
-    todos`.split(/\s+/)),
+    todos devolucion dinero ya reembolso necesitamos contestan respuesta`.split(/\s+/)),
   it: new Set(`di che per mio mia ciao buongiorno buonasera salve grazie ordine sono ho vorrei quando gli della dei nel anche pacco ricevuto posso potete cordiali
     saluti suo sua nostro nostra e questo puo stiamo entro dalla dal alla questi essere nostri abbiamo siamo sapere ancora potrebbe vostro perche dove
-    bisogno`.split(/\s+/)),
+    bisogno rimborso soldi voglio risposta`.split(/\s+/)),
   de: new Set(`der die das und ist ich nicht mein meine sie wir fur mit auf eine einen ein hallo guten tag danke bestellung habe wie wann bitte zu von noch aber
     wurde ihre ihr unser unsere kann vielen dank paket erhalten uns werden wird dass den dem ab innerhalb diese sobald oder im bei nach zur zum mochte wo
-    warum brauche konnen wenn haben`.split(/\s+/)),
+    warum brauche konnen wenn haben geld zuruck mochten antwort`.split(/\s+/)),
 };
 const motsDe = (texte: string): string[] => plier(texte.replace(/https?:\/\/\S+|\S+@\S+/g, ' ')).match(/\p{L}+/gu) ?? [];
 const compter = (mots: readonly string[], langue: string): number => mots.filter((m) => MOTS_PROPRES[langue]?.has(m) === true).length;
@@ -52,9 +53,10 @@ const MESSAGE_COURT = 8;
 export function langueDeReponse(lue: string | null | undefined, texte: string, conversation = ''): LangueEnvoi | null {
   if (!estLangueEnvoi(lue)) return null;
   const ecrit = stripQuoted(texte);
-  if (estDansLaLangue(ecrit, lue)) return lue;
   const mots = motsDe(ecrit);
-  return mots.length < MESSAGE_COURT && compter(mots, 'fr') === 0 && estDansLaLangue(conversation, lue) ? lue : null;
+  if (mots.length >= MESSAGE_COURT) return estDansLaLangue(ecrit, lue) ? lue : null;
+  if (estDansLaLangue(conversation, 'fr')) return null; // « OK thank you » d'une cliente qui écrit en français
+  return estDansLaLangue(ecrit, lue) || (compter(mots, 'fr') === 0 && estDansLaLangue(conversation, lue)) ? lue : null;
 }
 
 // --- Traduction ---
@@ -66,7 +68,7 @@ const EQUIPE: Readonly<Record<LangueEnvoi, string>> = {
 };
 const JOURNEE: Readonly<Record<LangueEnvoi, string>> = { es: 'Que tenga un buen día,', en: 'Have a lovely day,', it: 'Le auguriamo una buona giornata,', de: 'Einen schönen Tag wünscht Ihnen' };
 const CORDIAL: Readonly<Record<LangueEnvoi, string>> = { es: 'Atentamente,', en: 'Kind regards,', it: 'Cordiali saluti,', de: 'Mit freundlichen Grüßen' };
-const SALUEE = /^Bonjour(?: ((?!et |à |de |encore |merci )\p{L}[\p{L}'’.-]*(?: \p{L}[\p{L}'’.-]*){0,2}))?,\n+/u;
+const SALUEE = /^Bonjour(?: ((?!et |à |de |encore |merci |ch[eè]re? |madame|monsieur|mesdames)\p{L}[\p{L}'’.-]*(?: \p{L}[\p{L}'’.-]*){0,4}))?,\n+/iu;
 const SIGNEE = /\n+(?:(Belle journée à vous|(?:Bien )?[Cc]ordialement),?\n+)?L[’']équipe Brow\.X Professionnel(?: ✨)?\s*$/u;
 
 export interface Decoupe { prenom: string | null; coeur: string; formule: 'journee' | 'cordial' | null }
@@ -86,7 +88,7 @@ export function recomposer(d: Decoupe, coeur: string, langue: LangueEnvoi): stri
 // Vocabulaire imposé au traducteur. Essais du 2026-12-30 (15 vraies réponses, 8 textes fréquents) : « punto relay », « comanda » pour une commande, « die Paketshop », et « pour service
 // rendu » rendu à contresens en allemand.
 export const MOTS_IMPOSES: Readonly<Record<LangueEnvoi, string>> = {
-  es: 'Vouvoiement : usted. Mots à employer : commande = pedido ; point relais = punto de recogida ; colis = paquete ; attestation sur l’honneur = declaración jurada ; pour service rendu = porque el servicio de envío ya se prestó.',
+  es: 'Vouvoiement : usted. Mots à employer : commande = pedido ; « doivent nous être envoyés » = debe enviarnos ; point relais = punto de recogida ; colis = paquete ; attestation sur l’honneur = declaración jurada ; pour service rendu = porque el servicio de envío ya se prestó.',
   en: 'Mots à employer : commande = order ; point relais = pick-up point ; colis = parcel ; attestation sur l’honneur = signed declaration ; pour service rendu = as the delivery service was already provided.',
   it: 'Vouvoiement : Lei. Mots à employer : commande = ordine ; point relais = punto di ritiro ; colis = pacco ; attestation sur l’honneur = autodichiarazione ; pour service rendu = perché il servizio di spedizione è già stato reso.',
   de: 'Vouvoiement : Sie. Mots à employer : commande = Bestellung ; point relais = der Paketshop (masculin) ; colis = Paket ; attestation sur l’honneur = eidesstattliche Erklärung ; pour service rendu = da die Versandleistung bereits erbracht wurde.',
@@ -98,7 +100,8 @@ export type RegleEnvoiTraduit = 'noms' | 'paragraphes' | 'montants' | 'autre_lan
 const NOMS = /Brow\.?X|PURE K|StainMe|\b[A-Z][A-Z0-9]{3,}\b/g;
 const tri = (t: string): string => (t.match(NOMS) ?? []).sort().join('\u0000');
 const paragraphes = (t: string): number => t.split(/\n+/).filter((x) => x.trim() !== '').length;
-const montants = (t: string): string => (t.match(/\d+[.,]\d{2}(?!\d)/g) ?? []).map((x) => x.replace('.', ',')).join(' '); // dans l'ordre : 5,99 € en relais, 7,99 € à domicile
+// Prix dans l'ordre du texte (5,99 € en relais, 7,99 € à domicile ; 10 € puis 20 €), signe avant ou après.
+const montants = (t: string): string => (t.match(/€\s?\d+(?:[.,]\d{2})?|\d+(?:[.,]\d{2})?\s?(?:€|euros?)|\d+[.,]\d{2}(?!\d)/gi) ?? []).map((x) => x.replace(/[^\d.,]/g, '').replace('.', ',')).join(' ');
 const PHRASE_MIN = 5;
 export function controlerEnvoiTraduit(source: string, traduction: string, langue: string): RegleEnvoiTraduit[] {
   const r: RegleEnvoiTraduit[] = [];

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
-import { garderTraduction, lireTraductions, nosReponsesEnFrancais, oublierTraduction, purgerTraductions } from './traductions.ts';
+import { garderTraduction, lireTraductions, nosReponsesEnFrancais, purgerTraductions } from './traductions.ts';
 import { traduireMessages } from '../jobs/traduction-messages.ts';
 import { cleMessageEnFrancais } from '../application/lib/traduction.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
@@ -64,8 +64,9 @@ describe('traductions sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DA
     assert.deepEqual(await traduireMessages(base.db, interdit, [fil]), { traduits: 0, echecs: 0 });
     const cle = cleMessageEnFrancais(parti);
     assert.deepEqual((await lireTraductions(base.db, [cle])).get(cle), origine);
-    assert.equal(await oublierTraduction(base.db, cleEnvoiTraduit('<choisi@exemple.test>')), true);
-    assert.equal((await nosReponsesEnFrancais(base.db, fil)).messages[0]!.texte, parti);
+    // Partie en français après un essai traduit : son texte est lu tel quel, l'ancien gardé ne le remplace pas.
+    const enFrancais: FilGmail = { ...fil, messages: [{ ...fil.messages[0]!, texte: 'Bonjour, votre colis est parti ce matin, nous vous remercions pour votre patience.' }] };
+    assert.equal(await nosReponsesEnFrancais(base.db, enFrancais), enFrancais);
   });
 
 

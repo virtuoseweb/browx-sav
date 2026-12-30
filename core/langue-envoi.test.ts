@@ -29,6 +29,7 @@ describe('langueDeReponse : la langue lue et les mots du message concordent', ()
     assert.equal(langueDeReponse('es', 'Sí, a domicilio', ES), 'es');
     assert.equal(langueDeReponse('en', 'Refund please', EN), 'en');
     assert.equal(langueDeReponse('es', 'Oui, merci', ES), null);
+    assert.equal(langueDeReponse('en', 'OK thank you', 'Bonjour, je n\'ai pas reçu ma commande.\nOK thank you'), null, 'elle écrit en français d\'habitude');
   });
   it('la citation du message français auquel elle répond ne compte pas', () => {
     assert.equal(langueDeReponse('es', `${ES}\n\nLe lun. 28 déc. 2026 à 10:00, Brow.X <contact@exemple.test> a écrit :\n> Bonjour, nous vérifions votre commande et nous revenons vers vous. Merci pour votre patience, votre colis est en route.`), 'es');
@@ -36,6 +37,8 @@ describe('langueDeReponse : la langue lue et les mots du message concordent', ()
   it('aucun mot n\'est propre à deux langues ; une phrase courte suffit', () => {
     assert.equal(langueDeReponse('es', 'Necesito la factura oficial para aduanas'), 'es');
     assert.equal(langueDeReponse('en', 'I never receive the order.'), 'en');
+    for (const [l, x] of [['es', 'Quiero la devolución del dinero ya'], ['es', 'Les escribí hace un mes y no contestan'], ['en', 'I want a refund']] as const) assert.equal(langueDeReponse(l, x), l, x);
+    assert.equal(langueDeReponse('es', 'Está bien', ES), 'es');
     const listes = Object.values(MOTS_PROPRES);
     assert.equal(new Set(listes.flatMap((l) => [...l])).size, listes.reduce((n, l) => n + l.size, 0));
   });
@@ -54,7 +57,8 @@ describe('salutation et signature fixes', () => {
     assert.equal(decouper('Bonjour,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨')!.formule, null);
   });
   it('début ou fin réécrits par l\'équipe : null, en français', () => {
-    for (const t of ['Bonjour et merci pour votre message,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨', 'Chère cliente,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨', 'Bonjour,\n\nMerci.\n\nLe SAV']) assert.equal(decouper(t), null, t);
+    assert.equal(decouper('Bonjour Ana María de la Cruz,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨')!.prenom, 'Ana María de la Cruz');
+    for (const t of ['Bonjour chère cliente,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨', 'Bonjour et merci pour votre message,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨', 'Chère cliente,\n\nMerci.\n\nL’équipe Brow.X Professionnel ✨', 'Bonjour,\n\nMerci.\n\nLe SAV']) assert.equal(decouper(t), null, t);
   });
   it('chaque langue a son vocabulaire imposé, hors de la consigne fixe', () => {
     const p = parametresTraduction('Votre colis est au point relais.', 'es', MOTS_IMPOSES.es) as { messages: { content: string }[]; system: unknown };
@@ -70,6 +74,10 @@ describe('contrôle par le code', () => {
   it('juste : rien à redire ; point décimal anglais compris', () => {
     assert.deepEqual(controlerEnvoiTraduit(source, juste, 'es'), []);
     assert.deepEqual(controlerEnvoiTraduit(source, 'Your parcel has not been delivered yet, a reshipment is €5.99 to a pick-up point or €7.99 for home delivery.\n\nThe code BIENVENUE is for PURE K.', 'en'), []);
+  });
+  it('prix entiers intervertis : refusé', () => {
+    assert.deepEqual(controlerEnvoiTraduit('Le renvoi coûte 10 € en relais et 20 € à domicile.', 'The reshipment is €20 to a pick-up point and €10 for home delivery to you.', 'en'), ['montants']);
+    assert.deepEqual(controlerEnvoiTraduit('Le renvoi coûte 10 € en relais et 20 € à domicile.', 'The reshipment is €10 to a pick-up point and €20 for home delivery to you.', 'en'), []);
   });
   it('code changé, paragraphe perdu, prix intervertis, phrase en français, autre langue : refusé', () => {
     for (const [t, regle] of [
