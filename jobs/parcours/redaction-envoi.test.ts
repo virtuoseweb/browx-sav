@@ -25,7 +25,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname);
 
-const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, tickets_manuels, tickets_manuels_pieces, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees, observations_colis';
+const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, tickets_manuels, tickets_manuels_pieces, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees, observations_colis, traductions';
 const FORMATION = 'Bonjour, proposez-vous des formations pour apprendre le rehaussement de cils ?';
 const CORPS = 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.';
 const redige = (corps: string, p: Record<string, unknown> = {}) => ({ couverte: true, corps, acte: corps.includes('?') ? 'question_precision' : 'information', faits_cites: [], confiance: 'haute', ...p });
@@ -41,6 +41,7 @@ interface Situation {
   redaction?: unknown;
   juge?: unknown;
   reglages?: Record<string, string>;
+  traduction?: (requete: string) => unknown; // LANGUE-CLIENTE-1230 : faux traducteur
   avant?: (h: BaseHarnais) => Promise<unknown>;
   // ESCALIER-REDACTION-1222 : messages d'avant posés dans le fil de la première demande (conversation reprise par l'équipe).
   prefixe?: (m: Monde, fil: string, cliente: string) => void;
@@ -73,6 +74,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       requetes.push(requete);
       const r = requete.includes(marque(SYSTEME_JUGE)) ? ['juge', typeof s.juge === 'function' ? (s.juge as (r: string) => unknown)(requete) : s.juge ?? JUGE_OK] as const
         : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => requete.includes(marque(x))) ? ['redaction', typeof s.redaction === 'function' ? (s.redaction as (r: string) => unknown)(requete) : s.redaction ?? redige(CORPS)] as const
+          : s.traduction !== undefined && requete.includes('Tu es le traducteur') ? ['traduction', s.traduction(requete)] as const
           : s.piece !== undefined && requete.includes('type_piece') ? ['piece', s.piece] as const
           : ['moteur', { modele: 'passer_equipe', citations: ['proposez-vous des formations'], confiance: 'haute' }] as const;
       appels.push(r[0]);
@@ -1363,6 +1365,80 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const inconnu = await jouer({ ...demande, prefixe: autre('1Z999AA10999999999'), redaction: demandeur });
     assert.equal(inconnu.comptes.redaction_suivi_reconnu, undefined);
     assert.equal(inconnu.m.envoyes.length, 1, JSON.stringify(inconnu.comptes));
+  });
+
+  // LANGUE-CLIENTE-1230 : tout s'écrit et se contrôle en français ; la traduction vient juste avant l'envoi, sous son réglage.
+  const ESPAGNOL = 'Buenos días, quisiera saber si ofrecen cursos para aprender el lifting de pestañas en Barcelona. Muchas gracias.';
+  const TRADUIT = `Hola:\n\nNuestros cursos de lifting de pestañas se presentan en la página Formations de nuestra web, también para principiantes.\n\nQue tenga un buen día,\nEl equipo Brow.X Professionnel ✨`;
+  const EN_FRANCAIS = `Bonjour,\n\n${CORPS}\n\n${SIGNATURE_CODE}`;
+  const espagnole = (p: Situation = {}): Situation => ({
+    textes: [ESPAGNOL], sortie: { langue: 'es' }, traduction: () => ({ langue_source: 'fr', traduction: TRADUIT }), ...p,
+    reglages: { redaction_envoi: 'envoi', envoi_langue_cliente: 'oui', ...p.reglages },
+  });
+  it('33. cliente espagnole : un seul e-mail, en espagnol, le français gardé ; réglage coupé : en français, aucun appel de traduction', async () => {
+    const i = await jouer(espagnole());
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.deepEqual(i.m.envoyes.map((e) => e.texte), [TRADUIT]);
+    assert.equal(i.comptes.envoi_traduit_es, 1, JSON.stringify(i.comptes));
+    assert.equal(i.appels.filter((x) => x === 'traduction').length, 1, 'un seul appel, la ligne relue ne retraduit pas');
+    const gardees = [...await h.sql`select langue_source, vers, traduction from traductions`];
+    assert.deepEqual(gardees.map((x) => [x.langue_source, x.vers, x.traduction]), [['es', 'fr', EN_FRANCAIS]]);
+    const coupe = await jouer(espagnole({ reglages: { envoi_langue_cliente: 'non' } }));
+    assert.deepEqual(coupe.m.envoyes.map((e) => e.texte), [EN_FRANCAIS]);
+    assert.ok(!coupe.appels.includes('traduction'));
+  });
+  it('33 bis. traduction refusée (chiffre ajouté, marque changée, restée en français, IA en panne) : la réponse part en français, une fois', async () => {
+    for (const [traduction, refus] of [
+      [() => ({ langue_source: 'fr', traduction: `${TRADUIT} En 48 horas.` }), 'garde'],
+      [() => ({ langue_source: 'fr', traduction: TRADUIT.replace('Brow.X', 'BrowEx') }), 'noms'],
+      [() => ({ langue_source: 'fr', traduction: EN_FRANCAIS }), 'autre_langue'],
+      [() => { throw new Error('panne'); }, 'api'],
+    ] as const) {
+      const i = await jouer(espagnole({ traduction }));
+      assert.deepEqual(i.m.envoyes.map((e) => e.texte), [EN_FRANCAIS], refus);
+      assert.equal(i.comptes[`envoi_non_traduit_${refus}`], 1, JSON.stringify([refus, i.comptes]));
+      assert.equal((await h.sql`select count(*)::int as n from traductions`)[0]!.n, 0, refus);
+    }
+  });
+  it('33 ter. message en français lu « espagnol » par le classifieur, ou langue hors de la liste : en français, sans appel', async () => {
+    for (const p of [{ textes: [`${FORMATION} Je cherche un cours près de Barcelona.`] }, { sortie: { langue: 'ru' } }]) {
+      const i = await jouer(espagnole(p));
+      assert.deepEqual(i.m.envoyes.map((e) => e.texte), [EN_FRANCAIS], JSON.stringify(i.comptes));
+      assert.ok(!i.appels.includes('traduction'));
+    }
+  });
+  it('33 quater. l\'équipe écrit pendant la traduction : rien ne part', async () => {
+    let monde1: Monde | undefined;
+    let fil1 = '';
+    const i = await jouer(espagnole({
+      prefixe: (m, fil) => { monde1 = m; fil1 = fil; },
+      traduction: () => {
+        monde1!.ecrireMessage(fil1, { ...message({ id: `${fil1}e9`, de: BOITE, date: new Date(), texte: 'Hola, aquí tiene el programa. Myriam', objet: 'Re: Question' }), labelIds: ['SENT'] });
+        return { langue_source: 'fr', traduction: TRADUIT };
+      },
+    }));
+    assert.equal(i.m.envoyes.length, 0, JSON.stringify(i.comptes));
+    assert.deepEqual(i.envois.map((e) => [e.statut, e.detail]), [['annule', 'nouveau_message']]);
+  });
+  it('33 quinquies. elle répond à une attente traduite : le service relit la sienne en français et ne la répète pas', async () => {
+    const attente = 'Nous vérifions les dates de nos formations pour vous répondre au mieux.';
+    const attenteEs = 'Hola:\n\nEstamos comprobando las fechas de nuestros cursos para responderle lo mejor posible.\n\nQue tenga un buen día,\nEl equipo Brow.X Professionnel ✨';
+    const suite = 'Hola, ¿tienen alguna novedad sobre las fechas de los cursos en Barcelona? Gracias.';
+    const jeu = (langue: string) => jouer(espagnole({
+      reglages: { envoi_langue_cliente: langue, suite_envoi: 'envoi' }, passages: 2, redaction: redige(attente), traduction: () => ({ langue_source: 'fr', traduction: attenteEs }),
+      suite: { type: 'nouvelle_demande', repond_a_la_question: false, citations: ['alguna novedad'], confiance: 'haute', consigne_detectee: false },
+      entre: async (_h, m, fil, cliente) => {
+        m.classements.push({ texte: suite, sortie: classement({ intention: 'autre_sav', passages: ['alguna novedad'], langue: 'es' }) });
+        m.ecrireMessage(fil, message({ id: `${fil}m2`, de: cliente, date: new Date(), texte: suite, objet: 'Re: Question' }));
+      },
+    }));
+    const francais = await jeu('non');
+    assert.equal(francais.m.envoyes.length, 1, 'la règle existante, en français');
+    const i = await jeu('oui');
+    assert.deepEqual(i.m.envoyes.map((e) => e.texte), [attenteEs], JSON.stringify(i.comptes));
+    const r = i.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION)) || x.includes(marque(SYSTEME_SECONDE))).at(-1)!;
+    assert.match(r, /<echanges>[\s\S]*Service : Bonjour,[\s\S]*Nous vérifions les dates/, 'son propre message lui est remis en français');
+    assert.doesNotMatch(r, /Estamos comprobando/);
   });
 
   // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.

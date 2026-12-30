@@ -5,11 +5,17 @@ import { eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { traductions } from './schema-fils.ts';
 import { parametres } from './schema.ts';
-import { CLE_REPONSES_LANGUE_CLIENTE } from './reglages.ts';
+import { CLE_ENVOI_LANGUE_CLIENTE, CLE_REPONSES_LANGUE_CLIENTE } from './reglages.ts';
 
 // Réglage « Répondre dans la langue de la cliente » (absent = coupé).
 export async function reponsesDansLaLangue(db: Pick<Db, 'select'>): Promise<boolean> {
   const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_REPONSES_LANGUE_CLIENTE));
+  return l?.valeur === 'oui';
+}
+
+// Réglage « Réponses automatiques dans la langue de la cliente » (LANGUE-CLIENTE-1230, absent = coupé), relu à chaque envoi.
+export async function envoisDansLaLangue(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_ENVOI_LANGUE_CLIENTE));
   return l?.valeur === 'oui';
 }
 

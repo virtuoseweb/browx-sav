@@ -88,7 +88,8 @@ set -u
 # RENVOI-ARTICLES-1228 : fichier neuf store/brouillons-renvoi.test.ts 4 ; jobs/gestes-executeur.test.ts 119 (+7), application/lib/droits-geste.spec.ts 16 (+3), store/gestes.test.ts 33 (+1) ; MIN_TOTAL 2751 + 15 = 2766 (fichiers ciblés, suite complète non rejouée).
 # Alertes du renvoi au clic (RENVOI-ARTICLES-1228) : application/lib/droits-geste.spec.ts 17 (+1) ; MIN_TOTAL 2766 + 1 = 2767.
 # SUIVI-RECONNU-1230 : jobs/parcours/redaction-envoi.test.ts 82 (+2) ; MIN_TOTAL 2813 + 2 = 2815.
-MIN_TOTAL=2815
+# LANGUE-CLIENTE-1230 : jobs/parcours/redaction-envoi.test.ts 88 (+6 mesurés, dont 5 parcours de traduction), store/traductions.test.ts 4 (+1) ; MIN_TOTAL 2815 + 7 = 2822.
+MIN_TOTAL=2822
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -177,7 +178,7 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
-    jobs/parcours/redaction-envoi.test.ts) echo 82 ;;
+    jobs/parcours/redaction-envoi.test.ts) echo 88 ;;
     jobs/parcours/suite-futurlog.test.ts) echo 7 ;;
     jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
@@ -260,7 +261,7 @@ plancher_de() {
     store/equipe-ailleurs.test.ts) echo 3 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;
-    store/traductions.test.ts) echo 3 ;;
+    store/traductions.test.ts) echo 4 ;;
     store/reglages.test.ts) echo 57 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/remboursements.test.ts) echo 29 ;;

@@ -8,6 +8,7 @@ import { garderTraduction, lireTraductions, purgerTraductions } from './traducti
 import { traduireMessages } from '../jobs/traduction-messages.ts';
 import { cleMessageEnFrancais } from '../application/lib/traduction.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
+import { cleEnvoiTraduit } from '../core/langue-envoi.ts';
 import { MODELE_TRADUCTION } from '../core/traduction.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 
@@ -44,6 +45,18 @@ describe('traductions sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DA
     assert.equal(n, 1);
     assert.equal(await garderTraduction(base.db, 'message:abc:fr', { langueSource: 'es', vers: 'fr', texte: 'x' }), false);
     await assert.rejects(base.sql`insert into traductions (cle, langue_source, vers, traduction) values ('autre:1', 'es', 'fr', 'x')`);
+  });
+
+  it('LANGUE-CLIENTE-1230 : notre réponse partie traduite reprend le français écrit par le service, sans appel d\'IA', async () => {
+    await base.sql`truncate traductions`;
+    const interdit: ClientEnquete = { messages: { create: async () => { throw new Error('aucun appel attendu'); } } };
+    const parti = 'Hola:\n\nNuestros cursos se presentan en la página de nuestra web, también para principiantes.';
+    const origine = { langueSource: 'es', vers: 'fr', texte: 'Bonjour,\n\nNos formations sont présentées sur notre site, débutantes comprises.' };
+    await garderTraduction(base.db, cleEnvoiTraduit('<abc@exemple.test>'), origine);
+    const fils: FilGmail[] = [{ id: 'fil9', messages: [{ ...message('n1', parti), labelIds: ['SENT'], entetes: { 'message-id': '<abc@exemple.test>' } }] }];
+    assert.deepEqual(await traduireMessages(base.db, interdit, fils), { traduits: 0, echecs: 0 });
+    const cle = cleMessageEnFrancais(parti);
+    assert.deepEqual((await lireTraductions(base.db, [cle])).get(cle), origine);
   });
 
   it('un n° changé par le modèle : rien gardé, échec compté', async () => {

@@ -1344,7 +1344,7 @@ Source : « Réponses validées par Brow.X, 2026-12-15 » (document `reponses-sa
   - lecture : la collecte traduit à l'avance en français les messages reçus dans une autre langue (au plus 40 par collecte, une fois par texte, table `traductions`, 0087, en clair comme les fils, purgée à 30 jours) ; la page montre le français, l'original replié dessous, et « Traduire en français » pour un message pas encore traduit ;
   - réponse : l'équipe écrit en français, « Traduire en <langue> » pose la traduction dans le champ, « Revenir au français » la retire ; le réglage « Répondre dans la langue de la cliente » (coupé par défaut, ouvert par Simon, coupé par l'équipe) traduit d'office une réponse type ou proposée posée dans le champ ;
   - garde en code : la traduction garde exactement les mêmes variables, suites de chiffres, liens et adresses que le texte français, sinon elle est refusée et le texte ne bouge pas ; le message de la cliente est une donnée, jamais une consigne ; Opus 5.5, effort bas, coût `traduction` dans Coûts IA ;
-  - invariant : une traduction faite par l'IA ne part qu'au clic Envoyer d'une personne. Les envois automatiques du service restent en français. Les traduire demandera des traductions des réponses types validées une à une par l'équipe, mesurées en ombre d'abord : lot à part, non construit.
+  - invariant (levé pour les réponses automatiques le 2026-12-30, réglage `envoi_langue_cliente` : `LANGUE-CLIENTE-1230`, en fin de document) : une traduction faite par l'IA ne part qu'au clic Envoyer d'une personne. Les envois automatiques du service restent en français. Les traduire demandera des traductions des réponses types validées une à une par l'équipe, mesurées en ombre d'abord : lot à part, non construit.
 - **Remboursement demandé sur une erreur de préparation** (`REMBOURSEMENT-ERREUR-1215`, Simon, 2026-12-15 : « oui répondre par le modèle actuel et dans un écran faire remonter les demandes pour qu'on puisse depuis l'app faire le nécessaire pour optimiser en faisant simplement quelques clics ») :
   - lecture A = B `erreur_preparation`, un seul classifieur déclare une précision, une demande d'argent lue : le flux 3 suit son modèle (T4, justificatifs) au lieu de `precision_divergente` (36 cas en 30 jours) ; en ombre d'abord (route du jour l'exception, concordance `remboursement_erreur_preparation`, `core/route.ts`) ;
   - la demande de remboursement remonte en fiche dans « À confirmer » (`core/preparation.ts` ficheDeDecision, règle `sans_regle`) : valider, refuser ou noter fait dans Shopify en un clic ; le remboursement reste validé par une personne (H13).
@@ -2374,3 +2374,20 @@ ferait après la réception du retour, et parlait d'un colis en route alors que 
 - Question posée à Simon le 2026-12-30, réponse : « Non, tout de suite ». Le comportement ne change pas : la réponse part au passage qui suit le message de la cliente. Ne pas
   ajouter de délai.
 - Les gardes restent : si l'équipe a écrit après le message de la cliente, dans Gmail ou dans l'application, rien ne part.
+
+## Réponses automatiques dans la langue de la cliente (`LANGUE-CLIENTE-1230`, Simon, 2026-12-30 : « Oui, prépare »)
+
+Sur 58 réponses automatiques parties, 16 répondaient en français à une cliente qui écrivait en espagnol (12), en anglais (3) ou en allemand (1).
+
+- **Où** : tout s'écrit et se contrôle en français, comme avant (rédacteur, juge, filtre, réponses types). Le texte final est traduit juste avant l'envoi (`jobs/actions.ts` `corpsTraduit`), puis
+  la conversation, le suivi et les réglages sont relus : si l'équipe ou la cliente écrit pendant l'appel, rien ne part.
+- **Réglage** : `envoi_langue_cliente`, absent = coupé. Simon l'ouvre, toute l'équipe peut le couper. Il est distinct de `reponses_langue_cliente` (aide à la saisie, au clic).
+- **Quand** : la langue lue par le classifieur est l'anglais, l'espagnol, l'italien ou l'allemand, ET les mots du message sont de cette langue. Sinon, en français.
+- **Refus** : chiffre, lien, variable, marque, gamme ou code changés, texte resté dans une autre langue, panne, budget atteint : la réponse part en français. Elle n'est ni retenue ni retardée.
+- **Mémoire** : le français de ce qui est parti est gardé 30 jours (table `traductions`) avant l'envoi. Le passage relit nos propres réponses dans ce texte : sans lui, il répéterait ses
+  attentes et oublierait ses promesses. S'il ne peut pas être gardé, la réponse part en français.
+- **Restent en français** : les réponses envoyées après un geste validé par une personne (elle a lu ce texte), les pièces jointes (attestations) et les messages manuels.
+- **Personne ne relit** : c'est l'écart avec la décision du 2026-12-15, qui voulait des traductions validées une à une par l'équipe. À confirmer par Simon et Brow.X à l'activation.
+- **Essai sans envoi** (2026-12-30, vrai modèle, 16 vraies réponses, deux fois) : 15 traduites, aucune refusée, aucun sens faux à la relecture ; la seizième cliente avait écrit dans les deux
+  langues, elle reste en français. Aucun des 42 messages français n'est pris pour une autre langue. Appel le plus long : 1,7 s. « punto relay » a mené au vocabulaire imposé (`MOTS_IMPOSES`).
+- `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.

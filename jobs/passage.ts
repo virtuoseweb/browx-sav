@@ -137,6 +137,7 @@ import {
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
+import { nosReponsesEnFrancais } from './traduction-envoi.ts';
 import { lectureAvecReprise } from '../store/reprises-api.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
@@ -3171,7 +3172,9 @@ export async function main(argv: string[], env: Record<string, string | undefine
       };
       try {
         const curseur = plan.curseur ? await lireCurseur(base.db, CLE_CURSEUR) : null;
-        const sources = await d.sources(config, base.db);
+        // LANGUE-CLIENTE-1230 : nos réponses traduites sont gardées telles que parties et relues ici dans leur texte français (règles écrites pour le français).
+        const lues = await d.sources(config, base.db);
+        const sources: Sources = { ...lues, lireFil: async (id) => nosReponsesEnFrancais(base.db, await lues.lireFil(id)) };
         // Brouillon ou envoi : un flux réglé en brouillon y reçoit ses brouillons (mode effectif, executerPassage).
         const brouillons = mode !== 'ombre' ? await d.brouillons(base.db, config) : undefined;
         // Jobs/actions.ts, seul module d'écriture, jamais en rejeu. Les envois MANUELS de l'application (lot L6) partent au début de tout passage non

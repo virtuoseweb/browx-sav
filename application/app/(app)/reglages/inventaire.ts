@@ -361,6 +361,20 @@ const TEXTES: Entree[] = [
     },
     equipeVers: 'non', equipeBouton: 'Répondre en français', equipeEffet: 'Les réponses seront posées en français. Seul Simon peut remettre la traduction automatique.',
   },
+  // LANGUE-CLIENTE-1230 (Simon, 2026-12-30) : réponses que le service envoie seul, traduites juste avant l'envoi. Coupé par défaut.
+  {
+    cle: 'envoi_langue_cliente', ancre: 'envoi-langue-de-la-cliente', section: 'textes', libelle: 'Réponses automatiques dans la langue de la cliente', genre: 'deux_positions', equipeVoit: true,
+    valeurs: ['non', 'oui'], mots: { non: 'En français', oui: 'Dans sa langue' },
+    phrases: {
+      non: 'Les réponses que le service envoie seul partent en français, même à une cliente qui écrit dans une autre langue.',
+      oui: 'Une cliente qui écrit en anglais, en espagnol, en italien ou en allemand reçoit la réponse automatique dans sa langue. En cas de doute sur la traduction, elle part en français.',
+    },
+    effets: {
+      non: 'Les réponses automatiques partiront en français.',
+      oui: 'Les réponses automatiques seront traduites par l’IA et partiront sans relecture. Les documents joints et les réponses que vous validez restent en français.',
+    },
+    equipeVers: 'non', equipeBouton: 'Répondre en français', equipeEffet: 'Les réponses automatiques partiront en français. Seul Simon peut remettre la traduction.',
+  },
   // FACTURES-1219 (Brow.X, 2026-12-19) : « un mode simple comme eux et un mode pro avec un bouton on off et au début on fait simple ».
   {
     cle: 'factures_mode', ancre: 'factures-mode', section: 'textes', libelle: 'Factures', genre: 'deux_positions', equipeVoit: true,
@@ -682,7 +696,7 @@ export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]
   chiffres: [],
   connaissance: ['geste_reponse_base', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'reponse_base_auto_max_jour', 'connaissance_fiches_actives',
     'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
-  reponses_types: ['reponses_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour'],
+  reponses_types: ['reponses_langue_cliente', 'envoi_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour'],
   campagnes: ['relance_futurlog_active', 'relance_futurlog_max'],
   // Parcours (PARCOURS-MODIFIABLE-1215) : chaque sujet se règle là où on le lit (qui répond par sujet, et ce que le service fait de chaque sujet).
   parcours: INVENTAIRE.filter((e) => e.parent === undefined && (e.genre === 'etiquette' || e.genre === 'sujet')).map((e) => e.cle),
