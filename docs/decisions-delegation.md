@@ -2419,7 +2419,8 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
 - **Mesure** : sur les six réponses déjà envoyées avec un état, l'état est retiré dans ces deux-là, gardé dans les quatre autres. Répétition sans envoi : 908 trois fois et 980 sept fois, aucun état de l'ancien colis.
 - **Langue** : 980 est partie en français, car la ligne « Commande : » que nous ajoutons devant un formulaire comptait comme un mot français. Elle ne compte plus, et un message dont peu de mots
   sont reconnus prend la langue de ses autres messages, s'il ne contient aucun mot français.
-- **Limite** : une cliente qui conteste le point relais sans que l'équipe ait répondu (908, 25 décembre) reçoit encore l'état du colis.
+- **`RELAIS-CONTESTE-1230`** : la cliente refuse le lieu (« je n'ai jamais indiqué cette adresse », « un point où je ne peux pas aller », 908 le 25 décembre) : l'état n'est plus ajouté non plus. Lu dans
+  son dernier message, cinq langues. Sur 43 vrais messages de suivi ou de relais en 45 jours, deux retenus : celui-là, et une cliente qui n'avait pas pu choisir son relais (953).
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
 
 ## Quatre causes relevées après le passage du 30 décembre au soir (2026-12-30, demandes 908, 926, 979, 986)
