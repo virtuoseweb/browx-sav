@@ -34,6 +34,11 @@ describe('langueDeReponse : la langue lue et les mots du message concordent', ()
   it('la citation du message français auquel elle répond ne compte pas', () => {
     assert.equal(langueDeReponse('es', `${ES}\n\nLe lun. 28 déc. 2026 à 10:00, Brow.X <contact@exemple.test> a écrit :\n> Bonjour, nous vérifions votre commande et nous revenons vers vous. Merci pour votre patience, votre colis est en route.`), 'es');
   });
+  it('980, formulaire espagnol : notre ligne « Commande : » ne compte pas, et peu de mots reconnus suffisent si le reste est en espagnol', () => {
+    const formulaire = 'Has recibido un mensaje nuevo desde el formulario de tu tienda online. Correo electrónico: Número de pedido: ¿Cuál es el motivo de tu consulta? Estado del envío, el paquete';
+    assert.equal(langueDeReponse('es', 'Commande : #28746\nMe han devuelto ek paquete al remitente sin ningún\nmotivo.', formulaire), 'es');
+    assert.equal(langueDeReponse('es', 'Commande : #28746\nMon colis est reparti chez vous sans aucune raison, que faire ?', formulaire), null);
+  });
   it('aucun mot n\'est propre à deux langues ; une phrase courte suffit', () => {
     assert.equal(langueDeReponse('es', 'Necesito la factura oficial para aduanas'), 'es');
     assert.equal(langueDeReponse('en', 'I never receive the order.'), 'en');

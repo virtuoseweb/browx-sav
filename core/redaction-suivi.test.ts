@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { commandeReprise, NUMERO } from './banc-reprise.ts';
 import { reprise } from './banc-redaction.ts';
-import { ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, elaguerPhrases, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementAuRetour, remboursementDesEnvoi, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
+import { EN_TETE_AILLEURS, suiviSansReponse, ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, elaguerPhrases, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementAuRetour, remboursementDesEnvoi, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
 import type { AutreCommande, CommandeLue, Entree, FaitsReprise } from './route/types.ts';
 
 const LIEN = 'https://www.laposte.fr/outils/suivre-vos-envois?code=6A12345678901';
@@ -14,6 +14,39 @@ const faits = (p: Partial<FaitsReprise> = {}): FaitsReprise => ({
   ...base.sortie.diagnostic.reprise!, intention: 'suivi_colis', numeroRetenu: NUMERO, identiteConfirmee: true, numeroFaible: false, ...p,
 });
 const entreeAvec = (c: Partial<CommandeLue> = {}): Entree => ({ ...base.entree, commandes: { [NUMERO]: commandeReprise({ colisSuivi, ...c }) } });
+
+describe('SUIVI-CONTREDIT-1230 : un état de colis qui ne répond pas', () => {
+  const c = (p: Partial<CommandeLue> = {}): CommandeLue => commandeReprise({ colisSuivi, etat: 60, etatsColis: [60], ...p });
+  it('980 : en route chez Futurlog, échec, retard ou tentative manquée chez le transporteur : aucun état', () => {
+    const lu = (etape: 'inconnu' | 'tentative_echouee' | 'en_transit') => ({ source: 'shopify' as const, etape, dernierEvenementLe: '2026-12-28T15:39:05Z', livreLe: null });
+    for (const etape of ['inconnu', 'tentative_echouee'] as const) assert.equal(suiviJoignable(entreeAvec({ etat: 60, etatsColis: [60], suiviTransporteur: lu(etape) }), faits()), false, etape);
+    assert.equal(suiviJoignable(entreeAvec({ etat: 60, etatsColis: [60], suiviTransporteur: lu('en_transit') }), faits()), true);
+    assert.equal(suiviJoignable(entreeAvec({ etat: 70, etatsColis: [70], suiviTransporteur: lu('inconnu') }), faits()), true, 'au point relais : l\'événement ne le contredit pas');
+  });
+  it('980 : la cliente dit que son colis repart chez l\'expéditeur, dans les cinq langues', () => {
+    for (const t of ['Me han devuelto el paquete al remitente sin ningún motivo.', 'Mon colis a été renvoyé à l\'expéditeur.', 'Il est en retour à l’expéditeur depuis lundi', 'My parcel was returned to the sender', 'Il pacco è tornato al mittente', 'Das Paket ging zurück an den Absender'])
+      assert.equal(suiviSansReponse(c(), t, []), 'reparti', t);
+    for (const t of ['Bonjour, où est mon colis ?', 'Je n\'ai toujours rien reçu, est-il expédié ?', 'Can I return the product?', '¿Dónde está mi paquete?']) assert.equal(suiviSansReponse(c(), t, []), null, t);
+    assert.equal(suiviSansReponse(c(), 'Des nouvelles ?', ['Cliente : UPS dit que le colis est renvoyé à l\'expéditeur.']), 'reparti', 'dit plus haut');
+  });
+  const EQUIPE = 'Équipe : Bonjour, afin de procéder au renvoi de votre colis via Mondial Relay, nous vous invitons à sélectionner le point de livraison qui vous convient.';
+  it('908 : l\'équipe a parlé d\'un renvoi : l\'ancien colis n\'a plus d\'état à dire, même après une réponse du service ; le renvoi lu, si', () => {
+    const ech = `Cliente : Ce colis est parti dans une autre ville.\n\n${EQUIPE}\n\nCliente : Voici le point relais choisi.\n\nService : Bonjour, votre colis est disponible.`;
+    assert.equal(suiviSansReponse(c({ etat: 70, etatsColis: [70] }), 'Envoyez-le où je vous ai dit !', [ech]), 'renvoi');
+    assert.equal(suiviSansReponse(c({ renvoi: true }), 'Où est-il ?', [ech]), null);
+    assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', ['Équipe : Bonjour, votre commande est bien partie.']), null);
+  });
+  it('la même phrase ne se répète pas ; un état qui a changé se dit', () => {
+    const dit = 'Service : Bonjour,\n\nVotre colis est en cours d\'acheminement. Vous pouvez suivre son évolution ici : https://exemple.test';
+    assert.equal(suiviSansReponse(c(), 'Toujours rien !', [dit]), 'deja_dit');
+    assert.equal(suiviSansReponse(c({ etat: 90, etatsColis: [90] }), 'Toujours rien !', [dit]), null);
+    assert.equal(suiviSansReponse(c(), 'Toujours rien !', ['Cliente : votre colis est en cours d\'acheminement, me dites-vous']), null, 'elle le cite');
+  });
+  it('une autre conversation ne compte que si elle cite cette commande', () => {
+    assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', [`${EN_TETE_AILLEURS}\n\n${EQUIPE}`]), null);
+    assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', [`${EN_TETE_AILLEURS}\n\nCliente : ma commande ${NUMERO}\n\n${EQUIPE}`]), 'renvoi');
+  });
+});
 
 describe('suiviJoignable', () => {
   it('suivi_colis et point_relais, commande ancrée, lien conforme : vrai', () => {
