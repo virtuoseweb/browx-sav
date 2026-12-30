@@ -158,7 +158,11 @@ import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel, sansBrouillons } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
-import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, dernierMotDeLEquipeLu, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois, texteDuMessage } from './entree.ts';
+import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, dernierMotDeLEquipeLu, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois, texteDuMessage, texteOuObjet } from './entree.ts';
+import { traductionEnvoiReelle } from './traduction-envoi.ts';
+import type { TraductionEnvoi } from './traduction-envoi.ts';
+import { langueDeReponse } from '../core/langue-envoi.ts';
+import type { LangueEnvoi } from '../core/langue-envoi.ts';
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -225,6 +229,7 @@ export interface LigneDue {
   // question. Absent : celui de la ligne.
   codeDecision?: string | null;
   documentQuestion?: CodeDocument | null; // DOCUMENTS-IA-1223 : relance d'une réponse de l'IA avec document
+  langue?: string | null; // LANGUE-CLIENTE-1230 : langue lue par le classifieur (decisions.langue)
 }
 
 export interface LigneAReconcilier {
@@ -407,6 +412,8 @@ export interface OptionsEcriture {
   reponseBase?: { depot: DepotBase & DepotBaseAuto; client: ClientEnquete | null };
   // REDACTION-ENVOI-1220 : envoi d'un gabarit de la voie C (ligne `REDACTION`) ; absent (tests d'avant) : rien n'est planifié, la demande reste à l'équipe.
   redaction?: DepotRedactionEnvoi;
+  // LANGUE-CLIENTE-1230 : réponse automatique traduite dans la langue de la cliente ; absent (tests d'avant) : tout part en français.
+  traduction?: TraductionEnvoi;
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) ; absent (tests d'avant) : relancerFuturlog ne fait rien.
   relances?: DepotRelances;
   // Réclamations des campagnes `message` (L9, voie B, 2026-12-15) ; absent (tests d'avant) : reclamationsCampagnes ne fait rien.
@@ -1660,6 +1667,26 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces };
   }
 
+  // LANGUE-CLIENTE-1230 : texte traduit de cette ligne, ou null (en français). L'appel d'IA dure : 'relire' reprend la ligne entière (fil, destinataire, suivi, réglages) et le résultat,
+  // gardé pour ce passage, sert alors sans nouvel appel. Refus d'une garde ou de la relecture, panne : null, la réponse part en français, jamais retenue. Deux appels au plus par ligne
+  // (le texte peut changer à la relecture : état du colis).
+  const traduits = new Map<string, string | null>();
+  const essaisTraduction = new Map<number, number>();
+  async function corpsTraduit(t: TraductionEnvoi, l: LigneDue, corps: string, langue: LangueEnvoi, flux: string): Promise<string | null | 'relire'> {
+    if (!(await t.ouverte().catch(() => false)) || !reglagesOuverts(await o.depot.reglages(flux))) return null; // envoi coupé : la ligne attend plus bas, rien n'est payé
+    const cle = `${l.id}\n${langue}\n${corps}`;
+    const deja = traduits.get(cle);
+    if (deja !== undefined) return deja;
+    const n = essaisTraduction.get(l.id) ?? 0;
+    if (n >= 2) return null;
+    essaisTraduction.set(l.id, n + 1);
+    const r = await t.traduire(corps, langue).catch(() => ({ refus: 'en_echec' }));
+    const texte = 'texte' in r ? r.texte : null;
+    traduits.set(cle, texte);
+    compter(texte !== null ? `envoi_traduit_${langue}` : `envoi_non_traduit_${'refus' in r ? r.refus : 'vide'}`);
+    return 'relire';
+  }
+
   // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
   // la place des réglages d'un flux, avec la clé de son événement (D10). Tous les autres contrôles restent : fenêtre, fil relu, destinataire, prénom,
   // frères, réservation de la conversation, intention avant l'appel.
@@ -1882,6 +1909,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (!(e instanceof ErreurModele)) throw e;
       return annuler(`rendu:${e.detail}`);
     }
+    // LANGUE-CLIENTE-1230 : tout est écrit et contrôlé en français ; la traduction vient en dernier, avant les relectures. La réponse d'un geste reste en français : une personne l'a
+    // lue et validée ainsi. Hors de la fenêtre d'envoi, la ligne attend : rien n'est traduit.
+    const corpsFrancais = rendu.corps;
+    const langue = geste !== undefined || o.traduction === undefined ? null
+      : langueDeReponse(l.langue, texteOuObjet(analyse.fil), fil.messages.filter((m) => !deNotreCoteBrut(m, o.boite)).map((m) => stripQuoted(m.texte)).join('\n'));
+    if (langue !== null && envoiPermis(o.outils.horloge(), new Date(repondu.date), code === 'T1')) {
+      const t = await corpsTraduit(o.traduction!, l, rendu.corps, langue, flux!);
+      if (t === 'relire') return executerUn(l, instant);
+      if (t !== null) rendu = { ...rendu, corps: t };
+    }
     // Juste avant l'appel : réglages relus, puis l'instant même (C1, C2). Rien d'autre ne sépare ces contrôles de l'intention. Un refus de
     // débit de Google (rien n'est parti) reprend la ligne entière après l'attente : fil, destinataire, réglages et fenêtre relus à chaque essai.
     if (geste !== undefined) {
@@ -1989,6 +2026,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (dansReprise === 'brouillon_equipe_autre_fil') return annuler('brouillon_equipe_autre_fil');
     // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
     // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
+    // LANGUE-CLIENTE-1230 : le français de ce qui part traduit est gardé, sinon la réponse part en français. Partie en français, elle n'est jamais cherchée en mémoire
+    // (store/traductions.ts nosReponsesEnFrancais) : un texte gardé à un essai d'avant ne la remplace pas.
+    if (langue !== null && rendu.corps !== corpsFrancais && !(await o.traduction!.memoriser(l.messageId, langue, corpsFrancais).catch(() => false))) {
+      rendu = { ...rendu, corps: corpsFrancais };
+      compter('envoi_non_traduit_non_garde');
+    }
     const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele, geste?.evenement ? { evenement: geste.evenement } : undefined);
     if (prevu === false) return void compter('envoi_deja_pris');
     if (prevu !== true) return annuler(`conversation_${prevu.replace(/^conversation_/, '')}`);
@@ -4347,6 +4390,7 @@ export async function ecritureSurConnecteurs(
     modeles: sourceModelesReelle(db),
     reponseBase: { depot: depotBaseAutoReel(db, passage.passageId), client: reponseBase ?? null },
     redaction: depotRedactionEnvoiReel(db),
+    traduction: traductionEnvoiReelle(db, reponseBase ?? null, passage.passageId),
     // Gestes de H12 b : preuves du premier appel relues avec la position (réglages, H13).
     gestes: { depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId, outils: c.gestes },
     manuel: { depot: depotManuelReel(db, passage.passageId, passage.versionRouteur), outils: c.manuel },

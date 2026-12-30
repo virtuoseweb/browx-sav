@@ -9,6 +9,7 @@ import type { PassageAVerifier } from './schema-fils.ts';
 import { decisions, enquetesExamens, modelesVersions, parametres } from './schema.ts';
 import { depotEnqueteReel } from './enquetes.ts';
 import { lireFilsGardes } from './fils-gardes.ts';
+import { nosReponsesEnFrancais } from './traductions.ts'; // LANGUE-CLIENTE-1230
 import { ticketsDuDossier } from './messages-portail.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { estFormulaire, parserFormulaire } from '../eval/extract.ts';
@@ -77,7 +78,7 @@ export async function conversationGardee(db: Db, filId: string, boite: string): 
   const g = (await lireFilsGardes(db, [filId])).get(filId);
   if (g === undefined) return null;
   const nous = boite.trim().toLowerCase();
-  const lus = g.fil.messages.filter((m) => !m.labelIds.includes('DRAFT')).sort((a, b) => a.date - b.date);
+  const lus = (await nosReponsesEnFrancais(db, g.fil)).messages.filter((m) => !m.labelIds.includes('DRAFT')).sort((a, b) => a.date - b.date);
   if (lus.length === 0) return null;
   const messages = lus.map((m): MessageConversation => ({
     auteur: m.de.adresse.trim().toLowerCase() === nous ? 'equipe' : 'cliente', date: m.date, objet: m.objet, texte: stripQuoted(m.texte),

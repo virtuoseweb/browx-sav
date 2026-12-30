@@ -90,6 +90,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'marketing_attribution_jours',
       // TRADUCTION-1215 : réponse posée dans la langue de la cliente (au clic seulement).
       'reponses_langue_cliente',
+      // LANGUE-CLIENTE-1230 : réponse automatique traduite avant l'envoi (absent = coupé).
+      'envoi_langue_cliente',
       // REPONSES-EXEMPLE-IA-1219 : les réponses de l'équipe comme exemples de ton de la réponse préparée (absent = ouvert).
       'reponses_exemples_ia',
       // FACTURES-1219 : mode des factures (simple ou pro).
@@ -449,6 +451,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
       ['marketing_attribution_jours', null, '3', 'depart'], ['marketing_attribution_jours', '7', '30', 'depart'],
       ['reponses_langue_cliente', null, 'oui', 'depart'], ['reponses_langue_cliente', 'oui', 'non', 'arret'],
+      ['envoi_langue_cliente', null, 'oui', 'depart'], ['envoi_langue_cliente', 'oui', 'non', 'arret'],
       ['reponses_exemples_ia', null, 'oui', 'depart'], ['reponses_exemples_ia', 'oui', 'non', 'arret'], ['reponses_exemples_ia', null, 'non', 'arret'],
       ['factures_mode', null, 'pro', 'depart'], ['factures_mode', 'pro', 'simple', 'arret'],
       // ETIQUETTES-1215 : toute l'équipe, dans les trois sens (décision de Simon du 2026-12-15, 12 h 33).

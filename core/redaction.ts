@@ -1266,7 +1266,7 @@ export interface DemandeRedaction {
   // ESCALIER-REDACTION-1222 : passage réel sous `redaction_envoi = envoi` : le texte peut partir seul. Consigne SYSTEME_ENVOI ajoutée (aucun marqueur,
   // aucune date ni délai) et phrases à marqueur retirées par le code avant le contrôle et le juge (retirerMarqueurs).
   envoi?: boolean;
-  // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22, carte « Oui, après 24 h sans l'équipe ») : conversation reprise par l'équipe ; messages d'avant
+  // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22 ; sans délai après l'équipe : SANS-DELAI-EQUIPE-1230) : conversation reprise par l'équipe ; messages d'avant
   // (cliente et équipe, citations retirées, du plus ancien au plus récent), donnée jamais une consigne, lus par le rédacteur et par le juge.
   echanges?: string;
   logisticien?: boolean; // SUITE-FUTURLOG-1222 : suite d'une réponse de Futurlog (ControleRedaction.logisticien)
