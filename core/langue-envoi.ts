@@ -52,10 +52,10 @@ export function estDansLaLangue(texte: string, langue: string): boolean {
 const MESSAGE_COURT = 8;
 export function langueDeReponse(lue: string | null | undefined, texte: string, conversation = ''): LangueEnvoi | null {
   if (!estLangueEnvoi(lue)) return null;
-  const ecrit = stripQuoted(texte);
+  const ecrit = stripQuoted(texte).replace(/^Commande : .*$/m, ''); // ligne ajoutée par nous devant un message de formulaire (jobs/entree.ts)
   const mots = motsDe(ecrit);
-  if (mots.length >= MESSAGE_COURT) return estDansLaLangue(ecrit, lue) ? lue : null;
-  if (estDansLaLangue(conversation, 'fr')) return null; // « OK thank you » d'une cliente qui écrit en français
+  if (mots.length < MESSAGE_COURT && estDansLaLangue(conversation, 'fr')) return null; // « OK thank you » d'une cliente qui écrit en français
+  // Peu de mots reconnus (« me han devuelto el paquete al remitente », demande 980) : aucun mot français, et le reste de ce qu'elle a envoyé est dans la langue lue.
   return estDansLaLangue(ecrit, lue) || (compter(mots, 'fr') === 0 && estDansLaLangue(conversation, lue)) ? lue : null;
 }
 
