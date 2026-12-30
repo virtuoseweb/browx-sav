@@ -4,35 +4,34 @@
 // pour ne pas le redemander. Une erreur fatale de la clé arrête la boucle (la collecte suivante reprend).
 import type { FilGmail } from '../connectors/gmail.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
-import { cleEnvoiTraduit } from '../core/langue-envoi.ts';
 import { MODELE_TRADUCTION, traduire } from '../core/traduction.ts';
 import { cleMessageEnFrancais, texteATraduire } from '../application/lib/traduction.ts';
 import type { Db } from '../store/db.ts';
 import { enregistrerAppel } from '../store/appels-ia.ts';
-import { garderTraduction, lireTraductions } from '../store/traductions.ts';
+import { francaisDeNosEnvois, garderTraduction, lireTraductions } from '../store/traductions.ts';
 
 export const TRADUCTIONS_MAX_PAR_COLLECTE = 40;
 
 export async function traduireMessages(db: Db, client: ClientEnquete, fils: readonly FilGmail[], maintenant: Date = new Date(), max = TRADUCTIONS_MAX_PAR_COLLECTE):
   Promise<{ traduits: number; echecs: number }> {
   const aFaire = new Map<string, string>();
-  const envoyes = new Map<string, string>(); // LANGUE-CLIENTE-1230 : nos réponses parties traduites, dont le vrai texte français est gardé par Message-ID
+  const envoyes = new Map<string, string>(); // LANGUE-CLIENTE-1230 : nos messages dans une autre langue, par clé : identifiant Gmail
   for (const f of fils) for (const m of f.messages) {
     const propre = texteATraduire(m.texte);
     if (propre === null) continue;
     const cle = cleMessageEnFrancais(propre);
     aFaire.set(cle, propre);
-    const id = m.labelIds.includes('SENT') ? m.entetes['message-id'] : undefined;
-    if (id !== undefined) envoyes.set(cle, cleEnvoiTraduit(id));
+    if (m.labelIds.includes('SENT')) envoyes.set(cle, m.id);
   }
   if (aFaire.size === 0) return { traduits: 0, echecs: 0 };
-  const deja = await lireTraductions(db, [...aFaire.keys(), ...envoyes.values()]).catch(() => new Map());
+  const deja = await lireTraductions(db, [...aFaire.keys()]).catch(() => new Map());
+  const origines = await francaisDeNosEnvois(db, [...envoyes].filter(([cle]) => !deja.has(cle)).map(([, id]) => id)).catch(() => new Map());
   let traduits = 0;
   let echecs = 0;
   for (const [cle, propre] of aFaire) {
     if (deja.has(cle)) continue;
     // Le français écrit par le service, jamais une retraduction de sa traduction ; aucun appel d'IA.
-    const origine = deja.get(envoyes.get(cle) ?? '');
+    const origine = origines.get(envoyes.get(cle) ?? '');
     if (origine !== undefined && await garderTraduction(db, cle, origine, maintenant)) continue;
     if (traduits + echecs >= max) break;
     const r = await traduire(client, propre, 'fr');

@@ -847,7 +847,8 @@ export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
     reponseBaseId: envois.reponseBaseId, dossierId: envois.dossierId, // K8 : ligne `BASE` relue par son id, dossier comparé (jobs/actions.ts rendreBase)
     redactionId: envois.redactionId, // REDACTION-ENVOI-1220 : ligne `REDACTION` relue par son id (jobs/actions.ts rendreRedaction)
     codeDecision: decisions.codeMessage, // lot L4 : code de la décision source ; une relance (T24, T27) prend le flux de sa question (lot L5)
-    langue: decisions.langue, // LANGUE-CLIENTE-1230 : langue lue par le classifieur, pour traduire la réponse juste avant l'envoi
+    // LANGUE-CLIENTE-1230 : langue lue par le classifieur, pour traduire la réponse juste avant l'envoi ; une suite née d'une réponse de Futurlog n'en a pas : la dernière lue dans la conversation.
+    langue: sqlBrut<string | null>`coalesce(${decisions.langue}, (select "dl"."langue" from "decisions" "dl" where "dl"."fil_id" = ${envois.filId} and "dl"."langue" is not null order by "dl"."id" desc limit 1))`,
     documentQuestion: documentDeLaQuestion, // DOCUMENTS-IA-1223 : question posée par une réponse de l'IA (décision sans code) : document demandé, donc flux de la relance
     moteur: sqlBrut<boolean>`coalesce(${decisions.variante} = ${sqlBrut.raw(`'${VARIANTE_MOTEUR}'`)}, false)`, // littéral (constante du code) : aucun paramètre, les $n de la requête ne bougent pas // lot V4 : décision choisie par le moteur (core/moteur.ts), relue à l'envoi (moteur_envoi)
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))

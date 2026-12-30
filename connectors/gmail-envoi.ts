@@ -249,7 +249,8 @@ export async function envoyerAuto(c: ConfigEnvoi, d: CourrierAuto): Promise<{ id
 const normaliser = (id: string): string => id.trim().toLowerCase();
 
 // Relecture : le message du fil qui porte notre Message-ID (réconciliation d'une issue ambiguë), hors brouillon ; null sinon.
-// Gmail peut ne pas garder le Message-ID choisi (routage §10 question 16, non vérifiée) : un message absent ne prouve pas l'absence d'envoi.
+// Gmail remplace le Message-ID choisi (routage §10 question 16, vérifié le 2026-12-30 : 58 envois sur 58) : un message absent ne prouve pas l'absence d'envoi, une issue ambiguë reste à
+// l'équipe et rien n'est renvoyé.
 export function trouverEnvoi(fil: FilGmail, messageId: string): MessageGmail | null {
   const voulu = normaliser(messageId);
   return fil.messages.find((m) => !m.labelIds.includes('DRAFT') && normaliser(m.entetes['message-id'] ?? '') === voulu) ?? null;

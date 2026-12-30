@@ -137,7 +137,7 @@ import {
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
-import { nosReponsesEnFrancais } from './traduction-envoi.ts';
+import { nosReponsesEnFrancais } from '../store/traductions.ts';
 import { lectureAvecReprise } from '../store/reprises-api.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';

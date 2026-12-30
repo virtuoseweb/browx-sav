@@ -2382,12 +2382,20 @@ Sur 58 réponses automatiques parties, 16 répondaient en français à une clien
 - **Où** : tout s'écrit et se contrôle en français, comme avant (rédacteur, juge, filtre, réponses types). Le texte final est traduit juste avant l'envoi (`jobs/actions.ts` `corpsTraduit`), puis
   la conversation, le suivi et les réglages sont relus : si l'équipe ou la cliente écrit pendant l'appel, rien ne part.
 - **Réglage** : `envoi_langue_cliente`, absent = coupé. Simon l'ouvre, toute l'équipe peut le couper. Il est distinct de `reponses_langue_cliente` (aide à la saisie, au clic).
-- **Quand** : la langue lue par le classifieur est l'anglais, l'espagnol, l'italien ou l'allemand, ET les mots du message sont de cette langue. Sinon, en français.
-- **Refus** : chiffre, lien, variable, marque, gamme ou code changés, texte resté dans une autre langue, panne, budget atteint : la réponse part en français. Elle n'est ni retenue ni retardée.
-- **Mémoire** : le français de ce qui est parti est gardé 30 jours (table `traductions`) avant l'envoi. Le passage relit nos propres réponses dans ce texte : sans lui, il répéterait ses
-  attentes et oublierait ses promesses. S'il ne peut pas être gardé, la réponse part en français.
+- **Quand** : la langue lue par le classifieur est l'anglais, l'espagnol, l'italien ou l'allemand, ET les mots de la cliente le confirment (ses autres messages si le dernier est trop court).
+  Une suite née d'une réponse de Futurlog prend la dernière langue lue dans la conversation. Sinon, en français.
+- **Texte** : salutation et signature sont fixes, posées par le code ; le prénom n'est jamais remis à l'IA. Vocabulaire imposé par langue (`MOTS_IMPOSES`).
+- **Refus** : chiffre, prix (ordre compris), lien, variable, marque, code ou nombre de paragraphes changés, phrase restée en français, autre langue ; puis une **relecture** par un second appel
+  (`SYSTEME_FIDELITE` : négation, délai, promesse, qui fait quoi, condition, omission, ajout). Un second essai, puis la réponse part en français. Panne ou budget atteint : en français. Elle
+  n'est jamais retenue pour cela.
+- **Mémoire** : le français de ce qui part traduit est gardé 30 jours (table `traductions`), juste avant l'envoi. Le passage, la réponse préparée et la page relisent nos propres réponses dans ce
+  texte : sans lui, le service répéterait ses attentes et oublierait ses promesses. Il se retrouve par l'identifiant Gmail (Gmail remplace notre Message-ID). S'il ne peut pas être gardé, la
+  réponse part en français.
 - **Restent en français** : les réponses envoyées après un geste validé par une personne (elle a lu ce texte), les pièces jointes (attestations) et les messages manuels.
+- **Limite** : après une proposition traduite (« renvoi ou remboursement ? »), un choix écrit en italien ou en allemand n'est pas reconnu par les règles (`core/choix-cliente.ts`) : l'IA ou l'équipe
+  le lit, comme aujourd'hui.
 - **Personne ne relit** : c'est l'écart avec la décision du 2026-12-15, qui voulait des traductions validées une à une par l'équipe. À confirmer par Simon et Brow.X à l'activation.
-- **Essai sans envoi** (2026-12-30, vrai modèle, 16 vraies réponses, deux fois) : 15 traduites, aucune refusée, aucun sens faux à la relecture ; la seizième cliente avait écrit dans les deux
-  langues, elle reste en français. Aucun des 42 messages français n'est pris pour une autre langue. Appel le plus long : 1,7 s. « punto relay » a mené au vocabulaire imposé (`MOTS_IMPOSES`).
+- **Mesures** (2026-12-30, vrai modèle, aucun envoi) : 15 des 16 vraies réponses traduites, à chacun des deux derniers essais ; la seizième cliente avait écrit dans les deux langues, elle reste en
+  français. Aucun des 42 messages français n'est pris pour une autre langue. Huit textes fréquents dans les quatre langues : 62 traductions acceptées sur 64. Relecture seule
+  (`eval/fidelite-traduction-run.ts`, quinze contresens) : aucune traduction fausse acceptée sur 120 lectures. 3,4 s au plus. Tout changement de `SYSTEME_FIDELITE` se mesure là.
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.

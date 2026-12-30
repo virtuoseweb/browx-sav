@@ -12,6 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EN_TETE_AILLEURS, filsRelusDe, SYSTEME_JUGE, SYSTEME_MARQUEURS, SYSTEME_REDACTION, SYSTEME_SECONDE } from '../../core/redaction.ts';
 import { SIGNATURE_CODE } from '../../core/filtre-texte-ia.ts';
+import { cleEnvoiTraduit } from '../../core/langue-envoi.ts';
 import { envoisDuFil } from '../../store/db.ts';
 import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
 import { marquerTraitee } from '../../store/traitement.ts';
@@ -42,6 +43,7 @@ interface Situation {
   juge?: unknown;
   reglages?: Record<string, string>;
   traduction?: (requete: string) => unknown; // LANGUE-CLIENTE-1230 : faux traducteur
+  fidelite?: unknown; // avis de sa relecture (défaut : fidèle)
   avant?: (h: BaseHarnais) => Promise<unknown>;
   // ESCALIER-REDACTION-1222 : messages d'avant posés dans le fil de la première demande (conversation reprise par l'équipe).
   prefixe?: (m: Monde, fil: string, cliente: string) => void;
@@ -75,6 +77,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       const r = requete.includes(marque(SYSTEME_JUGE)) ? ['juge', typeof s.juge === 'function' ? (s.juge as (r: string) => unknown)(requete) : s.juge ?? JUGE_OK] as const
         : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => requete.includes(marque(x))) ? ['redaction', typeof s.redaction === 'function' ? (s.redaction as (r: string) => unknown)(requete) : s.redaction ?? redige(CORPS)] as const
           : s.traduction !== undefined && requete.includes('Tu es le traducteur') ? ['traduction', s.traduction(requete)] as const
+          : requete.includes('Tu relis la traduction') ? ['relecture', s.fidelite ?? { fidele: true, ecarts: [] }] as const
           : s.piece !== undefined && requete.includes('type_piece') ? ['piece', s.piece] as const
           : ['moteur', { modele: 'passer_equipe', citations: ['proposez-vous des formations'], confiance: 'haute' }] as const;
       appels.push(r[0]);
@@ -1369,10 +1372,12 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
 
   // LANGUE-CLIENTE-1230 : tout s'écrit et se contrôle en français ; la traduction vient juste avant l'envoi, sous son réglage.
   const ESPAGNOL = 'Buenos días, quisiera saber si ofrecen cursos para aprender el lifting de pestañas en Barcelona. Muchas gracias.';
-  const TRADUIT = `Hola:\n\nNuestros cursos de lifting de pestañas se presentan en la página Formations de nuestra web, también para principiantes.\n\nQue tenga un buen día,\nEl equipo Brow.X Professionnel ✨`;
+  const COEUR_ES = 'Nuestros cursos de lifting de pestañas se presentan en la página Formations de nuestra web, también para principiantes.';
+  const enEspagnol = (coeur: string): string => `Hola:\n\n${coeur}\n\nQue tenga un buen día,\nEl equipo de Brow.X Professionnel ✨`;
+  const TRADUIT = enEspagnol(COEUR_ES);
   const EN_FRANCAIS = `Bonjour,\n\n${CORPS}\n\n${SIGNATURE_CODE}`;
   const espagnole = (p: Situation = {}): Situation => ({
-    textes: [ESPAGNOL], sortie: { langue: 'es' }, traduction: () => ({ langue_source: 'fr', traduction: TRADUIT }), ...p,
+    textes: [ESPAGNOL], sortie: { langue: 'es' }, traduction: () => ({ langue_source: 'fr', traduction: COEUR_ES }), ...p,
     reglages: { redaction_envoi: 'envoi', envoi_langue_cliente: 'oui', ...p.reglages },
   });
   it('33. cliente espagnole : un seul e-mail, en espagnol, le français gardé ; réglage coupé : en français, aucun appel de traduction', async () => {
@@ -1387,14 +1392,15 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.deepEqual(coupe.m.envoyes.map((e) => e.texte), [EN_FRANCAIS]);
     assert.ok(!coupe.appels.includes('traduction'));
   });
-  it('33 bis. traduction refusée (chiffre ajouté, marque changée, restée en français, IA en panne) : la réponse part en français, une fois', async () => {
+  it('33 bis. traduction refusée (chiffre ou paragraphe ajouté, restée en français, IA en panne, relecture négative) : la réponse part en français, une fois', async () => {
     for (const [traduction, refus] of [
-      [() => ({ langue_source: 'fr', traduction: `${TRADUIT} En 48 horas.` }), 'garde'],
-      [() => ({ langue_source: 'fr', traduction: TRADUIT.replace('Brow.X', 'BrowEx') }), 'noms'],
-      [() => ({ langue_source: 'fr', traduction: EN_FRANCAIS }), 'autre_langue'],
+      [() => ({ langue_source: 'fr', traduction: `${COEUR_ES} En 48 horas.` }), 'garde'],
+      [() => ({ langue_source: 'fr', traduction: `${COEUR_ES}\n\nGracias.` }), 'paragraphes'],
+      [() => ({ langue_source: 'fr', traduction: CORPS }), 'autre_langue'],
       [() => { throw new Error('panne'); }, 'api'],
+      [() => ({ langue_source: 'fr', traduction: COEUR_ES }), 'relecture_promesse'],
     ] as const) {
-      const i = await jouer(espagnole({ traduction }));
+      const i = await jouer(espagnole({ traduction, ...(refus.startsWith('relecture') ? { fidelite: { fidele: false, ecarts: ['promesse'] } } : {}) }));
       assert.deepEqual(i.m.envoyes.map((e) => e.texte), [EN_FRANCAIS], refus);
       assert.equal(i.comptes[`envoi_non_traduit_${refus}`], 1, JSON.stringify([refus, i.comptes]));
       assert.equal((await h.sql`select count(*)::int as n from traductions`)[0]!.n, 0, refus);
@@ -1414,7 +1420,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       prefixe: (m, fil) => { monde1 = m; fil1 = fil; },
       traduction: () => {
         monde1!.ecrireMessage(fil1, { ...message({ id: `${fil1}e9`, de: BOITE, date: new Date(), texte: 'Hola, aquí tiene el programa. Myriam', objet: 'Re: Question' }), labelIds: ['SENT'] });
-        return { langue_source: 'fr', traduction: TRADUIT };
+        return { langue_source: 'fr', traduction: COEUR_ES };
       },
     }));
     assert.equal(i.m.envoyes.length, 0, JSON.stringify(i.comptes));
@@ -1422,7 +1428,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   });
   it('33 quinquies. elle répond à une attente traduite : le service relit la sienne en français et ne la répète pas', async () => {
     const attente = 'Nous vérifions les dates de nos formations pour vous répondre au mieux.';
-    const attenteEs = 'Hola:\n\nEstamos comprobando las fechas de nuestros cursos para responderle lo mejor posible.\n\nQue tenga un buen día,\nEl equipo Brow.X Professionnel ✨';
+    const attenteEs = 'Estamos comprobando las fechas de nuestros cursos para responderle lo mejor posible.';
     const suite = 'Hola, ¿tienen alguna novedad sobre las fechas de los cursos en Barcelona? Gracias.';
     const jeu = (langue: string) => jouer(espagnole({
       reglages: { envoi_langue_cliente: langue, suite_envoi: 'envoi' }, passages: 2, redaction: redige(attente), traduction: () => ({ langue_source: 'fr', traduction: attenteEs }),
@@ -1435,11 +1441,27 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     const francais = await jeu('non');
     assert.equal(francais.m.envoyes.length, 1, 'la règle existante, en français');
     const i = await jeu('oui');
-    assert.deepEqual(i.m.envoyes.map((e) => e.texte), [attenteEs], JSON.stringify(i.comptes));
+    assert.deepEqual(i.m.envoyes.map((e) => e.texte), [enEspagnol(attenteEs)], JSON.stringify(i.comptes));
     const r = i.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION)) || x.includes(marque(SYSTEME_SECONDE))).at(-1)!;
     assert.match(r, /<echanges>[\s\S]*Service : Bonjour,[\s\S]*Nous vérifions les dates/, 'son propre message lui est remis en français');
     assert.doesNotMatch(r, /Estamos comprobando/);
   });
+
+  it('33 sexies. un français gardé à un essai d\'avant, puis partie en français : l\'ancien texte est retiré', async () => {
+    const i = await jouer(espagnole({
+      reglages: { envoi_actif: 'non' }, passages: 2,
+      entre: async (hh) => {
+        const [l] = await hh.sql`select message_id, statut from envois`;
+        assert.equal(l!.statut, 'planifie');
+        await hh.sql`insert into traductions (cle, langue_source, vers, traduction) values (${cleEnvoiTraduit(l!.message_id as string)}, 'es', 'fr', 'ancien texte')`;
+        await regler(hh, { envoi_actif: 'oui', envoi_langue_cliente: 'non' });
+      },
+    }));
+    assert.deepEqual(i.m.envoyes.map((e) => e.texte), [EN_FRANCAIS], JSON.stringify(i.comptes));
+    assert.ok(!i.appels.includes('traduction'), 'envois coupés : rien n\'est traduit d\'avance');
+    assert.equal((await h.sql`select count(*)::int as n from traductions`)[0]!.n, 0);
+  });
+
 
   // SUITE-NOUVELLE-DEMANDE-1227 (demande 909) : la suite est lue « nouvelle demande », le routeur la rend sous le motif de la chaîne ordinaire, plus sous `reponse_apres_modele`.
   it('30 ter. la cliente demande autre chose après la réponse de l\'IA : écrite avec les échanges et partie ; `suite_envoi` fermé ou santé : à l\'équipe', async () => {

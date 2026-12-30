@@ -198,3 +198,4 @@ Une leçon nouvelle tient ici en une ligne (20 au plus) ; la retirer dès qu'un 
 - Tests sur base : base jetable migrée (`store/migrer.ts`) et `--test-concurrency=1`, sinon interblocages (40P01) ; 92 suites échouaient déjà à HEAD le 2026-12-15 : juger une modification par comparaison avec HEAD sur base neuve.
 - Gmail : le quota « Units per minute » renvoie des erreurs qu'une sonde peut décoder comme messages ; réessayer et compter les échecs avant de conclure.
 - Futurlog : `GetShipments` sur 60 jours grossit avec le volume (47 s le 2026-11-30, 3 748 lignes) ; un passage en échec `Error:reseau` sans décision se diagnostique en mesurant la durée de cet appel, pas en relançant.
+- Gmail remplace toujours le Message-ID que nous choisissons (58 envois sur 58, 2026-12-30) : reconnaître un de nos messages par `gmail_message_id`, jamais par cet en-tête ; le faux Gmail des parcours, lui, le garde.

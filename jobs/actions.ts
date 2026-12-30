@@ -162,6 +162,7 @@ import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, derni
 import { traductionEnvoiReelle } from './traduction-envoi.ts';
 import type { TraductionEnvoi } from './traduction-envoi.ts';
 import { langueDeReponse } from '../core/langue-envoi.ts';
+import type { LangueEnvoi } from '../core/langue-envoi.ts';
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -1667,12 +1668,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }
 
   // LANGUE-CLIENTE-1230 : texte traduit de cette ligne, ou null (en français). L'appel d'IA dure : 'relire' reprend la ligne entière (fil, destinataire, suivi, réglages) et le résultat,
-  // gardé pour ce passage, sert alors sans nouvel appel. Refus d'une garde, panne ou français non gardé : null, la réponse part en français, jamais retenue. Deux appels au plus par ligne
+  // gardé pour ce passage, sert alors sans nouvel appel. Refus d'une garde ou de la relecture, panne : null, la réponse part en français, jamais retenue. Deux appels au plus par ligne
   // (le texte peut changer à la relecture : état du colis).
   const traduits = new Map<string, string | null>();
   const essaisTraduction = new Map<number, number>();
-  async function corpsTraduit(t: TraductionEnvoi, l: LigneDue, corps: string, langue: string): Promise<string | null | 'relire'> {
-    if (!(await t.ouverte().catch(() => false))) return null;
+  async function corpsTraduit(t: TraductionEnvoi, l: LigneDue, corps: string, langue: LangueEnvoi, flux: string): Promise<string | null | 'relire'> {
+    if (!(await t.ouverte().catch(() => false)) || !reglagesOuverts(await o.depot.reglages(flux))) return null; // envoi coupé : la ligne attend plus bas, rien n'est payé
     const cle = `${l.id}\n${langue}\n${corps}`;
     const deja = traduits.get(cle);
     if (deja !== undefined) return deja;
@@ -1680,9 +1681,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (n >= 2) return null;
     essaisTraduction.set(l.id, n + 1);
     const r = await t.traduire(corps, langue).catch(() => ({ refus: 'en_echec' }));
-    const texte = 'texte' in r && await t.garder(l.messageId, langue, corps).catch(() => false) ? r.texte : null;
+    const texte = 'texte' in r ? r.texte : null;
     traduits.set(cle, texte);
-    compter(texte !== null ? `envoi_traduit_${langue}` : `envoi_non_traduit_${'refus' in r ? r.refus : 'non_garde'}`);
+    compter(texte !== null ? `envoi_traduit_${langue}` : `envoi_non_traduit_${'refus' in r ? r.refus : 'vide'}`);
     return 'relire';
   }
 
@@ -1910,9 +1911,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     // LANGUE-CLIENTE-1230 : tout est écrit et contrôlé en français ; la traduction vient en dernier, avant les relectures. La réponse d'un geste reste en français : une personne l'a
     // lue et validée ainsi. Hors de la fenêtre d'envoi, la ligne attend : rien n'est traduit.
-    if (geste === undefined && o.traduction !== undefined && envoiPermis(o.outils.horloge(), new Date(repondu.date), code === 'T1')) {
-      const langue = langueDeReponse(l.langue, texteOuObjet(analyse.fil));
-      const t = langue === null ? null : await corpsTraduit(o.traduction, l, rendu.corps, langue);
+    const corpsFrancais = rendu.corps;
+    const langue = geste !== undefined || o.traduction === undefined ? null
+      : langueDeReponse(l.langue, texteOuObjet(analyse.fil), fil.messages.filter((m) => !deNotreCoteBrut(m, o.boite)).map((m) => stripQuoted(m.texte)).join('\n'));
+    if (langue !== null && envoiPermis(o.outils.horloge(), new Date(repondu.date), code === 'T1')) {
+      const t = await corpsTraduit(o.traduction!, l, rendu.corps, langue, flux!);
       if (t === 'relire') return executerUn(l, instant);
       if (t !== null) rendu = { ...rendu, corps: t };
     }
@@ -2023,6 +2026,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (dansReprise === 'brouillon_equipe_autre_fil') return annuler('brouillon_equipe_autre_fil');
     // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
     // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
+    // LANGUE-CLIENTE-1230 : le français de ce qui part traduit est gardé, sinon la réponse part en français ; partie en français, un texte gardé à un essai d'avant est retiré.
+    if (langue !== null) {
+      const traduit = rendu.corps !== corpsFrancais;
+      const garde = await o.traduction!.memoriser(l.messageId, langue, traduit ? corpsFrancais : null).catch(() => false);
+      if (traduit && !garde) {
+        rendu = { ...rendu, corps: corpsFrancais };
+        compter('envoi_non_traduit_non_garde');
+      }
+    }
     const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele, geste?.evenement ? { evenement: geste.evenement } : undefined);
     if (prevu === false) return void compter('envoi_deja_pris');
     if (prevu !== true) return annuler(`conversation_${prevu.replace(/^conversation_/, '')}`);
