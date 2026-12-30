@@ -308,6 +308,31 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     }
   });
 
+  // CONVERSATIONS-MEME-PASSAGE-1230 (demande 966).
+  it('12 quater 0. deux conversations neuves dans le même passage, l\'équipe a répondu dans la première : l\'IA lit ses échanges et répond ; autre cliente, n° cité ou réponse écrite depuis : comme avant', async () => {
+    const autre = 'e0c0de0000fffc';
+    for (const cas of ['966', 'autre cliente', 'numero', 'depuis'] as const) {
+      const i = await jouer({
+        reglages: { redaction_envoi: 'envoi' },
+        prefixe: (m, _fil, cliente) => {
+          const t = Date.now();
+          const elle = cas === 'autre cliente' ? 'une-autre@exemple.test' : cliente;
+          const premier = `Bonjour, vos teintures conviennent-elles à un usage professionnel ?${cas === 'numero' ? ' Commande #19545.' : ''}`;
+          m.classements.push({ texte: premier, sortie: classement({ intention: 'autre_sav', passages: [premier.slice(0, 30)] }) });
+          m.ecrireMessage(autre, message({ id: `${autre}m1`, de: elle, date: new Date(t - 7_200_000), texte: premier, objet: 'Teintures' }));
+          m.ecrireMessage(autre, { ...message({ id: `${autre}e1`, de: BOITE, date: new Date(cas === 'depuis' ? t + 30 * 3_600_000 : t - 3_600_000), texte: 'Bonjour, oui, elles sont conformes. Myriam', objet: 'Re: Teintures' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: elle }] });
+        },
+      });
+      const lus = i.requetes.filter((x) => x.includes(marque(SYSTEME_REDACTION))).some((x) => x.includes('Équipe : Bonjour, oui, elles sont conformes'));
+      const envois = [...await h.sql`select statut, detail from envois where fil_id <> ${autre}`].map((e) => [e.statut, e.detail]);
+      const trace = `${cas} ${JSON.stringify(i.comptes)}`;
+      assert.equal(lus, cas === '966', trace);
+      assert.equal(i.comptes.autre_conversation_relue, cas === '966' ? 1 : undefined, trace);
+      if (cas === '966' || cas === 'autre cliente') assert.deepEqual(envois, [['envoye', null]], trace);
+      if (cas === 'depuis') assert.deepEqual(envois, [['annule', 'reponse_equipe_autre_conversation']], trace);
+    }
+  });
+
   it('12 quater bis. une autre conversation reprise que la rédaction n\'a pas relue retient l\'envoi, même si l\'équipe y a écrit avant le message de la cliente (S4)', async () => {
     const neuf = 'e0c0de0000fffe';
     for (const relue of [true, false]) {

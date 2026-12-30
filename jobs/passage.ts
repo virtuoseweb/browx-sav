@@ -1190,11 +1190,33 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const tokens = { entree: entrants(rA.usage) + entrants(rB.usage), sortie: rA.usage.outputTokens + rB.usage.outputTokens };
     return { entree, sortie, A: rA.sortie, B: rB.sortie, tokens };
   }
+  // CONVERSATIONS-MEME-PASSAGE-1230 (demande 966) : la cliente écrit, l'équipe lui répond dans Gmail, elle réécrit dans une conversation neuve, le tout entre deux passages. La base
+  // ne connaît alors aucune des deux : la première n'était pas relue, et la garde S4 retenait la réponse. Les conversations du passage lui-même sont donc lues aussi, sous les
+  // conditions de conversationsReprises (même cliente, reprise par l'équipe, aucun n° cité). Chaque conversation n'est lue qu'une fois : preparer reprend la même lecture.
+  const lecturesDuPassage = new Map<string, Promise<FilGmail>>();
+  const lireUneFois = (id: string): Promise<FilGmail> => {
+    const deja = lecturesDuPassage.get(id) ?? sources.lireFil(id);
+    lecturesDuPassage.set(id, deja);
+    return deja;
+  };
+  let reprisLus: Promise<{ id: string; demandeur: string; le: number }[]> | null = null;
+  const reprisDuPassage = (): Promise<{ id: string; demandeur: string; le: number }[]> => reprisLus ??= mapLimite(aPreparer, p.concurrence ?? CONCURRENCE, async (id) => {
+    if (arrete) return [];
+    try {
+      const fil = await lireUneFois(id);
+      const a = analyserFil(fil, p.boite, nosEnvois((await stockage.envoisDuFil(id)).nos));
+      if (a.type === 'ecarte' || !a.fil.humain || numerosCites(a.fil, null, null).length > 0) return [];
+      return [{ id, demandeur: a.fil.demandeur, le: Math.max(...fil.messages.map((m) => m.date)) }];
+    } catch (e) {
+      if (estArret(e)) throw e;
+      return []; // illisible : preparer la compte, et la garde S4 de l'envoi reste
+    }
+  }).then((x) => x.flat().sort((y, z) => z.le - y.le));
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
     let f: FilAnalyse | null = null;
     try {
-      const lu = await sources.lireFil(id);
+      const lu = await lireUneFois(id);
       lusHistoryIds.set(id, lu.historyId ?? null); // celui de la lecture complète, cohérent avec les messages lus (jamais celui de la liste)
       if (!relus.has(id) && !reprises.has(id) && !remontes.has(id)) for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date); // un fil relu ne déplace jamais le curseur
       const fil = rejeu === null ? lu : couperAvantReponse(lu, p.boite);
@@ -1354,8 +1376,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const debut = Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite));
         try {
           const autres: FilGmail[] = [];
-          for (const autre of await stockage.conversationsReprises(hache, f.filId, new Date(maintenant.getTime() - (f.citeBoutique === true ? JOURS_RELANCE_SUIVIE : FENETRE_JOURS) * JOUR_MS), f.citeBoutique === true, CONVERSATIONS_RELUES_MAX)) {
-            autres.push({ ...await sources.lireFil(autre), id: autre });
+          const depuis = new Date(maintenant.getTime() - (f.citeBoutique === true ? JOURS_RELANCE_SUIVIE : FENETRE_JOURS) * JOUR_MS);
+          const { filId, demandeur } = f;
+          const duPassage = (await reprisDuPassage()).filter((x) => x.id !== filId && x.demandeur === demandeur && x.le > depuis.getTime()).map((x) => x.id);
+          const enBase = await stockage.conversationsReprises(hache, f.filId, depuis, f.citeBoutique === true, CONVERSATIONS_RELUES_MAX);
+          for (const autre of [...new Set([...duPassage, ...enBase])].slice(0, CONVERSATIONS_RELUES_MAX)) {
+            autres.push({ ...await (duPassage.includes(autre) ? lireUneFois(autre) : sources.lireFil(autre)), id: autre });
           }
           const messages = autres.flatMap((x) => x.messages).sort((x, y) => x.date - y.date);
           const ech = echangesDuFil({ messages }, p.boite, nosEnvois(null), debut, stripQuoted);
