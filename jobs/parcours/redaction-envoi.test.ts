@@ -672,6 +672,38 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.doesNotMatch(i.m.envoyes[0]!.texte, /https?:/);
   });
 
+  // SUIVI-CONTREDIT-1230. 980 : « me han devuelto el paquete », UPS en échec depuis deux jours, et nous répondions « en cours d'acheminement ». 908 : l'équipe demande un point relais pour le renvoi, la
+  // cliente l'envoie, et nous lui redonnions l'état de l'ancien colis ; elle récrit après cette réponse.
+  const NOUS_VERIFIONS = redige('Nous comprenons votre agacement. Nous vérifions la situation de votre colis pour répondre à votre demande.');
+  it('19 bis. échec de livraison chez le transporteur, ou renvoi promis par l\'équipe : aucun état de l\'ancien colis, et la demande reste à l\'équipe', async () => {
+    const enEchec = (m: Monde, fil: string, cliente: string): void => {
+      colis(60)(m, fil, cliente);
+      m.commandes.set('#28746', commande('#28746', cliente, { suiviShopify: [{ etape: 'inconnu', le: new Date(Date.now() - 2 * 86_400_000).toISOString() }, { etape: 'en_transit', le: new Date(Date.now() - 5 * 86_400_000).toISOString() }] }));
+    };
+    const a = await jouer({ ...SUIVI, textes: ['Bonjour, où en est ma commande 28746 ? Rien ne bouge depuis lundi.'], sortie: { ...SUIVI.sortie, passages: ['Rien ne bouge depuis lundi'] }, redaction: NOUS_VERIFIONS, reglages: LEVEES, prefixe: enEchec });
+    const promis = (m: Monde, fil: string, cliente: string): void => {
+      colis(70)(m, fil, cliente);
+      const t = Date.now();
+      const nous = (id: string, jours: number, texte: string) => m.ecrireMessage(fil, { ...message({ id: `${fil}${id}`, de: BOITE, date: new Date(t - jours * 86_400_000), texte, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+      m.ecrireMessage(fil, message({ id: `${fil}m0`, de: cliente, date: new Date(t - 4 * 86_400_000), texte: 'Bonjour, ma commande 28746 est partie dans une ville qui n\'est pas la mienne.', objet: 'Question' }));
+      nous('e0', 3, 'Bonjour, afin de procéder au renvoi de votre colis via Mondial Relay, nous vous invitons à sélectionner le point de livraison qui vous convient. Myriam');
+      m.ecrireMessage(fil, message({ id: `${fil}m00`, de: cliente, date: new Date(t - 2 * 86_400_000), texte: 'Bonjour, voici le point relais choisi.', objet: 'Re: Question' }));
+      nous('e1', 1, 'Bonjour, votre colis est disponible dans votre point relais. L’équipe Brow.X Professionnel');
+    };
+    const b = await jouer({ textes: ['Envoyez la commande 28746 au point relais que je vous ai donné !'], sortie: { intention: 'point_relais' as const, numero: '28746', passages: ['au point relais que je vous ai donné'] }, redaction: NOUS_VERIFIONS, reglages: { ...LEVEES }, prefixe: promis });
+    const c = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: enEchec, redaction: redige('Nous sommes désolés que votre colis ait été renvoyé à l\'expéditeur, et nous comprenons votre surprise.') });
+    assert.equal(c.m.envoyes.length, 1, JSON.stringify(c.comptes));
+    assert.equal(c.aTraiter, 1, 'même sans « nous vérifions »');
+    for (const [i, cle] of [[a, 'redaction_suivi_retire_transporteur'], [b, 'redaction_suivi_retire_renvoi']] as const) {
+      assert.doesNotMatch(faitsDonnes(i), /nous ajoutons nous-mêmes/, JSON.stringify(i.comptes));
+      assert.equal(i.comptes.redaction_suivi_joint, undefined);
+      assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
+      assert.doesNotMatch(i.m.envoyes[0]!.texte, /acheminement|disponible|https?:/);
+      assert.equal(i.aTraiter, 1, 'l\'équipe la garde');
+      assert.equal(i.comptes[cle], 1, JSON.stringify(i.comptes));
+    }
+  });
+
   // Dossier 765 : l'équipe a annoncé le remboursement, la cliente l'accepte.
   const annonce = (texte: string) => (m: Monde, fil: string, cliente: string): void => {
     const t = Date.now();

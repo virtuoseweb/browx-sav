@@ -268,6 +268,11 @@ export function suiviJoignable(entree: Readonly<Entree>, f: Readonly<FaitsRepris
   if (![f.intention, deuxieme].some((x) => x !== undefined && (INTENTIONS_SUIVI.has(x) || (x === 'livre_non_recu' && ecritAvantLivraison(entree, c))))) return false;
   return etatRendable(c);
 }
+// SUIVI-CONTREDIT-1230 (demande 980 : « en cours d'acheminement » dit à une cliente dont le colis repartait chez nous, livraison en échec chez UPS depuis deux jours) :
+// un colis que Futurlog dit en route, mais dont le dernier événement du transporteur est un échec, un retard ou une tentative manquée, n'a plus d'état à dire.
+const ETAPES_CONTRAIRES: ReadonlySet<string> = new Set(['inconnu', 'tentative_echouee']);
+const transporteurContredit = (c: Readonly<Pick<CommandeLue, 'etat' | 'etatsColis' | 'suiviTransporteur'>>): boolean =>
+  [c.etat, ...c.etatsColis].some((e) => EN_ROUTE.includes(e)) && ETAPES_CONTRAIRES.has(c.suiviTransporteur?.etape ?? '');
 function etatRendable(c: Readonly<CommandeLue>): boolean {
   const lien = lienSuiviConforme(c.colisSuivi);
   return lien.ok && paragrapheSuivi([c.etat, ...c.etatsColis], lien.lien) !== null;
@@ -283,6 +288,26 @@ export function paragrapheSuivi(etats: readonly number[], lien: string): string 
   if (tous([70])) return `Votre colis est disponible dans votre point relais. Vous pouvez consulter les informations de retrait ici : ${lien}`;
   if (tous([90])) return `Votre colis est indiqué comme livré par le transporteur. Vous pouvez consulter le détail de la livraison ici : ${lien}\n\nSi vous ne l’avez pas, répondez simplement à ce message.`;
   return tous([...EN_ROUTE, 70, 90]) ? `Vous pouvez suivre votre commande ici : ${lien}` : null;
+}
+
+// SUIVI-CONTREDIT-1230 (demandes 908 et 980) : l'état relu existe, mais il ne répond pas. Quatre cas, qui ne font que le retirer (l'IA répond sans lui, la demande reste à l'équipe) :
+// - le transporteur contredit Futurlog (ci-dessus) ;
+// - la cliente dit que son colis repart chez l'expéditeur : Futurlog l'apprend plus tard qu'elle ;
+// - l'équipe a parlé d'un renvoi et ce n'est pas lui qui est lu (`renvoi`) : l'état est celui de l'ancien colis (« disponible dans votre point relais », celui où elle ne va pas) ;
+// - la même phrase lui a déjà été écrite : elle récrit, la répéter n'est pas une réponse. Un état qui a changé depuis se dit.
+// Les échanges d'une autre conversation ne comptent que s'ils citent cette commande.
+const REPARTI_CHEZ_L_EXPEDITEUR = /\b(?:retour\p{L}*|renvoy\p{L}*|repart\p{L}*|revenu\p{L}*) (?:\p{L}+ ){0,4}?(?:expediteur|envoyeur)\b|\bremitente\b|\bdev(?:uelto|uelven|olvieron)\b|\b(?:return\p{L}*|sent back|going back) (?:\p{L}+ ){0,3}?sender\b|\bmittente\b|\babsender\b|\bzuruckge(?:schickt|sendet)\b/u;
+const RENVOI_PAR_L_EQUIPE = /\b(?:renvoi|renvoy\p{L}*|renverr\p{L}*|reexpedi\p{L}*|nouvel envoi|nouvelle expedition)\b/u;
+export function suiviSansReponse(c: Readonly<Pick<CommandeLue, 'numero' | 'renvoi' | 'etat' | 'etatsColis' | 'colisSuivi' | 'suiviTransporteur'>>, texte: string, echanges: readonly (string | undefined)[]): 'transporteur' | 'reparti' | 'renvoi' | 'deja_dit' | null {
+  if (transporteurContredit(c)) return 'transporteur';
+  const chiffres = c.numero.replace(/\D/g, '');
+  const lus = echanges.filter((x): x is string => x !== undefined && (!echangesAilleurs(x) || (chiffres !== '' && x.includes(chiffres))));
+  if (REPARTI_CHEZ_L_EXPEDITEUR.test(plie([texte, ...lus.map(ditParLaCliente)].join('\n')))) return 'reparti';
+  const messages = lus.flatMap(messagesDesEchanges);
+  if (c.renvoi !== true && messages.some((m) => m.startsWith('Équipe : ') && RENVOI_PAR_L_EQUIPE.test(plie(m)))) return 'renvoi';
+  const lien = lienSuiviConforme(c.colisSuivi);
+  const phrase = lien.ok ? paragrapheSuivi([c.etat, ...c.etatsColis], lien.lien)?.split('. ')[0] : undefined;
+  return phrase !== undefined && messages.some((m) => /^(?:Équipe|Service) : /.test(m) && plie(m).includes(plie(phrase))) ? 'deja_dit' : null;
 }
 
 // REMBOURSEMENT-ANNONCE-1222 (Brow.X, 2026-12-22, dossier 765) : l'équipe avait écrit « Nous procédons au remboursement de votre commande » et l'IA a
@@ -968,7 +993,9 @@ const DEMANDE_TRANCHEE = /\b(?:accept|valid|confirm|refus|accord|approuv|autoris
 const RETOUR_DE_LA_CLIENTE = /\bvous\s+(?:nous\s+)?(?:l\s+|les\s+)?avez\s+(?:deja\s+|bien\s+)?(?:renvoy|retourn)\p{L}*|\bverifi\p{L}*\s+(?:bien\s+)?la\s+(?:bonne\s+)?reception\s+de\s+votre\s+(?:retour|attestation|piece jointe|photo|document)\b/gu;
 // Un retour accordé ou refusé (« nous acceptons votre retour », « votre retour est validé ») tranche à la place de l'équipe.
 const RETOUR_TRANCHE = /\b(?:accept|valid|refus|accord|approuv|autoris|rejet)\p{L}*\s+(?:\p{L}+\s+){0,2}?(?:votre|vos|le|ce)\s+(?:demandes?\s+de\s+)?retours?\b|\bretours?\s+(?:est|sont|a ete|sera)\s+(?:\p{L}+\s+)?(?:accept|valid|refus|accord|approuv|autoris|rejet)\p{L}*/u;
-const sansRetourDeLaCliente = (corps: string): string => plie(corps).replace(RETOUR_DE_LA_CLIENTE, ' votre demande ');
+// SUIVI-CONTREDIT-1230 (980) : ce qui est arrivé au colis (« renvoyé à l'expéditeur », « en retour à l'expéditeur »), pas un renvoi que nous promettons. Le mot « expéditeur » est exigé.
+const COLIS_REPARTI = /\b(?:renvoye|retourne)e?s?\s+(?:a|chez|vers)\s+l\s+expediteur\b|\b(?:en|de|son|le|ce)\s+retour\s+(?:a|chez|vers)\s+l\s+expediteur\b/gu;
+const sansRetourDeLaCliente = (corps: string): string => plie(corps).replace(RETOUR_DE_LA_CLIENTE, ' votre demande ').replace(COLIS_REPARTI, ' reparti ');
 export function commercialLu(corps: string): boolean {
   const t = sansRetourDeLaCliente(corps);
   if (RETOUR_TRANCHE.test(t)) return true;
@@ -1933,12 +1960,16 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   }
   // ETAT-SANS-NUMERO-1225 : aucun n° ; la seule commande de l'adresse donne son état, rien d'autre.
   const seule = d.envoi === true && document === null && n === null && d.commandeSeule !== undefined && d.commandeSeule !== 'ailleurs' && !etatDejaDonne(d.echanges) && commandeConnue(d.entree, f)
-    && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande) ? d.commandeSeule : null;
+    && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande)
+    && suiviSansReponse(d.commandeSeule.commande, d.texte, [d.echanges, d.lus?.echanges]) === null ? d.commandeSeule : null;
   if (seule !== null) compter('redaction_commande_seule');
-  const suivi = seule !== null || (document === null && !faits.includes('choix_propose') && !annulee && suiviJoignable(d.entree, f, deuxieme));
+  const suivie = document === null && !faits.includes('choix_propose') && !annulee && n !== null && suiviJoignable(d.entree, f, deuxieme) ? d.entree.commandes[n]! : null;
+  const sansReponse = suivie === null ? null : suiviSansReponse(suivie, d.texte, [d.echanges, d.lus?.echanges]); // SUIVI-CONTREDIT-1230
+  if (sansReponse !== null) compter(`redaction_suivi_retire_${sansReponse}`);
+  const suivi = seule !== null || (suivie !== null && sansReponse === null);
   if (suivi) faits.push('suivi_joint');
   // Gardés sur la ligne par le code, six au plus (contrainte `redactions_codes`) : au-delà, les photos déjà reçues cèdent en premier (le texte les redemande, rien de plus).
-  const tousPoses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])];
+  const tousPoses = [...(suivi ? ['suivi_joint'] : []), ...(faits.includes('choix_propose') ? ['choix_propose'] : []), ...(seule !== null ? [faitCommandeSeule(seule.numero)] : []), ...(document?.faits ?? []), ...(levees.includes('piece_lue_non_lue') ? [PIECE_A_REGARDER] : []), ...(sansReponse !== null ? [ETAT_RETIRE] : []), ...(absent === 'lien_partage' ? ['lien_partage'] : [])];
   const poses = tousPoses.length <= 6 ? tousPoses : [...tousPoses.filter((x) => !FAITS_PHOTO.includes(x)), ...tousPoses.filter((x) => FAITS_PHOTO.includes(x))].slice(0, 6);
   const aLire = d.lus?.echanges ?? d.echanges;
   const demande: DemandeRedaction = {
@@ -2050,7 +2081,8 @@ const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!
 // FAITS-RETOUR-1223 : de même quand le texte repose sur un remboursement qui reste à faire (retour arrivé, choix pris en compte) : une personne le fait.
 // PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
 export const PIECE_A_REGARDER = 'piece_a_regarder';
-const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['capture_relais_recue', 'choix_recu', 'retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER]);
+export const ETAT_RETIRE = 'etat_retire'; // SUIVI-CONTREDIT-1230 : posé par le code, la demande reste à l'équipe quoi qu'écrive l'IA
+const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['capture_relais_recue', 'choix_recu', 'retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER, ETAT_RETIRE]);
 // Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
 // n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
 const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;
