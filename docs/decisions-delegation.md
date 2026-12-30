@@ -2394,7 +2394,8 @@ Sur 58 réponses automatiques parties, 16 répondaient en français à une clien
 - **Restent en français** : les réponses envoyées après un geste validé par une personne (elle a lu ce texte), les pièces jointes (attestations) et les messages manuels.
 - **Limite** : après une proposition traduite (« renvoi ou remboursement ? »), un choix écrit en italien ou en allemand n'est pas reconnu par les règles (`core/choix-cliente.ts`) : l'IA ou l'équipe
   le lit, comme aujourd'hui.
-- **Personne ne relit** : c'est l'écart avec la décision du 2026-12-15, qui voulait des traductions validées une à une par l'équipe. À confirmer par Simon et Brow.X à l'activation.
+- **Personne ne relit** : c'est l'écart avec la décision du 2026-12-15, qui voulait des traductions validées une à une par l'équipe. Accepté par Brow.X, sur la page des huit textes traduits, et
+  **activé le 2026-12-30 à 17 h 35** (Simon : « Brow.X est d'accord, active la langue de la cliente », journal des réglages). Les attestations jointes restent en français.
 - **Mesures** (2026-12-30, vrai modèle, aucun envoi) : 15 des 16 vraies réponses traduites, à chacun des deux derniers essais ; la seizième cliente avait écrit dans les deux langues, elle reste en
   français. Aucun des 42 messages français n'est pris pour une autre langue. Huit textes fréquents dans les quatre langues : 62 traductions acceptées sur 64. Relecture seule
   (`eval/fidelite-traduction-run.ts`, 23 contresens dont sept dans de longs textes, lus cinq fois) : aucune traduction fausse acceptée, 72 justes acceptées sur 75. 3,4 s au plus. Tout changement de `SYSTEME_FIDELITE` se mesure là.
