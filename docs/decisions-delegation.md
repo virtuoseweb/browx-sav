@@ -2366,3 +2366,11 @@ ferait après la réception du retour, et parlait d'un colis en route alors que 
 - « Nous ne pouvons plus la modifier » (ou l'annuler) est retiré par le code quand la cliente ne parle ni de changer, ni d'annuler, ni de livrer ailleurs. Si la phrase suivante s'y
   appuie, ou si le reste ne dit plus rien, le texte est gardé tel quel.
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
+
+## Conversation suivie par l'équipe : le service répond sans attendre (`SANS-DELAI-EQUIPE-1230`, Simon, 2026-12-30)
+
+- Une note du 2026-12-22 parlait d'attendre 24 h sans réponse de l'équipe avant que le service n'écrive. Ce délai n'a jamais été codé : 4 réponses de reprise sur 24 sont parties
+  moins de 24 h après un message de l'équipe (876 deux fois, 947, 826).
+- Question posée à Simon le 2026-12-30, réponse : « Non, tout de suite ». Le comportement ne change pas : la réponse part au passage qui suit le message de la cliente. Ne pas
+  ajouter de délai.
+- Les gardes restent : si l'équipe a écrit après le message de la cliente, dans Gmail ou dans l'application, rien ne part.
