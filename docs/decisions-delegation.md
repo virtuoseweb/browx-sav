@@ -2421,3 +2421,17 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
   sont reconnus prend la langue de ses autres messages, s'il ne contient aucun mot français.
 - **Limite** : une cliente qui conteste le point relais sans que l'équipe ait répondu (908, 25 décembre) reçoit encore l'état du colis.
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
+
+## Quatre causes relevées après le passage du 30 décembre au soir (2026-12-30, demandes 908, 926, 979, 986)
+
+- **Renvoi en cours de préparation** (`RELAIS-DU-RENVOI-1230`, 908) : l'équipe avait proposé de renvoyer un colis introuvable et demandé la capture du point relais. La cliente l'a envoyée ; le
+  service a répondu que son (premier) colis était disponible au point relais. Quand le dernier message de l'équipe propose un renvoi et demande ce point, les faits du premier colis et
+  l'attestation ne sont plus donnés à l'IA (le suivi est déjà retiré par `SUIVI-CONTREDIT-1230`), jusqu'à ce que le renvoi soit connu de Futurlog. La capture reçue donne le fait `capture_relais_recue` ; la demande revient à l'équipe.
+  Une demande de capture coupée en fin de ligne par Gmail (« point⏎relais ») n'était pas reconnue : elle l'est, y compris pour le ticket « changement de point relais » (`TICKET-SERVICE-1225`).
+- **Elle choisit d'attendre** (`CHOIX-ATTENTE-1230`, 986) : produit en rupture, l'équipe propose d'attendre le réassort, le remboursement ou une autre gamme. « J'attends le réassort » donne le fait
+  `choix_recu` ; avant, l'accusé passait pour une seconde attente et rien ne partait. Une question, un délai, un reproche ou une autre solution : comme avant. Aucun geste préparé, aucune date.
+- **Documents rendus sans un mot** (`PIECES-SANS-TEXTE-1230`, 926) : notre dernier message demandait des documents, la cliente les envoie dans un message vide. Accusé à texte fixe, sans IA, et la
+  demande revient à l'équipe. Une pièce d'identité, une consigne ou une pièce en panne de lecture ferment toujours.
+- **Lecture changée par l'état de la commande** (`LECTURE-PAR-LES-FAITS-1230`, 979) : les deux lectures disent « rétractation », le routeur en fait une annulation parce que la commande n'est pas
+  partie ; la rédaction y voyait un désaccord entre les lectures. Cette réécriture, tracée par le routeur, ne ferme plus ; tout autre écart ferme encore.
+- `SUFFIXE_REPRISE` passe à `+reprise11` : les demandes encore sans réponse sont relues une fois. `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés ; le libellé du fait `choix_recu` est élargi.

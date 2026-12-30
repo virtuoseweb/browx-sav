@@ -47,6 +47,18 @@ export function choixDeReexpedition(notreDernier: string | null, texte: string):
   ];
   return nommes.length === 1 && !DOUTE.test(t) && t.trim().split(' ').length <= 60 ? nommes[0]! : null;
 }
+// CHOIX-ATTENTE-1230 (demande 986) : produit en rupture, l'équipe propose d'attendre le réassort, le remboursement ou un autre produit ; elle répond « j'attends le réassort ».
+// Son choix est nommé et seul : l'attendre. Une question, un délai, un reproche, ou une autre solution citée : null.
+const RETOUR_EN_STOCK = / (?:reassort\w*|reapprovisionn\w*|(?:retour|remise|remis|revenu|arrivee?) (?:en|du) stock) /;
+const ATTENDRE = / (?:j attends|j attendrai|attendre|patienter|patiente|patienterai) /;
+const PAS_UN_CHOIX = / (?:depuis|quand|combien|delai\w*|longtemps|trop|marre|inadmissible|annul\w*|opter|opte|gamme|kit|avoir|avant|sinon|dernier\w*) /;
+export function attenteChoisie(notreDernier: string | null, texte: string): boolean {
+  if (notreDernier === null || texte.includes('?')) return false;
+  const n = mots(notreDernier), t = mots(texte.replace(/<?https?:\/\/\S+/g, ' '));
+  if (!/ (?:attendre|patienter) /.test(n) || !RETOUR_EN_STOCK.test(n) || solutions(n).size === 0 || !/ (?:choi\w*|solutions?|options?|prefere\w*) /.test(n)) return false;
+  return ATTENDRE.test(t) && (RETOUR_EN_STOCK.test(t) || / (?:prefere|choisis|souhaite|veux|vais|prefererais|choix) /.test(t))
+    && solutions(t).size === 0 && !DOUTE.test(t) && !PAS_UN_CHOIX.test(t) && t.trim().split(' ').length <= 40;
+}
 // Dès son premier message : « merci de me renvoyer l'article manquant ». Une seule solution nommée, demandée, sans doute.
 const DEMANDE = / (?:merci de|pouvez vous|pourriez vous|je (?:souhaite|voudrais|veux|prefere|demande|souhaiterais|prefererais)|j aimerais|quiero|quisiera|please) /;
 export function souhaitDeLaCliente(texte: string): Choix | null {
