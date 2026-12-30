@@ -2400,3 +2400,24 @@ Sur 58 réponses automatiques parties, 16 répondaient en français à une clien
   français. Aucun des 42 messages français n'est pris pour une autre langue. Huit textes fréquents dans les quatre langues : 62 traductions acceptées sur 64. Relecture seule
   (`eval/fidelite-traduction-run.ts`, 23 contresens dont sept dans de longs textes, lus cinq fois) : aucune traduction fausse acceptée, 72 justes acceptées sur 75. 3,4 s au plus. Tout changement de `SYSTEME_FIDELITE` se mesure là.
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
+
+## Un état de colis qui ne répond pas (`SUIVI-CONTREDIT-1230`, 2026-12-30, demandes 908 et 980)
+
+Deux des quatre réponses du passage de 19 h 35 donnaient l'état du colis à une cliente que cet état contredisait.
+
+- **980** : « me han devuelto el paquete al remitente » ; UPS signalait un échec depuis deux jours, Futurlog restait à « en cours de livraison », et nous avons écrit « en cours d'acheminement ».
+- **908** : l'équipe avait demandé un point relais pour renvoyer le colis, la cliente l'a envoyé, et nous lui avons redonné l'état de l'ancien colis, dans le relais où elle ne peut pas aller.
+
+L'état et le lien ne sont plus ajoutés (`core/redaction.ts` `suiviSansReponse`) quand :
+1. Futurlog dit le colis en route et le dernier événement du transporteur est un échec, un retard ou une tentative manquée ;
+2. la cliente écrit que son colis repart chez l'expéditeur (cinq langues) ;
+3. l'équipe a parlé d'un renvoi dans la conversation, sauf si c'est ce renvoi qui est lu ;
+4. la même phrase lui a déjà été écrite. Un état qui a changé depuis se dit.
+
+L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`). « Renvoyé à l'expéditeur » n'est plus lu comme un renvoi promis (`COLIS_REPARTI`).
+
+- **Mesure** : sur les six réponses déjà envoyées avec un état, l'état est retiré dans ces deux-là, gardé dans les quatre autres. Répétition sans envoi : 908 trois fois et 980 sept fois, aucun état de l'ancien colis.
+- **Langue** : 980 est partie en français, car la ligne « Commande : » que nous ajoutons devant un formulaire comptait comme un mot français. Elle ne compte plus, et un message dont peu de mots
+  sont reconnus prend la langue de ses autres messages, s'il ne contient aucun mot français.
+- **Limite** : une cliente qui conteste le point relais sans que l'équipe ait répondu (908, 25 décembre) reçoit encore l'état du colis.
+- `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.

@@ -691,13 +691,16 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       nous('e1', 1, 'Bonjour, votre colis est disponible dans votre point relais. L’équipe Brow.X Professionnel');
     };
     const b = await jouer({ textes: ['Envoyez la commande 28746 au point relais que je vous ai donné !'], sortie: { intention: 'point_relais' as const, numero: '28746', passages: ['au point relais que je vous ai donné'] }, redaction: NOUS_VERIFIONS, reglages: { ...LEVEES }, prefixe: promis });
-    for (const [i, cle] of [[a, null], [b, 'redaction_suivi_retire_renvoi']] as const) {
+    const c = await jouer({ ...SUIVI, reglages: LEVEES, prefixe: enEchec, redaction: redige('Nous sommes désolés que votre colis ait été renvoyé à l\'expéditeur, et nous comprenons votre surprise.') });
+    assert.equal(c.m.envoyes.length, 1, JSON.stringify(c.comptes));
+    assert.equal(c.aTraiter, 1, 'même sans « nous vérifions »');
+    for (const [i, cle] of [[a, 'redaction_suivi_retire_transporteur'], [b, 'redaction_suivi_retire_renvoi']] as const) {
       assert.doesNotMatch(faitsDonnes(i), /nous ajoutons nous-mêmes/, JSON.stringify(i.comptes));
       assert.equal(i.comptes.redaction_suivi_joint, undefined);
       assert.equal(i.m.envoyes.length, 1, JSON.stringify(i.comptes));
       assert.doesNotMatch(i.m.envoyes[0]!.texte, /acheminement|disponible|https?:/);
       assert.equal(i.aTraiter, 1, 'l\'équipe la garde');
-      if (cle !== null) assert.equal(i.comptes[cle], 1, JSON.stringify(i.comptes));
+      assert.equal(i.comptes[cle], 1, JSON.stringify(i.comptes));
     }
   });
 

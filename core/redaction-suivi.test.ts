@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { commandeReprise, NUMERO } from './banc-reprise.ts';
 import { reprise } from './banc-redaction.ts';
-import { EN_TETE_AILLEURS, suiviSansReponse, ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, elaguerPhrases, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementAuRetour, remboursementDesEnvoi, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
+import { EN_TETE_AILLEURS, commercialLu, suiviSansReponse, ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, elaguerPhrases, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementAuRetour, remboursementDesEnvoi, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
 import type { AutreCommande, CommandeLue, Entree, FaitsReprise } from './route/types.ts';
 
 const LIEN = 'https://www.laposte.fr/outils/suivre-vos-envois?code=6A12345678901';
@@ -19,9 +19,9 @@ describe('SUIVI-CONTREDIT-1230 : un état de colis qui ne répond pas', () => {
   const c = (p: Partial<CommandeLue> = {}): CommandeLue => commandeReprise({ colisSuivi, etat: 60, etatsColis: [60], ...p });
   it('980 : en route chez Futurlog, échec, retard ou tentative manquée chez le transporteur : aucun état', () => {
     const lu = (etape: 'inconnu' | 'tentative_echouee' | 'en_transit') => ({ source: 'shopify' as const, etape, dernierEvenementLe: '2026-12-28T15:39:05Z', livreLe: null });
-    for (const etape of ['inconnu', 'tentative_echouee'] as const) assert.equal(suiviJoignable(entreeAvec({ etat: 60, etatsColis: [60], suiviTransporteur: lu(etape) }), faits()), false, etape);
-    assert.equal(suiviJoignable(entreeAvec({ etat: 60, etatsColis: [60], suiviTransporteur: lu('en_transit') }), faits()), true);
-    assert.equal(suiviJoignable(entreeAvec({ etat: 70, etatsColis: [70], suiviTransporteur: lu('inconnu') }), faits()), true, 'au point relais : l\'événement ne le contredit pas');
+    for (const etape of ['inconnu', 'tentative_echouee'] as const) assert.equal(suiviSansReponse(c({ suiviTransporteur: lu(etape) }), 'Où est mon colis ?', []), 'transporteur', etape);
+    assert.equal(suiviSansReponse(c({ suiviTransporteur: lu('en_transit') }), 'Où est mon colis ?', []), null);
+    assert.equal(suiviSansReponse(c({ etat: 70, etatsColis: [70], suiviTransporteur: lu('inconnu') }), 'Où est mon colis ?', []), null, 'au point relais : l\'événement ne le contredit pas');
   });
   it('980 : la cliente dit que son colis repart chez l\'expéditeur, dans les cinq langues', () => {
     for (const t of ['Me han devuelto el paquete al remitente sin ningún motivo.', 'Mon colis a été renvoyé à l\'expéditeur.', 'Il est en retour à l’expéditeur depuis lundi', 'My parcel was returned to the sender', 'Il pacco è tornato al mittente', 'Das Paket ging zurück an den Absender'])
@@ -41,6 +41,10 @@ describe('SUIVI-CONTREDIT-1230 : un état de colis qui ne répond pas', () => {
     assert.equal(suiviSansReponse(c(), 'Toujours rien !', [dit]), 'deja_dit');
     assert.equal(suiviSansReponse(c({ etat: 90, etatsColis: [90] }), 'Toujours rien !', [dit]), null);
     assert.equal(suiviSansReponse(c(), 'Toujours rien !', ['Cliente : votre colis est en cours d\'acheminement, me dites-vous']), null, 'elle le cite');
+  });
+  it('980 : « renvoyé à l\'expéditeur » se dit ; un renvoi ou un retour promis reste refusé', () => {
+    for (const t of ['Nous sommes désolés que votre colis ait été renvoyé à l\'expéditeur.', 'Votre colis est en retour à l’expéditeur, nous vérifions pourquoi.', 'Nous vérifions pourquoi il a été retourné à l\'expéditeur.']) assert.equal(commercialLu(t), false, t);
+    for (const t of ['Votre colis vous sera renvoyé.', 'Nous vous renvoyons votre colis.', 'Votre colis a été renvoyé à votre adresse.', 'Votre colis renvoyé à l\'expéditeur vous sera échangé.', 'Le retour est gratuit.']) assert.equal(commercialLu(t), true, t);
   });
   it('une autre conversation ne compte que si elle cite cette commande', () => {
     assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', [`${EN_TETE_AILLEURS}\n\n${EQUIPE}`]), null);
