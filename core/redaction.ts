@@ -290,16 +290,28 @@ export function paragrapheSuivi(etats: readonly number[], lien: string): string 
   return tous([...EN_ROUTE, 70, 90]) ? `Vous pouvez suivre votre commande ici : ${lien}` : null;
 }
 
-// SUIVI-CONTREDIT-1230 (demandes 908 et 980) : l'état relu existe, mais il ne répond pas. Quatre cas, qui ne font que le retirer (l'IA répond sans lui, la demande reste à l'équipe) :
+// SUIVI-CONTREDIT-1230 (demandes 908 et 980) : l'état relu existe, mais il ne répond pas. Cinq cas, qui ne font que le retirer (l'IA répond sans lui, la demande reste à l'équipe) :
 // - le transporteur contredit Futurlog (ci-dessus) ;
 // - la cliente dit que son colis repart chez l'expéditeur : Futurlog l'apprend plus tard qu'elle ;
 // - l'équipe a parlé d'un renvoi et ce n'est pas lui qui est lu (`renvoi`) : l'état est celui de l'ancien colis (« disponible dans votre point relais », celui où elle ne va pas) ;
 // - la même phrase lui a déjà été écrite : elle récrit, la répéter n'est pas une réponse. Un état qui a changé depuis se dit.
+// - RELAIS-CONTESTE-1230 (908, 25 décembre : « il a été déposé dans une ville où je ne peux pas aller, je n'ai jamais indiqué cette adresse », et nous répondions « disponible dans votre point
+//   relais ») : elle refuse le lieu, lui redire où est le colis ne répond pas. Lu dans son dernier message seulement.
 // Les échanges d'une autre conversation ne comptent que s'ils citent cette commande.
 const REPARTI_CHEZ_L_EXPEDITEUR = /\b(?:retour\p{L}*|renvoy\p{L}*|repart\p{L}*|revenu\p{L}*) (?:\p{L}+ ){0,4}?(?:expediteur|envoyeur)\b|\bremitente\b|\bdev(?:uelto|uelven|olvieron)\b|\b(?:return\p{L}*|sent back|going back) (?:\p{L}+ ){0,3}?sender\b|\bmittente\b|\babsender\b|\bzuruckge(?:schickt|sendet)\b/u;
+const LIEU = String.raw`(?:adresse|direccion|address|indirizzo|point (?:de )?(?:relais|retrait)|points? relais|relais|punto (?:de |di )?\p{L}+|pick ?up point|locker|ville|ciudad|pueblo|city|town|citta|stadt|ort|abholpunkt|paketshop|lieu|lugar|endroit|sitio)`;
+const RELAIS_CONTESTE = new RegExp([
+  String.raw`\b(?:jamais|pas|aucun moment) (?:\p{L}+ ){0,3}?(?:choisi|indique|demande|selectionne|donne|renseigne|mis)\p{L}* (?:\p{L}+ ){0,3}?${LIEU}\b`,
+  String.raw`\b(?:mauvaise?|autre|fausse|erronee?) ${LIEU}\b|\b${LIEU} (?:\p{L}+ ){0,2}?(?:erronee?|incorrecte?|differente?|distinta|equivocada|incorrecta|sbagliat[ao])\b`,
+  String.raw`\bne (?:peux|pourrai|pourrais) (?:pas )?(?:m y rendre|me rendre|me deplacer|y aller|aller (?:la|le) )`,
+  String.raw`\bno (?:he |habia )?(?:indicado|elegido|puse|pedi|seleccionado|di) (?:\p{L}+ ){0,4}?${LIEU}\b|\botra ${LIEU}\b|\bno puedo (?:ir|desplazarme|acercarme)\b`,
+  String.raw`\bwrong ${LIEU}\b|\b(?:never|did not|didn t) (?:choose|chose|select|selected|give|gave|enter|entered) (?:\p{L}+ ){0,3}?${LIEU}\b|\bcan(?:not| not| t) (?:go|get|travel) there\b`,
+  String.raw`\bmai (?:indicato|scelto) (?:\p{L}+ ){0,3}?${LIEU}\b|\bfalsche[rnms]? ${LIEU}\b`,
+].join('|'), 'u');
 const RENVOI_PAR_L_EQUIPE = /\b(?:renvoi|renvoy\p{L}*|renverr\p{L}*|reexpedi\p{L}*|nouvel envoi|nouvelle expedition)\b/u;
-export function suiviSansReponse(c: Readonly<Pick<CommandeLue, 'numero' | 'renvoi' | 'etat' | 'etatsColis' | 'colisSuivi' | 'suiviTransporteur'>>, texte: string, echanges: readonly (string | undefined)[]): 'transporteur' | 'reparti' | 'renvoi' | 'deja_dit' | null {
+export function suiviSansReponse(c: Readonly<Pick<CommandeLue, 'numero' | 'renvoi' | 'etat' | 'etatsColis' | 'colisSuivi' | 'suiviTransporteur'>>, texte: string, echanges: readonly (string | undefined)[]): 'transporteur' | 'reparti' | 'conteste' | 'renvoi' | 'deja_dit' | null {
   if (transporteurContredit(c)) return 'transporteur';
+  if (RELAIS_CONTESTE.test(plie(texte).replace(/[^\p{L}\p{N}.!?]+/gu, ' '))) return 'conteste';
   const chiffres = c.numero.replace(/\D/g, '');
   const lus = echanges.filter((x): x is string => x !== undefined && (!echangesAilleurs(x) || (chiffres !== '' && x.includes(chiffres))));
   if (REPARTI_CHEZ_L_EXPEDITEUR.test(plie([texte, ...lus.map(ditParLaCliente)].join('\n')))) return 'reparti';
