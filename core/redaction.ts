@@ -7,7 +7,7 @@
 import { fichierNonRecu } from './fichier-non-recu.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { MENTION_PIECE, plier } from './anonymize.ts';
+import { MENTION_PIECE, plier, stripQuoted } from './anonymize.ts';
 import { contenuUtilisateur, executerStructure, MODELE_B, sommeUsage } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
 import { COMMERCIAL_BASE, sujetReserveEquipe, vetoPaiementParFactureSeule } from './connaissance-reponse.ts';
@@ -1359,7 +1359,7 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
   const n1 = sansMarqueur === null ? n0 : { ...n0, corps: sansMarqueur, corrections: [...n0.corrections, 'marqueur_retire'] };
   const neuf = d.envoi === true ? sansDejaDit(n1.corps, d.echanges) : n1.corps;
   const n2 = neuf === n1.corps ? n1 : { ...n1, corps: neuf, corrections: [...n1.corrections, 'deja_dit_retire'] };
-  const utile = d.envoi === true ? sansRefusNonDemande(n2.corps, `${d.message.objet}\n${d.message.texte}`, d.echanges) : n2.corps;
+  const utile = d.envoi === true ? sansRefusNonDemande(n2.corps, `${d.message.objet}\n${stripQuoted(d.message.texte)}`, d.echanges) : n2.corps;
   const n = utile === n2.corps ? n2 : { ...n2, corps: utile, corrections: [...n2.corrections, 'refus_non_demande_retire'] };
   const base = { acte: n.acte, faitsCites: [...s.faits_cites], corrections: n.corrections };
   // Abstention : couverte = faux, corps vide, ou confiance basse ; la raison (en code) va dans les règles de la ligne. VOIEC-ABSTENTION-1124 : un modèle
@@ -2100,7 +2100,7 @@ export function sansDejaDit(corps: string, echanges: string | undefined): string
   const reste = corps.split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => !dites.has(plie(ph).trim())).join(' ').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return reste.length < ELAGAGE_MIN ? corps : reste;
 }
-// REFUS-NON-DEMANDE-1230 (dossiers 826 et 844) : « Votre commande a déjà été expédiée, nous ne pouvons donc plus la modifier », à une cliente qui demandait pourquoi il
+// REFUS-NON-DEMANDE-1230 (dossier 826) : « Votre commande a déjà été expédiée, nous ne pouvons donc plus la modifier », à une cliente qui demandait pourquoi il
 // lui manquait des produits. Le fait commande_expediee dit « à dire si la cliente le demande » ; le rédacteur l'ajoutait quand même. La phrase est retirée quand
 // rien, dans son message, ne parle de changer, d'annuler ou de livrer ailleurs, et que rien dans les échanges ne parle de changer ou d'annuler. Au moindre de ces mots, elle reste.
 const REFUS_DE_MODIFIER = /(?<!\p{L})(?:ne\s+(?:pouvons|pourrons|peut|pourra|sommes)\s+(?:[^.!?,;:]{0,30}?\s)?(?:plus|pas)|n['’]est\s+(?:[^.!?,;:]{0,20}?\s)?plus\s+possible)(?!\p{L})[^.!?,;:]{0,50}?(?:modifi|annul)/iu;

@@ -236,6 +236,15 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.deepEqual([...await h.sql`select motif, version_routeur like '%+reprise_%' as r from decisions`].map((x) => [x.motif, x.r]), [['fil_humain', true]]);
   });
 
+  it('11 bis. REFUS-NON-DEMANDE-1230 (dossier 826) : « nous ne pouvons plus la modifier », que personne n\'a demandé, ne part pas ; demandé, il part', async () => {
+    const refus = 'Votre commande a déjà été expédiée, nous ne pouvons donc plus la modifier.';
+    for (const [texte, garde] of [[FORMATION, false], [`${FORMATION} Et puis-je modifier ma commande ?`, true]] as const) {
+      const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, prefixe: reprise, textes: [texte], redaction: redige(`${CORPS} ${refus}`) });
+      assert.equal(i.comptes.redaction_normalisation_refus_non_demande_retire, garde ? undefined : 1, JSON.stringify(i.comptes));
+      if (!garde) assert.equal(i.m.envoyes[0]!.texte, `Bonjour,\n\n${CORPS}\n\n${SIGNATURE_CODE}`);
+    }
+  });
+
   it('12. conversation reprise, `redaction_envoi` fermé au premier passage puis ouvert : relue au passage suivant, réponse envoyée une fois', async () => {
     const i = await jouer({ prefixe: reprise, passages: 3, entre: async (hh) => { await regler(hh, { redaction_envoi: 'envoi' }); } });
     assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [[`REDACTION:${i.redactions[0]!.id}`, 'envoye']], JSON.stringify(i.comptes));
