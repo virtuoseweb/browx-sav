@@ -172,6 +172,16 @@ describe('gardes ouvertes (VOIEC-GARDES-REF7), chacune comptée ; santé et piè
       assert.ok(l.includes(levee), `${nom} ${JSON.stringify(l)}`);
     });
   }
+  it('LECTURE-PAR-LES-FAITS-1230 (979) : lecture changée par l\'état de la commande : tentée ; même écart sans la trace du routeur, ou dans l\'autre sens : fermé', () => {
+    const texte = 'Bonjour, je me suis trompée d\'article, est-ce possible d\'annuler ou de faire un échange ?';
+    const faits = (intention: 'annulation' | 'retractation', concordance?: string[]): Sortie => { const s = avec(reprise(FORMATION).sortie, { intention }); return { ...s, diagnostic: { ...s.diagnostic, ...(concordance === undefined ? {} : { concordance }) } }; };
+    const lu = (intention: 'annulation' | 'retractation') => entreeReprise(texte, { intention });
+    const ouvert = jouer(faits('annulation', ['annulation_par_les_faits']), lu('retractation'), texte);
+    assert.deepEqual([ouvert.r, ouvert.l.includes('lecture_par_les_faits')], [null, true]);
+    assert.equal(jouer(faits('retractation', ['retractation_par_les_faits']), lu('annulation'), texte).r, null);
+    assert.equal(jouer(faits('annulation'), lu('retractation'), texte).r, 'divergence_ab');
+    assert.equal(jouer(faits('annulation', ['retractation_par_les_faits']), lu('retractation'), texte).r, 'divergence_ab');
+  });
   it('langue : un seul classifieur qui lit l\'anglais sur un message français (mot étranger isolé) : tentée sans compteur de langue étrangère (avant : `langue`)', () => {
     const texte = 'Hello, je voudrais savoir si vous proposez des formations pour le rehaussement de cils ?';
     const { r, l } = jouer(reprise(FORMATION).sortie, entreeReprise(texte, { b: { langue: 'en' } }), texte);

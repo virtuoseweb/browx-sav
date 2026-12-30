@@ -97,7 +97,7 @@ Puis la répétition : vraies conversations, vraie IA, aucun envoi.
 REPETITION_HOTE=<hôte de la copie> RESET=oui DEPUIS=<début du dernier passage, ISO> PASSAGES=3 SORTIE=$AMELIORER_DOSSIER/repetition.txt node --env-file=/Users/simonberos/Developer/browx-sav/.env scripts/ameliorer/repetition.ts
 ```
 
-Pour une seule conversation, ajouter `FIL=<id Gmail>` (sans `PASSAGES`) : une minute au lieu de dix.
+Pour une seule conversation, ajouter `FIL=<id Gmail>` (sans `PASSAGES`) : une minute au lieu de dix. Si le service y a déjà répondu, ajouter `JUSQUA=<date ISO avant cette réponse>` : la copie prendrait notre réponse pour un message de l'équipe.
 
 La copie est une branche Neon du projet de production. Si elle a plus de sept jours, en créer une neuve et garder l'ancienne jusqu'à l'accord de Simon. La répétition rattrape seule les messages reçus depuis la copie.
 

@@ -28,8 +28,17 @@ export const dernierDeNotreCote = (echanges: string | undefined): string | null 
 export function captureRelaisDemandee(echanges: string | undefined): boolean {
   const m = dernierDeNotreCote(echanges);
   if (m === null) return false;
-  const t = plier(m);
+  const t = plier(m).replace(/\s+/g, ' '); // un e-mail coupé à 72 caractères écrit « point⏎relais » (demande 908)
   return /\bcaptures?\b/.test(t) && /\b(?:points? (?:de )?(?:relais|retrait)|mondial relay)\b/.test(t);
+}
+
+// RELAIS-DU-RENVOI-1230 (demande 908) : l'équipe propose de renvoyer la commande et demande la capture du point relais. La suite porte sur ce renvoi : l'état du premier colis
+// (« disponible dans votre point relais »), que la cliente vient de dire introuvable, n'est plus une réponse. Lu sur le dernier message de l'ÉQUIPE : une réponse du service écrite
+// depuis n'efface pas sa proposition.
+export function renvoiParRelaisPropose(echanges: string | undefined): boolean {
+  const m = (echanges ?? '').split(/\n\n(?=(?:Cliente|Équipe|Service|Logisticien) : )/).filter((x) => x.startsWith('Équipe : ')).at(-1);
+  if (m === undefined || !captureRelaisDemandee(m)) return false;
+  return plier(m).replace(/\s+/g, ' ').split(/(?<=[.!?]) /).some((t) => /\b(?:renvoi|renvoyer|renvoyons|reexpedi\w*)\b/.test(t) && !/\b(?:ne|pas|apres|une fois|retour)\b|\bn['’]/.test(t));
 }
 
 export const enPointMondialRelay = (c: Pick<CommandeLue, 'carrierCode' | 'livraisonRelais'>): boolean => c.carrierCode === null ? c.livraisonRelais === true : c.carrierCode.startsWith('MRE');

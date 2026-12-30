@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { annulationReserveeAUnePersonne, gesteAConfirmerDeDecision } from './preparation.ts';
-import { EN_TETE_AILLEURS, attenteRepetee, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit, suiteDuService } from './redaction.ts';
+import { EN_TETE_AILLEURS, GABARIT_PIECES_RECUES, attenteRepetee, piecesDemandees, controlerRedaction, faitsDisponibles, relaisAChoisir, sansDejaDit, suiteDuService } from './redaction.ts';
 import type { FaitRedaction } from './redaction.ts';
 import { IMMOBILE_N_JO, NON_ENLEVE_N_JO } from './route.ts';
 import type { CommandeLue, Entree, FaitsReprise, Sortie } from './route/types.ts';
-import { SEUILS_COLIS, captureRelaisDemandee, texteTicketService, ticketDuService } from './ticket-service.ts';
+import { SEUILS_COLIS, captureRelaisDemandee, renvoiParRelaisPropose, texteTicketService, ticketDuService } from './ticket-service.ts';
 import { reprise } from './banc-redaction.ts';
 import { commandeReprise, NUMERO as N } from './banc-reprise.ts';
 
@@ -214,5 +214,28 @@ describe('GESTES-REELS-1225', () => {
   it('changement d\'adresse : fiche ; point relais : jamais par l\'adresse Shopify', () => {
     assert.equal(gesteAConfirmerDeDecision(dire('Je me suis trompée d\'adresse de livraison, pouvez-vous la modifier ?'), s('piece_jointe_inattendue'), 'modification', 'modification')?.type, 'adresse');
     assert.equal(gesteAConfirmerDeDecision(dire('Je voudrais changer l\'adresse du point relais de livraison.'), s('piece_jointe_inattendue'), 'modification', 'modification'), null);
+  });
+});
+
+describe('RELAIS-DU-RENVOI-1230 (908), PIECES-SANS-TEXTE-1230 (926)', () => {
+  const RENVOI = 'Équipe : Afin de procéder au renvoi de votre colis via Mondial Relay, nous vous invitons à sélectionner le point de livraison. Merci de nous envoyer une capture d\'écran avec les coordonnées du point relais choisi.';
+  it('renvoi proposé par l\'équipe avec un point relais à choisir ; une réponse du service écrite depuis ne l\'efface pas', () => {
+    assert.equal(renvoiParRelaisPropose(`Cliente : Rien au point relais.\n\n${RENVOI}`), true);
+    assert.equal(renvoiParRelaisPropose(`${RENVOI}\n\nCliente : Voici le point.\n\nService : Votre colis est disponible.`), true);
+  });
+  it('e-mail coupé en fin de ligne : lu comme une seule phrase', () => {
+    const coupe = 'Afin de procéder au renvoi de votre\ncolis, il nous faut votre choix.\nMerci de nous envoyer une capture d\'écran avec les coordonnées du point\nrelais choisi.';
+    assert.equal(captureRelaisDemandee(`Équipe : ${coupe}`), true);
+    assert.equal(renvoiParRelaisPropose(`Équipe : ${coupe}`), true);
+  });
+  it('capture demandée sans renvoi, renvoi sans point relais, renvoi des produits par la cliente, message suivant de l\'équipe : non', () => {
+    for (const x of [undefined, 'Équipe : Merci de nous envoyer une capture d\'écran du point relais choisi.', 'Équipe : Nous procédons au renvoi de votre colis à votre domicile.',
+      'Équipe : Une fois les produits à renvoyer reçus, nous traiterons la demande. Merci de nous envoyer une capture du point relais.', `Service : ${RENVOI.slice(9)}`, `${RENVOI}\n\nÉquipe : Votre colis est parti.`]) assert.equal(renvoiParRelaisPropose(x), false, x);
+  });
+  it('documents demandés, ou non ; l\'accusé n\'est jamais tenu pour une attente répétée', () => {
+    assert.equal(piecesDemandees('Nous ne pourrons pas valider sans avoir préalablement reçu : • L\'attestation sur l\'honneur, complétée et signée.'), true);
+    assert.equal(piecesDemandees('Merci de nous transmettre une photo du colis.'), true);
+    for (const x of [null, 'Votre commande est en préparation.', 'Votre facture est jointe.']) assert.equal(piecesDemandees(x), false);
+    assert.equal(attenteRepetee({ gabarit: GABARIT_PIECES_RECUES, faitsCites: ['piece_recue'] }, 'Équipe : Nous vérifions votre dossier. Merci de nous transmettre une photo.'), false);
   });
 });

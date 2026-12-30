@@ -1,7 +1,7 @@
 // CHOIX-CLIENTE-1225 : règle pure. Mutants visés : négation ignorée, question oubliée, deux solutions nommées, article deviné entre deux.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PROPOSITION_CHOIX, articleNomme, choixDeLaCliente, choixDeReexpedition, choixPropose, souhaitDeLaCliente } from './choix-cliente.ts';
+import { PROPOSITION_CHOIX, articleNomme, attenteChoisie, choixDeLaCliente, choixDeReexpedition, choixPropose, souhaitDeLaCliente } from './choix-cliente.ts';
 
 const LIGNES = [
   { titre: 'Noemi - Innovate Cysteamine Lash Lift - Step 1x2 - Duo Pack', sku: 'NOEMDUO1', quantite: 1 },
@@ -51,5 +51,19 @@ describe('CHOIX-REEXPEDITION-1229 (947) : colis revenu, la cliente choisit', () 
       [EQUIPE, 'À domicile ou en point relais, comme vous voulez'], [EQUIPE, 'Est-ce possible à domicile sans frais ?'], [EQUIPE, 'Je ne veux pas payer pour une livraison à domicile'],
       [EQUIPE, 'Merci pour votre réponse, bonne journée'],
     ] as const) assert.equal(choixDeReexpedition(n, t), null, t);
+  });
+});
+
+describe('CHOIX-ATTENTE-1230 (986) : produit en rupture, elle choisit d\'attendre', () => {
+  const EQUIPE = 'Le Gel Exemple est actuellement en rupture de stock. Vous pouvez choisir la solution qui vous convient le mieux : Attendre le réassort du Gel Exemple. Être remboursée du Gel Exemple et recevoir le reste. Opter pour une autre gamme. Il vous suffit de répondre à cet e-mail en nous indiquant votre choix.';
+  it('elle attend le réassort : son choix', () => {
+    for (const t of ['Bonjour J’attends le réassort du gel', 'Je préfère attendre, merci.', 'Je vais patienter jusqu\'au réassort. Bonne journée', 'J’attends le réassort Envoyé à partir de Outlook pour iOS<https://exemple.fr/x?a=1>'.replace('?a=1', '')]) assert.equal(attenteChoisie(EQUIPE, t), true, t);
+  });
+  it('rien de proposé, autre solution, question, délai ou reproche : une personne lit', () => {
+    for (const [n, t] of [
+      [null, 'J\'attends le réassort'], ['Votre commande est en préparation.', 'J\'attends le réassort'], ['Il faut attendre le réassort de ce produit.', 'Je préfère attendre'],
+      [EQUIPE, 'J\'attends votre réponse'], [EQUIPE, 'J\'attends le remboursement'], [EQUIPE, 'J\'attends le réassort depuis trois semaines'], [EQUIPE, 'Je ne veux pas attendre le réassort'],
+      [EQUIPE, 'Je préfère attendre, vous l\'aurez quand ?'], [EQUIPE, 'Plutôt que d\'attendre le réassort je préfère opter pour l\'autre gamme'], [EQUIPE, 'Merci, bonne journée'],
+    ] as const) assert.equal(attenteChoisie(n, t), false, t);
   });
 });
