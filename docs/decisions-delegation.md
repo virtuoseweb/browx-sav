@@ -2339,6 +2339,16 @@ avait préparé un second, qui ne le savait pas. La garde de l'envoi n'aurait la
 - `SYSTEME_JUGE` est inchangé. Essai du vrai modèle sur un cas fictif calqué sur 934, dix fois : la nouvelle et le retour sont dits 7 fois ; les 3 autres, l'ancienne réponse part.
 - Un passage envoie d'abord ce qui est dû, puis décide : deux réponses n'attendent ensemble que si le passage tourne hors de la fenêtre d'envoi (10 h 30 à 20 h 30) ou disjoncteur ouvert.
 
+## Deux conversations arrivées dans le même passage (`CONVERSATIONS-MEME-PASSAGE-1230`, 2026-12-30, demande 966)
+
+Entre deux passages, la cliente écrit, l'équipe lui répond dans Gmail, puis elle réécrit dans une conversation neuve. Le service ne connaissait encore aucune des deux : l'IA écrivait sans
+la réponse de l'équipe, puis la garde de l'envoi, qui venait de l'apprendre, retenait le texte (`reponse_equipe_autre_conversation`).
+
+- Les conversations lues par le passage lui-même complètent celles de la base (`AUTRES-CONVERSATIONS-1223`), sous les mêmes conditions : même cliente, conversation reprise par l'équipe,
+  aucun n° cité, deux au plus. Aucune lecture Gmail de plus : chaque conversation est lue une fois.
+- La garde de l'envoi est inchangée : une réponse de l'équipe écrite après le message de la cliente retient toujours la nôtre.
+- Une réponse déjà annulée ne se rejoue pas : 966 reste à l'équipe.
+
 ## La cliente choisit la réexpédition de son colis revenu (`CHOIX-REEXPEDITION-1229`, 2026-12-29, demande 947)
 
 L'équipe avait proposé un renvoi en point relais (5,99 €) ou à domicile (7,99 €). La cliente a choisi le domicile ; la réponse le notait, puis ajoutait que le remboursement se
