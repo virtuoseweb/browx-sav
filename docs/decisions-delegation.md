@@ -2449,4 +2449,7 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
   comprise (la pièce n'est pas lue). Fabrication, marque blanche, distribution, catalogue, partenariat, salon, commande : l'équipe, comme avant (81, 82, 143, 154, 255, 543). Quatre messages reconnus sur 1 739.
 - **Usage d'un produit** (`USAGE-PRODUIT-1231`, 997) : la fiche du protocole PURE K dit que la teinture vient à la fin ; la réponse « vérifiait » tout. `SYSTEME_ENVOI` demande de dire d'abord ce que la base donne, puis
   de nommer ce qui reste à vérifier. Mesure (vrai modèle, 8 essais avant et après) : la place de la teinture dite 5 fois contre 0 ; trois autres questions d'usage : 9 réponses acceptées sur 9 contre 6.
+- **Question avant achat** (`AVANT-ACHAT-1231`, vue au passage rejoué) : « si je commande aujourd'hui… » recevait « nous vérifions l'avancement de votre commande » et une demande de numéro. Cette phrase est
+  réservée à une commande déjà passée ; avant l'achat, la réponse dit que nous ne pouvons pas nous engager sur la date, puis
+  ce que la base donne sur la livraison. Mesure : texte faux 3 fois sur 7 avant ; après, 12 réponses justes sur 13 et une laissée à l'équipe ; commande déjà passée : inchangé (4 sur 4).
 - `SUFFIXE_REPRISE` passe à `+reprise12`. `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.

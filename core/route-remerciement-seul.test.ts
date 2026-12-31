@@ -116,7 +116,7 @@ describe('un merci après la réponse de l\'équipe ne lui rend pas la demande',
     assert.equal(jouer(REFUS), `aucune_action>aucune_action/${MOTIF_MERCI}`);
     for (const t of [
       'Merci, je ne suis pas intéressée par l\'avoir, je veux un remboursement.', 'Merci pour votre retour. Pas intéressée par ce programme, mais un code promo me conviendrait.',
-      'Merci, nous ne sommes pas intéressés. Pouvez-vous supprimer mes données', 'Pas intéressée.', 'Merci pour votre proposition, elle nous intéresse.', 'Merci, pas intéressés. Et pour ma commande',
+      'Merci, pas intéressée par le programme. Un code promo me conviendrait.', 'Merci, nous ne sommes pas intéressés. Pouvez-vous supprimer mes données', 'Pas intéressée.', 'Merci pour votre proposition, elle nous intéresse.', 'Merci, pas intéressés. Et pour ma commande',
     ]) assert.notEqual(jouer(t).split('/')[1], MOTIF_MERCI, t);
     assert.notEqual(jouer(REFUS, { piecesJointes: 1 }).split('/')[1], MOTIF_MERCI, 'pièce jointe');
     assert.notEqual(jouer(REFUS, { A: { ...hors(), intention: 'retractation' } }).split('/')[1], MOTIF_MERCI, 'une lecture dit autre chose');

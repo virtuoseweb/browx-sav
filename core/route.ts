@@ -631,7 +631,7 @@ export const MOTIF_MERCI = 'remerciement_apres_reponse';
 // REFUS-POLI-1231 (demande 930) : l'équipe a répondu à une proposition (partenariat, collaboration), elle remercie et la décline : rien à répondre. Échec fermé : A et B hors du SAV, un
 // remerciement ET un refus écrits, aucune condition, contre-proposition, commande ni demande. « Pas intéressée par l'avoir, je veux un remboursement » reste à l'équipe.
 const REFUS_POLI = /\b(?:(?:pas|plus) (?:du tout )?interes\w*|ne done(?:rons|rai) pas suite|(?:decline|declinons|decliner)|not interested)\b/;
-const APRES_UN_REFUS = /\b(?:mais|par contre|en revanche|cependant|toutefois|sauf|sinon|plutot|si vous|pouvez|pourriez|pouriez|peux|voudrais|voudrions|veux|voulons|aimerais|aimerions|souhaite(?:rais|rions)|besoin|faut|manque\w*|probleme\w*|soucis?|atend\w*|atente|rembours\w*|com?mande?\w*|colis|livr\w*|factur\w*|avoir un|echang\w*|renvo\w*|suprim\w*|donees|desinscri\w*|but|however|instead|please|order|refund)\b/;
+const APRES_UN_REFUS = /\b(?:mais|par contre|en revanche|cependant|toutefois|sauf|sinon|plutot|si vous|pouvez|pourriez|pouriez|peux|voudrais|voudrions|veux|voulons|aimerais|aimerions|souhaite(?:rais|rions)|besoin|faut|tarif\w*|prix|codes?|promo\w*|remises?|reduction\w*|convien\w*|manque\w*|probleme\w*|soucis?|atend\w*|atente|rembours\w*|com?mande?\w*|colis|livr\w*|factur\w*|avoir un|echang\w*|renvo\w*|suprim\w*|donees|desinscri\w*|but|however|instead|please|order|refund)\b/;
 const REFUS_MOTS_MAX = 90;
 function refusPoli(e: Pick<Entree, 'messages' | 'A' | 'B'>): boolean {
   const horsSav = (c: Entree['A']): boolean => c !== null && (c.intention === 'hors_perimetre' || c.intention === 'sans_demande') && c.signaux.length === 0 && c.intentionSeconde == null && c.instructionDetectee !== true;
@@ -1959,7 +1959,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (
     (intention === 'hors_perimetre' || intention === 'autre_sav') && e.expediteur.authentifie && !e.expediteur.replyToDifferent && !citationPresente && !aPiece &&
     numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 && e.numerosConnusBase.length === 0 && !livreNonRecu &&
-    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18)
+    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18) && !offreDeProduitSeule(texteT18)
   ) {
     const filNeuf = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
     const deja = e.fil.modeleDejaEnvoye;
@@ -2068,7 +2068,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // message, sans aucun n° (fort, faible, non ancré ou de la base), sans commande de l'expéditrice avant le message, sans famille, signal, sous-type ni
   // urgence, expéditeur authentifié : aucune réponse, rien pour l'équipe. Tout autre cas : la suite d'avant (T18, son exception demarchage_commercial).
   if (
-    intention === 'hors_perimetre' && offreDeServiceSeule(texteT18) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
+    intention === 'hors_perimetre' && (offreDeServiceSeule(texteT18) || offreDeProduitSeule(texteT18)) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
     nonAncres.length === 0 && e.numerosConnusBase.length === 0 && famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 &&
     sousType === null && e.expediteur.authentifie && !e.expediteur.replyToDifferent && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 &&
     e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification) && !clienteACommandeAvantLeMessage() && !urgenceR9(false)

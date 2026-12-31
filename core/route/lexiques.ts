@@ -1102,7 +1102,6 @@ export function offreDeProduitSeule(texte: string): boolean {
 }
 export function offreDeServiceSeule(texteSansChampCommande: string): boolean {
   const replie = plier(texteSansChampCommande);
-  if (offreDeProduitSeule(texteSansChampCommande)) return true;
   if (offreDeVentesSeule(replie)) return true;
   return voixEntreprise(texteSansChampCommande) && aUnMotif(replie, OFFRE_SERVICE) && !aUnMotif(replie, PISTE_DISTRIBUTION);
 }
