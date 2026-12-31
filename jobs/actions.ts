@@ -184,7 +184,7 @@ import { construireDocument } from '../core/facture.ts';
 import type { CommandeDocument, CorrectionFacture, ModeFactures } from '../core/facture.ts';
 import { lireCorrectionIa, MODELE_FACTURE_IA } from '../core/facture-ia.ts';
 import { dessinerDocument } from '../core/facture-pdf.ts';
-import { commandePourDocument } from '../connectors/shopify-facture.ts';
+import { commandePourDocument, notesDeCommande } from '../connectors/shopify-facture.ts';
 import { modeFactures } from '../store/factures.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
 import { createHash } from 'node:crypto';
@@ -612,6 +612,7 @@ export interface OutilsGestes {
   // H13, fin : renvoi déjà créé pour ce geste (source et étiquette `sav-geste-<id>`, lecture) ; orderCreate (un POST, jamais repris).
   chercherRenvoi(geste: number): Promise<string | null>;
   creerRenvoi(d: DemandeRenvoi): Promise<IssueEcriture<{ id: string; numero: string }>>;
+  renvoisNotes?(numero: string): Promise<string[]>; // RENVOI-NOTE-0101 : commandes de la même cliente dont la note cite celle-ci (« Renvoi de la 19122 »), lecture
   // RENVOI-ARTICLES-1228 : articles hors de la commande relus par leur variante (lecture) ; draftOrderCreate (un POST, jamais repris : rien n'est expédié).
   variantes(ids: readonly number[]): Promise<VarianteRelue[]>;
   creerBrouillon(d: DemandeBrouillon): Promise<IssueEcriture<{ id: string }>>;
@@ -1695,22 +1696,22 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // ligne dans ce passage (la ligne est relue après la traduction) et n'est gardée nulle part.
   const corrections = new Map<number, CorrectionFacture | null>();
   async function documentsFacture(d: DocumentsAEnvoyer, l: LigneDue, message: FilGmail['messages'][number]): Promise<NonNullable<Rendu['documents']> | string | null> {
-    if (o.outils.documentCommande === undefined || !reglagesOuverts(await o.depot.reglages('facture'))) return 'document';
+    if (o.outils.documentCommande === undefined || !reglagesOuverts(await o.depot.reglages('facture'))) return 'facture';
     const adresse = (estFormulaire(message) ? message.repondreA?.adresse ?? '' : message.de.adresse).trim();
     const texte = stripQuoted(estFormulaire(message) ? parserFormulaire(message.texte)?.message ?? '' : message.texte);
     let correction: CorrectionFacture | null = null;
     try {
       if (d.famille === 'corrigee') {
-        if (o.outils.correctionFacture === undefined) return 'document';
+        if (o.outils.correctionFacture === undefined) return 'facture';
         if (!corrections.has(l.id)) corrections.set(l.id, await o.outils.correctionFacture(texte));
         correction = corrections.get(l.id)!;
-        if (correction === null || !correctionComplete(texte, correction, d.commandes)) return 'document';
+        if (correction === null || !correctionComplete(texte, correction, d.commandes)) return 'facture';
       }
       const mode = await o.redaction?.modeFactures?.() ?? 'simple';
       const documents: NonNullable<Rendu['documents']> = [];
       for (const n of d.commandes) {
         const c = await o.outils.documentCommande(n);
-        if (!documentPourLAdresse(c, adresse, d.famille)) return 'document';
+        if (!documentPourLAdresse(c, adresse, d.famille)) return 'facture';
         for (const rang of d.famille === 'avoir' ? c.remboursements.map((_, i) => i + 1) : [undefined]) {
           const doc = construireDocument(c, d.famille === 'avoir' ? 'avoir' : 'facture', { correction, mode, ...(rang === undefined ? {} : { rang }), maintenant: o.outils.horloge() });
           documents.push({ nom: doc.nomFichier, type: 'application/pdf', contenu: await dessinerDocument(doc) });
@@ -2654,6 +2655,21 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (geste.confirmePar === null && ((parPersonne && ajoutes.length > 0) || (await g.depot.brouillons.deLaCommande(geste.commande)))) {
         await g.depot.rendreAConfirmer(geste.id, 'ordercreate');
         return void compter('geste_renvoi_attente_clic');
+      }
+      // RENVOI-NOTE-0101 (mesure du 2026-12-31 : 21 des 28 litiges reconnus par Futurlog, sans remboursement, avaient déjà leur renvoi, créé à la main et noté dans Shopify) : sans clic, un renvoi
+      // déjà noté rend la fiche à une personne, qui voit la note ; lecture en échec : la fiche attend.
+      if (geste.confirmePar === null && g.outils.renvoisNotes !== undefined) {
+        let notes: string[];
+        try {
+          notes = await g.outils.renvoisNotes(geste.commande);
+        } catch (e) {
+          if (e instanceof ErreurAuthShopify) throw e;
+          return void compter('geste_lecture_renvoi_en_echec');
+        }
+        if (notes.length > 0) {
+          await g.depot.rendreAConfirmer(geste.id, 'ordercreate');
+          return void compter('geste_renvoi_deja_note');
+        }
       }
       const ajouts = geste.confirmePar === null ? [] : await articlesAjoutes(g, ajoutes);
       if (ajouts === null) return;
@@ -4383,6 +4399,9 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
       },
       async creerRenvoi(d) {
         return creerRenvoi(a.shopify, await jetonShopify(), d);
+      },
+      async renvoisNotes(numero) {
+        return (await notesDeCommande(a.shopify, await jetonShopify(), numero))?.renvois ?? [];
       },
       async variantes(ids) {
         return lireVariantesRenvoi(a.shopify, await jetonShopify(), ids);

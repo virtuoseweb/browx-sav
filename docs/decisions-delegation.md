@@ -2453,3 +2453,18 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
   réservée à une commande déjà passée ; avant l'achat, la réponse dit que nous ne pouvons pas nous engager sur la date, puis
   ce que la base donne sur la livraison. Mesure : texte faux 3 fois sur 7 avant ; après, 12 réponses justes sur 13 et une laissée à l'équipe ; commande déjà passée : inchangé (4 sur 4).
 - `SUFFIXE_REPRISE` passe à `+reprise12`. `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
+
+## Gestes autonomes (Simon, 2026-12-31)
+
+Demande de Simon : facture envoyée seule « si la commande est certaine et l'adresse e-mail identique », correction de facture et autres gestes automatisés, n° de commande lu sur la pièce jointe, renvois simples « à ouvrir plus tard ».
+
+- **Factures** (`FACTURE-SERVICE-0101`, `core/facture-service.ts`) : A et B lisent `facture`, aucune autre demande, expéditrice authentifiée sans Reply-To différent, commande écrite, lue sur la pièce ou seule de son
+  adresse. Le PDF de l'application (facture, facture refaite, note de crédit d'un remboursement) est fabriqué à l'envoi, depuis la commande relue, et ne part qu'à l'adresse e-mail de cette commande. Texte fixe, sans rédacteur ni
+  juge. Les informations corrigées sont relevées à l'envoi par l'IA, chaque valeur retrouvée dans le message ; elles ne sont jamais gardées. Relevé incomplet : `redaction_facture`, l'équipe. Douane, exonération, « toutes mes
+  factures », facture future, facture jointe par la cliente : comme avant. Mesure : 11 messages reconnus sur 19 lus `facture`, aucun à tort ; porte : `mode_facture`.
+- **N° lu sur la pièce** (`NUMERO-SUR-PIECE-0101`, `core/numero-piece.ts`, 994) : aucun n° écrit ; l'IA choisit dans la liste fermée des commandes de l'adresse, ou aucune. La commande est relue et vaut un n° écrit pour la
+  rédaction, donc pour le ticket Futurlog. Mesure : 14 conversations sur 46 avec pièces, aucun n° leurre choisi.
+- **Renvois** (`RENVOI-NOTE-0101`) : rien n'est ouvert. Sur 28 réponses de Futurlog qui reconnaissent un litige ou une erreur, sans remboursement, 21 renvois existaient déjà, créés à la main et notés dans Shopify. Sans clic,
+  l'exécuteur lit maintenant ces notes : un renvoi déjà noté rend la fiche à une personne, une lecture en échec la fait attendre.
+- **Partenariats** : rien ne change tant que Brow.X n'a pas fixé ses conditions.
+- `SUFFIXE_REPRISE` passe à `+reprise13`.

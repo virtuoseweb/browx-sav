@@ -1206,7 +1206,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.doesNotMatch(gardes, /Exemple Beaut|Lilas/);
     const non = await jouer({ ...FACTURE, textes, sortie, prefixe: avecDocument(), correction: { nom: '', societe: 'Exemple Beauté', adresse: '', tva: '' } });
     assert.equal(non.m.envoyes.length, 0);
-    assert.deepEqual(non.envois.map((x) => [x.statut, x.detail]), [['annule', 'redaction_document']]);
+    assert.deepEqual(non.envois.map((x) => [x.statut, x.detail]), [['annule', 'redaction_facture']]);
     assert.ok(non.aTraiter >= 1);
   });
   it('45 quinquies. la commande relue porte une autre adresse, ou le sujet Facture est coupé : aucun document ne part', async () => {
