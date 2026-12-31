@@ -125,8 +125,12 @@ function motifsEmis(): { motifs: string[]; inconnus: string[] } {
     ...[...(/export function redactionEnvoyable[\s\S]*?\n}\n/.exec(lireSource('core/redaction.ts'))?.[0] ?? '').matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!),
     'issue', 'position',
   ];
+  // FACTURE-SERVICE-0101 : motif du document fabriqué à l'envoi.
+  const facturesLues = [...new Set([...(/async function documentsFacture[\s\S]*?\n  }\n/.exec(SOURCE_ACTIONS)?.[0] ?? '').matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!))];
+  assert.deepEqual(facturesLues, ['facture'], 'relevé du motif de la facture');
   const refusConversation = ['gelee', 'deux_questions', 'relance_hors_echeance', 'sujet_pris'];
-  assert.ok(redactionsLues.length === 19, 'relevé des motifs de la rédaction envoyée');
+  assert.ok(redactionsLues.length === 20, 'relevé des motifs de la rédaction envoyée');
+  redactionsLues.push(...facturesLues);
   assert.ok(reportsLus.length === 4 && basesLues.length >= 6 && frereRetours.length >= 4 && signes.length === 2 && tardifs.length === 3 && permis.length === 2 && portesT66.length === 5 && portesRelance.length === 2, 'relevé des listes fermées');
   // Expressions variables connues, avec les valeurs qu'elles peuvent prendre.
   const variables: Record<string, string[]> = {
