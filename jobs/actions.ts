@@ -182,6 +182,9 @@ import type { ClientEnquete } from '../core/enquete.ts';
 import { createHash } from 'node:crypto';
 
 const JOUR_MS = 86_400_000;
+// NOM-DU-FORMULAIRE-1231 (demande 977) : un formulaire arrive au nom de la boutique (« Brow.X Professionnel ») ; pris pour celui de la cliente, il refusait à l'envoi toute réponse
+// qui nomme la marque, déjà acceptée par la rédaction et le juge. Même règle que jobs/entree.ts nomAffichage.
+const nomEnTete = (m: FilGmail['messages'][number]): string | null => (estFormulaire(m) ? null : m.de.nom);
 
 // Tickets que ce module ouvre (CreateSupportRequest) : F1 (colis immobile, puis T2), F2 (erreur de préparation, puis T5) et F3 (livré non reçu, puis
 // T8), ces deux derniers seulement après une validation humaine du dossier (migration 0038). Au plus un par décision (le routeur n'en pose qu'un).
@@ -1537,7 +1540,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (entrees.length === 0 || lu.informations.length !== entrees.length || entrees.some((id) => !lu.candidates.includes(id))
       || r.empreinteEntrees !== empreinteEntrees(lu.informations)) return 'perimee';
     const texte = stripQuoted(message.texte);
-    const noms = [prenom, message.de.nom, ...nomsDesFormules(texte)];
+    const noms = [prenom, nomEnTete(message), ...nomsDesFormules(texte)];
     if (gardesEnvoiBase(r.gabarit, lu.informations, (await rb.depot.titres()).map((t) => t.titre), noms).length > 0) return 'filtre';
     if (sujetReserveEquipe(texte) !== null) return 'sujet_reserve';
     const corps = corpsReponseBase(r.gabarit, prenom);
@@ -1661,7 +1664,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: texteType.fichier, empreinteModele: texteType.empreinteModele, objet: null, corps: sansDejaRecu(texteType.corps, r.faitsCites ?? []), pieces };
     }
     if (document === null && (r.faitsCites ?? []).includes('choix_propose')) { document = PROPOSITION_CHOIX; compter('redaction_choix_propose'); } // CHOIX-CLIENTE-1225
-    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)], suivi, document,
+    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, nomEnTete(message), ...nomsDesFormules(texte)], suivi, document,
       !estAnnonceLivraison(r) && !estComplement(r) && !estSuiteFuturlog(r) && reponseTardive(r, l.commande, o.outils.horloge().getTime() - message.date));
     if (corps === null) return 'rendu';
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces };

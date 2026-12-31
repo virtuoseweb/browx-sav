@@ -1092,8 +1092,17 @@ const MOT_DE_CREATRICE = compiler(['instagram', 'tiktok', 'contenu*', 'ugc', 'in
 export function offreDeVentesSeule(replie: string): boolean {
   return aUnMotif(replie, OFFRE_DE_VENTES) && aUnMotif(replie, MESSAGERIE_DEMANDEE) && !aUnMotif(replie, PISTE_DISTRIBUTION) && !aUnMotif(replie, MOT_DE_CREATRICE);
 }
+// DEMARCHAGE-PRODUIT-1231 (demandes 126, 409, 696, 993 : le même fournisseur, quatre fois en six semaines) : un inconnu présente SON produit en
+// anglais ET demande s'il nous intéresse. Une offre de fabrication, de marque blanche ou de distribution, un salon, une créatrice ou une commande : l'équipe, comme avant.
+const PRODUIT_PRESENTE = /\b(?:share|introduce)\b[^.!?]{0,60}\b(?:with|to) you\b/i;
+const INTERET_DEMANDE = /\b(?:(?:are|if|would) you(?: are| be)? interested in|(?:do|would) you (?:want|like) to (?:try|know))\b/i;
+const PAS_UNE_OFFRE_DE_PRODUIT = /\b(?:distribut\w*|wholesal\w*|resell\w*|retail\w*|suppl(?:y|ier|iers)|manufactur\w*|label\w*|partner\w*|collab\w*|cooperat\w*|catalog\w*|my (?:salon|studio|shop|store|clients?|customers?|order|lashes|brows)|your (?:products?|range|brand|prices?|kits?)|ambassador|instagram|tiktok|content|(?:your|a|my|our) training|course|students?|ordered|(?:I|we)(?: have)? (?:purchased|bought)|received my|refund|parcel|invoice|delivery|shipping)\b/i;
+export function offreDeProduitSeule(texte: string): boolean {
+  return PRODUIT_PRESENTE.test(texte) && INTERET_DEMANDE.test(texte) && !PAS_UNE_OFFRE_DE_PRODUIT.test(texte);
+}
 export function offreDeServiceSeule(texteSansChampCommande: string): boolean {
   const replie = plier(texteSansChampCommande);
+  if (offreDeProduitSeule(texteSansChampCommande)) return true;
   if (offreDeVentesSeule(replie)) return true;
   return voixEntreprise(texteSansChampCommande) && aUnMotif(replie, OFFRE_SERVICE) && !aUnMotif(replie, PISTE_DISTRIBUTION);
 }

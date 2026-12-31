@@ -26,8 +26,8 @@ import { ecritAvantLivraison } from './livraison.ts';
 import { etatDejaDonne, etatSansNumero, faitCommandeSeule } from './commande-seule.ts';
 import type { CommandeSeule } from './commande-seule.ts';
 import { ditUneNouvelle, nouvelleDite } from './suite-portail.ts';
-import { articleNomme, attenteChoisie, choixDeLaCliente, choixDeReexpedition, souhaitDeLaCliente } from './choix-cliente.ts';
-import type { ChoixRecu } from './choix-cliente.ts';
+import { articleNomme, attenteChoisie, choixDeLaCliente, choixSeul, choixDeReexpedition, souhaitDeLaCliente } from './choix-cliente.ts';
+import type { Choix, ChoixRecu } from './choix-cliente.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
@@ -1321,6 +1321,10 @@ export const SYSTEME_ENVOI = [
   // JOURS-FERIES-1227 (demande 394 : « vos services sont-ils fermés pendant les fêtes ? ») : la règle est dans la base, le texte la taisait et le juge refusait, à raison.
   '- elle demande si vous êtes fermés, ou si les envois ralentissent, pendant des fêtes ou des jours fériés : réponds par ce que <base> dit des jours fériés (services fermés ces jours-là,',
   '  ce qui décale préparation, expédition et livraison), sans nommer de date ni dire que vous êtes ouverts ou fermés les autres jours ;',
+  // USAGE-PRODUIT-1231 (demande 997) : la fiche du protocole disait l'ordre, le texte vérifiait tout.
+  '- elle demande comment utiliser ou associer des produits : ta PREMIÈRE phrase donne ce que <base> dit déjà de l\'une de ses questions (par exemple la place d\'une étape dans le protocole',
+  '  de la gamme qu\'elle nomme), avec les mots de la fiche, sans rien en déduire ; ensuite seulement, en une phrase, ce que <base> ne dit pas et que nous vérifions, nommé précisément.',
+  '  Ne parle à la cliente ni de fiches, ni de base, ni de ce que nous ne trouvons pas ;',
   '- elle demande une date de livraison, même à côté d\'autres questions : « Nous vérifions l\'avancement de votre commande pour répondre à votre question sur la date de livraison. » ;',
   '- n\'écris aucun prénom ni nom, ni de la cliente ni d\'une personne de l\'équipe.',
 ].join('\n');
@@ -1938,6 +1942,14 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (d.envoi === true && (d.echanges !== undefined || d.entree.fil.messagesSortants === 0) && casseADocumenter([f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], d.echanges)) {
     faits.push(pieceRecue && photoDuProduitRecue(d.entree.pieces) ? 'casse_photo_recue' : 'casse_a_documenter');
   }
+  // CHOIX-SEUL-1231 (demande 926 : la raison qu'elle donnait était rendue à l'envers) : son choix et rien
+  // d'autre : accusé à texte fixe, ni rédacteur ni juge. La fiche « à confirmer » est déjà proposée plus haut, la demande revient à l'équipe (`choix_recu`).
+  const seul = faits.includes('choix_recu') && reexpedition === null && !pieceRecue && absent === null && !levees.includes('mixte') ? choixSeul(dernierDeNotreCote(d.echanges), d.texte) : null;
+  if (seul !== null) {
+    compter(`redaction_choix_seul_${seul}`);
+    await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'information', gabarit: GABARITS_CHOIX[seul], juge: null, jugeCodes: [], faitsCites: ['choix_recu'] }, null);
+    return 'ok';
+  }
   if (d.envoi === true && appelSouhaite(d.texte)) faits.push('appel_souhaite');
   // Capture ou photo reçue : le point choisi y est peut-être déjà.
   if (d.envoi === true && !pieceRecue && !captureLue && d.entree.fil.messagesSortants === 0 && n !== null
@@ -2204,6 +2216,11 @@ export const GABARIT_JUSTIFICATIFS = `${SALUTATION}\n\nNous vous demandons les p
 export const estReponseType = (l: Pick<LigneRedactionLue, 'gabarit'> | null | undefined): boolean => l?.gabarit === GABARIT_JUSTIFICATIFS;
 // COLIS-NON-RETIRE-1228 : de même, T181 part à sa place (core/colis-non-retire.ts).
 // PIECES-SANS-TEXTE-1230 : texte fixe ; il n'affirme rien du contenu. La demande revient à l'équipe (PIECE_A_REGARDER).
+// CHOIX-SEUL-1231 : textes fixes ; le choix est noté, rien n'est accordé.
+export const GABARITS_CHOIX: Readonly<Record<Choix, string>> = {
+  remboursement: `${SALUTATION}\n\nMerci pour votre réponse. Nous prenons bien en compte votre choix du remboursement, et nous étudions la suite de votre demande.`,
+  renvoi: `${SALUTATION}\n\nMerci pour votre réponse. Nous prenons bien en compte votre choix du renvoi, et nous étudions la suite de votre demande.`,
+};
 export const GABARIT_PIECES_RECUES = `${SALUTATION}\n\nMerci pour votre envoi, nous l'avons bien reçu. Nous vérifions les éléments que vous nous avez transmis pour la suite de votre demande.`;
 const DEMANDE_DE_PIECES = /\b(?:transmettre|envoyer|renvoyer|retourner|joindre|fournir|recu|recevoir|attente de)\b[^.!?]{0,160}\b(?:photos?|attestations?|justificatifs?|documents?|captures?|scans?|pieces?)\b/;
 export const piecesDemandees = (notreDernier: string | null): boolean => notreDernier !== null && DEMANDE_DE_PIECES.test(plie(notreDernier));
@@ -2225,7 +2242,7 @@ export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTI
 export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
   if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
   if (estComplement(l) && l.issue === 'ok' && l.gabarit === GABARIT_COMPLEMENT) return null;
-  if ((estReponseType(l) || l.gabarit === GABARIT_NON_RETIRE || l.gabarit === GABARIT_PIECES_RECUES) && l.issue === 'ok') return null; // texte fixe : rien à juger
+  if ((estReponseType(l) || l.gabarit === GABARIT_NON_RETIRE || l.gabarit === GABARIT_PIECES_RECUES || Object.values(GABARITS_CHOIX).includes(l.gabarit ?? '')) && l.issue === 'ok') return null; // texte fixe : rien à juger
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';

@@ -33,6 +33,13 @@ export function choixDeLaCliente(notreDernier: string | null, texte: string): Ch
   const s = [...solutions(t)];
   return s.length === 1 && !DOUTE.test(t) && t.trim().split(' ').length <= 60 ? s[0]! : null;
 }
+// CHOIX-SEUL-1231 (demande 926) : elle ne dit que son choix, avec au plus sa raison. Un mot d'une autre demande, ou un message long : l'IA rédige, comme avant.
+const AUTRE_DEMANDE = / (?:facture\w*|adresse|numero|telephone|appel\w*|code|promo\w*|avoir|bon|frais|quand|combien|delai\w*|date|vite|rapid\w*|relais|domicile|retour\w*|annul\w*|banque|litige|plainte|inadmissible|honte|reponse|savoir|pouvez|pourriez|aussi|egalement|ainsi que|par contre|en plus) /;
+export function choixSeul(notreDernier: string | null, texte: string): Choix | null {
+  const c = choixDeLaCliente(notreDernier, texte);
+  const t = mots(texte);
+  return c !== null && !AUTRE_DEMANDE.test(t) && t.trim().split(' ').length <= 25 ? c : null;
+}
 // CHOIX-REEXPEDITION-1229 (demande 947) : l'équipe, ou T181, a proposé à une cliente dont le colis est revenu la réexpédition en point relais ou à domicile, parfois le remboursement.
 // Sa réponse en nomme une seule : c'est son choix, l'équipe l'organise. Aucune fiche n'en est tirée (décision 29 : le choix revient à l'équipe). Une question ou un doute : null.
 export type ChoixReexpedition = 'domicile' | 'relais' | 'remboursement';

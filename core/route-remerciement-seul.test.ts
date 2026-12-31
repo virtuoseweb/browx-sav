@@ -108,6 +108,19 @@ describe('un merci après la réponse de l\'équipe ne lui rend pas la demande',
     ...over,
   });
   const jour = (e: Entree): string => { const s = router(e); return `${s.route}>${s.routeAujourdhui}/${s.motif}`; };
+  // REFUS-POLI-1231 (demande 930)
+  it('l\'équipe a répondu à une proposition, elle remercie et décline : rien à répondre ; toute condition, demande ou réclamation : l\'équipe', () => {
+    const hors = (): SortieClassifieur => ({ ...classifieur(), intention: 'hors_perimetre' });
+    const jouer = (t: string, over: Partial<Entree> = {}): string => jour(entree(t, { objet: 'Re: Proposition de partenariat', A: hors(), B: hors(), ...over }));
+    const REFUS = 'Bonjour,\n\nMerci beaucoup pour votre retour et pour votre proposition.\n\nMalheureusement, nous ne sommes pas intéressés : nous n\'avons jamais essayé cette gamme et nous travaillons déjà avec notre marque.\n\nJe vous souhaite de belles fêtes.\nhttps://exemple.test/?a=1';
+    assert.equal(jouer(REFUS), `aucune_action>aucune_action/${MOTIF_MERCI}`);
+    for (const t of [
+      'Merci, je ne suis pas intéressée par l\'avoir, je veux un remboursement.', 'Merci pour votre retour. Pas intéressée par ce programme, mais un code promo me conviendrait.',
+      'Merci, nous ne sommes pas intéressés. Pouvez-vous supprimer mes données', 'Pas intéressée.', 'Merci pour votre proposition, elle nous intéresse.', 'Merci, pas intéressés. Et pour ma commande',
+    ]) assert.notEqual(jouer(t).split('/')[1], MOTIF_MERCI, t);
+    assert.notEqual(jouer(REFUS, { piecesJointes: 1 }).split('/')[1], MOTIF_MERCI, 'pièce jointe');
+    assert.notEqual(jouer(REFUS, { A: { ...hors(), intention: 'retractation' } }).split('/')[1], MOTIF_MERCI, 'une lecture dit autre chose');
+  });
   const LONG = 'Merci beaucoup pour votre geste. Et j\'en profite pour vous dire que je suis très satisfaite des produits ! Merci et belles fêtes de fin d\'année à vous.';
   const RENDU = 'exception>exception/fil_humain';
 

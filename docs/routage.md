@@ -862,6 +862,7 @@ comprend le veto remboursement de T1, T10, T11 et T12 (lot voisin, non commité)
 - **Démarchage sans réponse (2026-11-22)** : `hors_perimetre`, offre de service d'une entreprise (`offreDeServiceSeule` : voix d'entreprise, devis, agence,
   prestataire, sans piste de distribution ni de revente), expéditeur authentifié sans Reply-To différent, premier message, aucun n°, aucune famille ni signal,
   aucune commande de la cliente avant le message, pas d'urgence : `aucune_action`, motif `demarchage_sans_reponse` (nœud `demarchage-sans-reponse`).
+  De même pour un fournisseur qui présente son produit et demande s'il intéresse, avec ou sans photo (`DEMARCHAGE-PRODUIT-1231`) ; fabrication, marque blanche et distribution restent à l'équipe.
 - **Pièces lues conformes, suite sans validation (point C, 2026-11-22)** : quand `Contexte.suitePiecesSansValidation` est vrai, les pièces lues conformes
   d'un dossier en attente (F3 depuis `JUSTIFICATIFS_DEMANDES`, F4 sinon) mènent à la même suite que la validation humaine (`suiteDuDossier`, mêmes gardes :
   ticket déjà créé, commande déjà traitée, état non relu, F3 exige le statut livré), règle « pièces lues conformes ». Faux ou absent : comportement inchangé.
@@ -1021,7 +1022,7 @@ Une pièce jointe, un signal de R8 et toute garde du §4 point 4 restent bloquan
 | `fil_humain`, `adresse_brow_x_reprise_humaine`, `envoi_a_faire_a_la_main` | b | Liste : conversation déjà reprise par l'équipe (R11 a, b, c). |
 | `relance_dossier_suivi` | b | Relance d'un dossier que l'équipe suit dans un autre fil (R11 a, `RELANCE-NOUVEAU-FIL-1219`) : fil neuf qui cite un message de la boutique, équipe dernière autrice d'un autre fil du même demandeur sous 30 jours. Jamais en rejeu. |
 | `spam_ancien` | b | Message d'une cliente sorti du Spam et plus vieux que les 14 jours que le passage y lit (passage interrompu, `SPAM-REPOND-1225`) : à l'équipe, réponse préparée. Plus récent, il suit la chaîne ordinaire. Jamais en rejeu. |
-| `remerciement_apres_reponse` | a | Message qui ne demande rien dans une conversation où l'équipe a répondu (R11 a, R2.3, `MERCI-APRES-REPONSE-1223`) : aucune réponse ; route du jour `aucune_action` sous `cloture_sur_remerciement = auto`, sinon l'équipe. |
+| `remerciement_apres_reponse` | a | Message qui ne demande rien dans une conversation où l'équipe a répondu (R11 a, R2.3, `MERCI-APRES-REPONSE-1223`, ou refus poli d'une proposition, `REFUS-POLI-1231`) : aucune réponse ; route du jour `aucune_action` sous `cloture_sur_remerciement = auto`, sinon l'équipe. |
 | `commande_deja_traitee` | b | Liste : commande traitée à la main (R11 f), remboursée ou avec un retour existant. |
 | `adresse_client_invalide` | b | Liste : adresse e-mail du client qui ne fonctionne plus (R15 a). |
 | `retour_ou_remboursement_existant` | b | Liste : remboursement, jamais automatique (points 8 et 13). |
