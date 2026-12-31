@@ -943,6 +943,17 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     }
   });
 
+  it('COLIS-REVENU-1231 (1002) : le colis revenu se dit, avec son fait ; tu, ou « nous vérifions la livraison », est refusé', () => {
+    const revenu = 'Votre colis est revenu à notre entrepôt sans vous avoir été remis.', etude = 'Nous étudions votre demande de remboursement.';
+    assert.deepEqual(dire(`${revenu} ${etude}`, 'colis_revenu'), { issue: 'ok', regles: [], gabarit: `Bonjour {prenom},\n\n${revenu} ${etude}` });
+    assert.equal(dire(`${revenu} ${etude}`, null).issue, 'etat_non_etaye', 'sans le fait');
+    for (const x of [etude, `Nous vérifions la situation de votre commande. ${etude}`, `${revenu} Nous vérifions la localisation de votre colis.`, `${revenu} Nous vérifions l'avancement de votre commande.`]) {
+      assert.deepEqual(dire(x, 'colis_revenu').regles, ['colis_revenu_non_dit'], x);
+    }
+    for (const x of ['Vous serez remboursée dès demain.', 'Votre commande a été livrée.']) assert.notEqual(dire(`${revenu} ${x}`, 'colis_revenu').issue, 'ok', x);
+    assert.equal(annonceUneSuite({ gabarit: `Bonjour {prenom},\n\n${revenu}`, faitsCites: ['colis_revenu'] }), true, 'une personne décide de la suite');
+  });
+
   it('retour en route : la condition se dit avec son fait, et n\'excuse pas un état affirmé dans la même phrase', () => {
     assert.equal(dire('Votre retour est bien enregistré. Nous contrôlerons les produits dès que votre colis de retour est réceptionné à notre entrepôt.', 'retour_en_route').issue, 'ok');
     assert.equal(dire('Dès que nous le pouvons, nous vous écrivons : votre colis de retour est arrivé à notre entrepôt.', 'retour_en_route').issue, 'etat_non_etaye');

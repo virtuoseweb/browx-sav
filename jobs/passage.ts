@@ -146,7 +146,7 @@ import { lectureAvecReprise } from '../store/reprises-api.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
-import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
+import { colisRevenu, retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
 import { retourNonRetire } from '../core/colis-non-retire.ts';
 import { fichesValidees, titresProduits } from '../store/connaissance.ts';
 import { produitsNommes } from '../core/produits-nommes.ts';
@@ -3061,7 +3061,10 @@ export async function redactionEnvoiDuPassage(
         ancre.ticket = t;
         return true;
       },
-      retours: async (n) => etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date()), // FAITS-RETOUR-1223
+      retours: async (n) => { // FAITS-RETOUR-1223, COLIS-REVENU-1231
+        const etat = etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date());
+        return etat === 'arrive' && await colisRevenu(db, n) ? 'non_remis' : etat;
+      },
       nonRetire: async (n) => { // COLIS-NON-RETIRE-1228 : encore en route vers l'entrepôt, sous le n° de suivi de l'aller
         const lus = (await retoursDesCommandes(db, [n])).get(n) ?? [];
         return etatDesRetours(lus, new Date()) === 'en_route' && retourNonRetire(lus, (await requeteEtatsFuturlog(db, [n])).flatMap((x) => x.expeditions));

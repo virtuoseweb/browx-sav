@@ -2471,3 +2471,15 @@ Demande de Simon : facture envoyée seule « si la commande est certaine et l'ad
   non relus dans la copie). L'envoi du PDF et le ticket ne sont couverts que par les tests de parcours. Chaque refus est compté `redaction_facture_non_<raison>`.
 - **Partenariats** : rien ne change tant que Brow.X n'a pas fixé ses conditions.
 - `SUFFIXE_REPRISE` passe à `+reprise13`.
+
+## Colis revenu sans avoir été remis (2026-12-31, demande 1002, `COLIS-REVENU-1231`)
+
+- **Cause** : le transporteur disait « livré », mais livré à notre entrepôt : le colis n'avait jamais été remis. L'IA écrivait « nous vérifions la situation » ou « votre colis de retour » à une cliente qui n'a rien
+  renvoyé, et la réponse préparée pour l'équipe parlait de voisins et de réclamation.
+- **Preuve** (`core/colis-non-retire.ts colisRevenuNonRemis`) : un seul retour, arrivé (215 ou 300), sous le n° de suivi de l'aller, un seul colis, aucun renvoi, et un retour annoncé au plus tard le jour où le colis est dit
+  livré. Lecture du 2026-12-31 : aucun des 48 retours au même n° n'avait été remis avant ; un colis remis puis renvoyé change de n°.
+- **À la cliente** : le fait `colis_revenu` remplace `retour_arrive`. Le texte doit le dire (sinon il est réécrit, puis refusé : `colis_revenu_non_dit`) et nomme sa demande sans la trancher. Ni état « livré », ni attestation
+  de non-réception, ni ticket. Déjà dit dans la conversation : pas répété. La demande revient à l'équipe, qui choisit le remboursement ou le renvoi.
+- **À l'équipe** : fait d'enquête `futurlog_retour:revenu_non_remis`, état `revenue_entrepot` dans la réponse préparée, qui prime sur « livrée ».
+- `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés : la précision tient dans le fait, lu seulement pour un colis revenu (écrite dans la consigne du juge, elle faisait refuser un cas sans rapport, 1 accord
+  sur 6 contre 6). Quatre cas ajoutés au banc du juge. T181 (réexpédition payante) reste réservé aux colis encore en route.

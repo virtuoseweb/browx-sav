@@ -128,6 +128,8 @@ export const FAITS_REDACTION = {
   retour_en_route: 'le retour de la commande est bien enregistré ; le colis de retour n\'est pas encore arrivé à notre entrepôt ; le remboursement se fait après sa réception et le contrôle des produits',
   retour_arrive: 'le colis de retour de la commande est arrivé à notre entrepôt ; le remboursement se fait après le contrôle des produits',
   retours_partiels: 'la commande a plusieurs colis de retour : un est arrivé à notre entrepôt, un autre n\'est pas encore arrivé ; le remboursement se fait après la réception et le contrôle des produits',
+  // COLIS-REVENU-1231 (dossier 1002) : jamais remis, le colis est revenu à l'entrepôt ; elle n'a rien renvoyé et attendait encore sa livraison. À la place des trois faits du retour.
+  colis_revenu: 'le colis de la commande n\'a pas été remis à la cliente : il est revenu à notre entrepôt ; elle n\'a rien renvoyé (n\'écris ni « votre retour » ni « colis de retour ») et la suite se décide encore. Phrase à écrire telle quelle, après un mot d\'excuse : « Votre colis est revenu à notre entrepôt sans vous avoir été remis. » Elle répond à toute question sur la livraison, la localisation ou la date de réception : n\'écris pas que nous les vérifions. Si elle demande un remboursement ou un renvoi, la seule suite à écrire est « Nous étudions votre demande de remboursement, frais de livraison compris » (ou « de renvoi ») : cela traite toute cette demande, même si elle la veut immédiate ou confirmée par écrit, ou menace ; ces mots redisent la même demande, jamais une demande de plus',
   // CASSE-PROCEDURE-1223 (dossiers 825, 827, 834 : « quelle est la procédure à suivre ? ») : ce que demandent les textes validés T16 et T50, en une fois.
   casse_a_documenter: 'la cliente signale un produit cassé, abîmé ou défectueux ; pour étudier sa demande il nous faut : une photo du produit où le défaut est visible, une photo de l\'étiquette ou du numéro de lot du produit s\'il est présent, et une photo du carton reçu',
   casse_photo_recue: 'la cliente signale un produit cassé, abîmé ou défectueux et a déjà envoyé une photo du produit ; pour étudier sa demande il nous manque encore : une photo de l\'étiquette ou du numéro de lot du produit s\'il est présent, et une photo du carton reçu',
@@ -153,7 +155,7 @@ export const FAITS_REDACTION = {
 } as const;
 export type FaitRedaction = keyof typeof FAITS_REDACTION;
 
-const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_propose', 'choix_recu', 'capture_relais_recue', 'commande_colisee', 'commande_remboursee', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'relais_a_choisir', 'appel_souhaite']);
+const PROPRES_A_LA_DEMANDE: ReadonlySet<string> = new Set<FaitRedaction>(['ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_propose', 'choix_recu', 'capture_relais_recue', 'commande_colisee', 'commande_remboursee', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'relais_a_choisir', 'appel_souhaite', 'colis_revenu']);
 // Appel proposé ou demandé à nous : jamais un appel passé, celui d'une autre personne (« le livreur m'a appelée »), un refus, ni « me rappeler la date ».
 const APPEL_SOUHAITE = new RegExp([
   String.raw`\b(?:pouvez|pourriez|pourrez)[ -](?:vous )?(?:me |m )(?:r?appeler|telephoner)\b(?! (?:l|le|la|les|mon|ma|mes|ce|cette|quel|quelle|si|comment|ou|quand|de) )`,
@@ -385,7 +387,7 @@ export const ditParLaCliente = (echanges: string | undefined): string =>
 
 // FAITS-RETOUR-1223 : état des colis de retour d'une commande, d'après le relevé Futurlog du passage. Un retour annoncé après l'instant du passage ne compte
 // pas. Code inconnu ou relevé vide : null, rien n'est dit. `revenus` : codes « livré à l'entrepôt » et « remis en stock » (store/logistique.ts).
-export type EtatRetours = 'en_route' | 'arrive' | 'partiel';
+export type EtatRetours = 'en_route' | 'arrive' | 'partiel' | 'non_remis'; // `non_remis` : posé par l'appelant (store/logistique.ts colisRevenu)
 export const ETATS_RETOUR_REVENU: readonly number[] = [215, 300];
 export const ETATS_RETOUR_EN_ROUTE: readonly number[] = [200, 210];
 // « Pas encore arrivé » ne se dit que d'un relevé de moins de 48 h (aucun passage le samedi) ; un retour arrivé le reste.
@@ -397,12 +399,14 @@ export function etatDesRetours(retours: readonly { etatCode: number | null; anno
   const revenus = vus.filter((x) => ETATS_RETOUR_REVENU.includes(x.etatCode!)).length;
   return revenus === vus.length ? 'arrive' : revenus === 0 ? 'en_route' : 'partiel';
 }
-const FAIT_DU_RETOUR: Record<EtatRetours, FaitRedaction> = { en_route: 'retour_en_route', arrive: 'retour_arrive', partiel: 'retours_partiels' };
+const FAIT_DU_RETOUR: Record<EtatRetours, FaitRedaction> = { en_route: 'retour_en_route', arrive: 'retour_arrive', partiel: 'retours_partiels', non_remis: 'colis_revenu' };
+// Demandes où le colis revenu est la réponse : ailleurs (facture, question sur un produit), le fait n'est pas donné.
+const REVENU_EST_LA_REPONSE: ReadonlySet<string> = new Set(['suivi_colis', 'point_relais', 'livre_non_recu', 'suivi_retour', 'annulation', 'retractation', 'autre_sav']);
 
 const REVENU_DIT = /\b(?:retourne\w*|revenue?s?|arrivee?s?|receptionnee?s?|recue?s?)\b[^.!?]{0,60}\bentrepot\b|\bentrepot\b[^.!?]{0,30}\b(?:a bien recu|a recu|a receptionne)\b/;
 const REVENU_ATTENDU = /\b(?:des|une fois|apres|lorsqu\w*|quand|pas encore|sera|devra|doit|va|en attente)\b/;
-export const equipeDitRevenu = (echanges: string | undefined): boolean => echanges !== undefined && !echangesAilleurs(echanges)
-  && messagesDesEchanges(echanges).filter((m) => m.startsWith('Équipe : ')).some((m) => plie(m).split(/(?<=[.!?])\s+|\n+/).some((ph) => REVENU_DIT.test(ph) && !REVENU_ATTENDU.test(ph)));
+export const equipeDitRevenu = (echanges: string | undefined, auteurs: readonly string[] = ['Équipe : ']): boolean => echanges !== undefined && !echangesAilleurs(echanges)
+  && messagesDesEchanges(echanges).filter((m) => auteurs.some((x) => m.startsWith(x))).some((m) => plie(m).split(/(?<=[.!?])\s+|\n+/).some((ph) => REVENU_DIT.test(ph) && !REVENU_ATTENDU.test(ph)));
 
 // JUSTIFICATIFS-SUITE-1225 (demandes 853, 888) : la conversation n'a que des réponses du service, aucune de l'équipe : elle n'est pas gelée, la pièce demandée sera lue à son
 // retour. Le document part donc comme à un premier message, une seule fois : rien si une réponse d'avant en demandait déjà, ou si les échanges viennent d'une autre conversation.
@@ -830,6 +834,8 @@ export const SYSTEME_SECONDE = [
   '- code remboursement_deja_prevu : nous l\'avons déjà promis ; n\'écris pas que nous étudions sa demande et, avec le fait remboursement_des_envoi, ni qu\'il dépend de',
   '  la réception ou d\'un contrôle du retour ; si elle écrit avoir expédié les produits, écris « Nous vérifions votre envoi pour donner suite au remboursement',
   '  prévu. » et rien d\'autre sur ce remboursement ; avec le fait remboursement_au_retour, écris sa phrase exacte à la place ;',
+  '- code colis_revenu_non_dit : écris la phrase exacte du fait colis_revenu et cite-le ; retire « colis de retour », « votre retour » et toute vérification de la livraison, du suivi ou',
+  '  de la localisation : nous savons où est le colis ;',
   '- code perime_affirme : rien ne prouve que le produit est périmé ou sa date dépassée, ni le contraire ; écris seulement « vous nous signalez une date de péremption dépassée » ;',
   '- codes photo_deja_recue et description_deja_donnee : la cliente l\'a déjà envoyé ou écrit ; ne le redemande pas ;',
   '- code repond_partie : le juge du service a estimé que le modèle ne répondait qu\'à une partie du message ; nomme CHAQUE demande de la cliente,',
@@ -961,6 +967,9 @@ const RETOUR_AVIS = /\b(?:merci|remercions|remercie)\b[^.!?,;:]*\bretours?\b/g;
 const CONDITION = /\b(?:des que|des qu|une fois|lorsque?|quand|si|apres que|tant que)\b[^.!?,;:]*/g;
 const FUTUR_ANTERIEUR = /\b(?:aura|auront)\s+(?:\p{L}+\s+){0,2}?ete\b/gu;
 const DEMANDE_DE_RETOUR = /\b(?:recu|enregistre|note) votre demande de retour\b/g;
+// COLIS-REVENU-1231 : sa phrase, et rien qui la contredise (un retour fait par elle, une livraison encore à vérifier).
+const REVENU_CONTREDIT = /\bcolis de retour\b|\b(?:de|a) votre retour\b|\bvotre retour (?:est|a)\b|\b(?:verifi|recherch)\p{L}* [^.!?]{0,40}\b(?:localisation|livraison|acheminement|suivi)\b/u;
+const colisRevenuDit = (corps: string): boolean => /\bcolis est (?:bien )?revenu a notre entrepot\b/.test(plie(corps)) && !REVENU_CONTREDIT.test(plie(corps)) && !SUIVI_A_VERIFIER.test(plie(corps));
 export function etatsDuRetourDits(corps: string): { arrive: boolean; pasArrive: boolean } {
   const phrases = plie(corps).replace(ACCUSE_DU_MESSAGE, ' ').replace(DEMANDE_DE_RETOUR, ' ').replace(CONDITION, ' ').replace(FUTUR_ANTERIEUR, ' ').replace(RETOUR_AVIS, ' ').replace(RETOUR_DE_LA_CLIENTE, ' ').split(/(?<=[.!?…])\s+/).filter((p) => LIEU_DU_RETOUR.test(p));
   const sansNegation = phrases.map((p) => p.replace(DIT_PAS_ARRIVE, ' ')); // « n'a pas encore été réceptionné » n'est pas « été réceptionné »
@@ -1156,6 +1165,7 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   if ((dispo.has('commande_connue') || dispo.has('commande_identifiee')) && numeroDemande(lu)) regles.push('numero_deja_connu');
   regles.push(...redemandeDuDejaDonne(lu, dispo));
   if (c.logisticien !== true && demarcheDite(lu) && !(['ticket_relais', 'ticket_colis', 'ticket_preuve', 'attestation_jointe', 'justificatifs_joints'] as const).some((x) => dispo.has(x))) regles.push('ticket_non_ouvert');
+  if (dispo.has('colis_revenu') && !colisRevenuDit(lu)) regles.push('colis_revenu_non_dit');
   if (regles.length > 0) return non('filtre', regles);
   if (santeLue(corps) || sensibleBase(corps)) return non('sante');
   if (commercialLu(lu)) return non('commercial');
@@ -1164,12 +1174,12 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   let promesses = etaye('remboursement_annonce') ? plie(lu).replace(RAPPEL_REMBOURSEMENT, ' ') : lu;
   if (etaye('ticket_preuve')) promesses = plie(promesses).replace(PREUVES_TRANSMISES, ' '); // le ticket part avec cette réponse : ce n'est pas une promesse
   if (etaye('commande_remboursee')) promesses = plie(promesses).replace(REMBOURSEMENT_FAIT, ' ');
-  const retour = (['retour_en_route', 'retour_arrive', 'retours_partiels'] as const).find(etaye);
+  const retour = (['colis_revenu', 'retour_en_route', 'retour_arrive', 'retours_partiels'] as const).find(etaye);
   // État d'un retour : jamais dit sans son fait, jamais « arrivé » quand il est seulement en route, jamais « pas encore arrivé » quand il l'est.
-  if (retour !== undefined) promesses = plie(promesses).replace(REMBOURSEMENT_APRES_RETOUR, ' ');
+  if (retour !== undefined && retour !== 'colis_revenu') promesses = plie(promesses).replace(REMBOURSEMENT_APRES_RETOUR, ' ');
   const rapporte = c.logisticien === true || c.rapport === true;
   const dits = etatsDuRetourDits(rapporte ? sansRapportsDuLogisticien(lu) : lu);
-  if ((dits.arrive && retour !== 'retour_arrive' && retour !== 'retours_partiels') || (dits.pasArrive && retour !== 'retour_en_route' && retour !== 'retours_partiels')) return non('etat_non_etaye', ['etat_non_etaye', 'etat_recu']);
+  if ((dits.arrive && retour !== 'colis_revenu' && retour !== 'retour_arrive' && retour !== 'retours_partiels') || (dits.pasArrive && retour !== 'retour_en_route' && retour !== 'retours_partiels')) return non('etat_non_etaye', ['etat_non_etaye', 'etat_recu']);
   if (engagementLu(promesses)) return non('engagement');
   if (remboursementTranche(promesses)) return non('engagement', ['remboursement_tranche']);
   const pieceRecue = cites.has('piece_recue') && dispo.has('piece_recue');
@@ -1951,10 +1961,21 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     return 'ok';
   }
   // Elle choisit la réexpédition du colis revenu : son retour, et le remboursement qui le suivrait, ne sont pas sa question.
+  let revenu = false; // COLIS-REVENU-1231 : ni état « livré », ni attestation de non-réception, ni ticket pour un colis que nous avons
   if (n !== null && reexpedition === null && !faits.includes('commande_remboursee') && !faits.includes('remboursement_des_envoi') && o.retours !== undefined) {
     const etat = await o.retours(n).catch(() => { compter('redaction_retours_en_echec'); return null; });
     // Le relevé tarde : « pas encore arrivé » contredirait l'équipe, qui a écrit que le colis est revenu (947).
     if (etat === 'en_route' && equipeDitRevenu(d.echanges)) compter('redaction_retour_dit_par_l_equipe');
+    else if (etat === 'non_remis') {
+      revenu = true;
+      for (const x of ['commande_livree', 'commande_expediee'] as const) if (faits.includes(x)) faits.splice(faits.indexOf(x), 1);
+      const lues = [f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde];
+      if (equipeDitRevenu(d.echanges, ['Équipe : ', 'Service : '])) compter('redaction_colis_revenu_deja_dit');
+      else if (lues.some((x) => x != null && REVENU_EST_LA_REPONSE.has(x))) {
+        faits.push('colis_revenu');
+        compter('redaction_colis_revenu');
+      }
+    }
     else if (etat !== null) {
       faits.push(FAIT_DU_RETOUR[etat]);
       compter(`redaction_retour_${etat}`);
@@ -1977,7 +1998,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (d.envoi === true && !pieceRecue && !captureLue && d.entree.fil.messagesSortants === 0 && n !== null
     && relaisAChoisir(d.texte, [f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde], faits, d.entree.commandes[n])) faits.push('relais_a_choisir');
   // TICKET-SERVICE-1225 : le ticket que la réponse annonce ; l'appelant dit s'il a le droit de partir seul (réglages relus), sinon rien n'est annoncé.
-  const ticket = d.envoi === true && !annulee ? ticketDuService({
+  const ticket = d.envoi === true && !annulee && !revenu ? ticketDuService({
     entree: d.entree, numero: n, intentions: [f.intention, d.entree.A?.intention, d.entree.B?.intention], echanges: d.echanges, maintenant: o.maintenant ?? new Date(),
   }) : null;
   const ticketOuvert = ticket !== null && (await o.ticket?.(ticket)) === true;
@@ -1999,7 +2020,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde]
     .find((x): x is Intention => x != null && x !== f.intention);
   // DOCUMENTS-IA-1223 : colis indiqué livré mais non reçu, ou erreur sur les produits : le document attendu part avec la réponse (passage réel seulement).
-  const document = d.envoi === true && !annulee && !versUnRenvoi && !faits.includes('ticket_preuve') ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined && !suiteDuService(d.sortie.motif, d.echanges), raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
+  const document = d.envoi === true && !annulee && !versUnRenvoi && !revenu && !faits.includes('ticket_preuve') ? documentAJoindre(d.entree, f, n, { reprise: d.echanges !== undefined && !suiteDuService(d.sortie.motif, d.echanges), raison: (cause) => compter(`redaction_sans_document_${cause}`) }) : null;
   if (document !== null) {
     faits.push(document.code === 'T7' ? 'attestation_jointe' : 'justificatifs_joints');
     // Le paragraphe du code demande le n° s'il manque : le rédacteur ne le demande pas une seconde fois.
@@ -2017,7 +2038,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     && etatSansNumero(d.entree, d.commandeSeule.commande, [f.intention, deuxieme]) && etatRendable(d.commandeSeule.commande)
     && suiviSansReponse(d.commandeSeule.commande, d.texte, [d.echanges, d.lus?.echanges]) === null ? d.commandeSeule : null;
   if (seule !== null) compter('redaction_commande_seule');
-  const suivie = document === null && !faits.includes('choix_propose') && !annulee && n !== null && suiviJoignable(d.entree, f, deuxieme) ? d.entree.commandes[n]! : null;
+  const suivie = document === null && !revenu && !faits.includes('choix_propose') && !annulee && n !== null && suiviJoignable(d.entree, f, deuxieme) ? d.entree.commandes[n]! : null;
   const sansReponse = suivie === null ? null : suiviSansReponse(suivie, d.texte, [d.echanges, d.lus?.echanges]); // SUIVI-CONTREDIT-1230
   if (sansReponse !== null) compter(`redaction_suivi_retire_${sansReponse}`);
   const suivi = seule !== null || (suivie !== null && sansReponse === null);
@@ -2136,7 +2157,7 @@ const PROMESSE_DE_SUITE = /(?<!\p{L})(?<!vous\s)(?:nous|on|[ée]quipe)\s+(?:[^.!
 // PIECE-NON-LUE-1223 : pièce que l'IA n'a pas su ouvrir : une personne la regarde, quoi que dise le texte. Code posé par traiterRedaction, jamais montré au rédacteur.
 export const PIECE_A_REGARDER = 'piece_a_regarder';
 export const ETAT_RETIRE = 'etat_retire'; // SUIVI-CONTREDIT-1230 : posé par le code, la demande reste à l'équipe quoi qu'écrive l'IA
-const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['capture_relais_recue', 'choix_recu', 'retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER, ETAT_RETIRE]);
+const FAITS_A_SUIVRE: ReadonlySet<string> = new Set<string>(['capture_relais_recue', 'choix_recu', 'colis_revenu', 'retour_arrive', 'retours_partiels', 'remboursement_choisi', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'lien_partage', PIECE_A_REGARDER, ETAT_RETIRE]);
 // Répétition du 2026-12-23 (834) : une question posée à la cliente attend sa réponse, qui ramène la demande à l'équipe. La photo « que nous prenons en compte »
 // n'y promet aucun geste ; une adresse prise en compte, une vérification ou une étude en cours, si.
 const PIECE_PRISE_EN_COMPTE = /(?<!\p{L})(?:photos?|pi[èe]ces?(?: jointes?)?|documents?)(?!\p{L})[^.!?]{0,30}?,?\s+que nous prenons (?:bien )?en compte/giu;
@@ -2166,7 +2187,7 @@ export const annonceUneSuite = (l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCit
   l.gabarit !== null && (promesseDeSuite(suiviAJoindre(l) && l.intention === 'suivi_colis' ? sansVerificationSeule(l.gabarit) : l.gabarit) || (l.faitsCites ?? []).some((x) => FAITS_A_SUIVRE.has(x)));
 // ATTENTE-REPETEE-1225 (demandes 546, 853, 882) : notre dernier message était déjà une attente (« nous vérifions… ») et le nouveau n'apporte ni fait, ni question, ni
 // geste : la cliente n'apprend rien. Rien ne part, la demande reste à l'équipe avec sa réponse préparée.
-const FAITS_NOUVEAUX: ReadonlySet<string> = new Set<string>(['commande_expediee', 'commande_livree', 'commande_annulee', 'commande_colisee', 'commande_remboursee', 'retour_en_route', 'retour_arrive',
+const FAITS_NOUVEAUX: ReadonlySet<string> = new Set<string>(['commande_expediee', 'commande_livree', 'commande_annulee', 'commande_colisee', 'commande_remboursee', 'colis_revenu', 'retour_en_route', 'retour_arrive',
   'retours_partiels', 'remboursement_annonce', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi', 'remboursement_choisi', 'suivi_joint', 'attestation_jointe', 'justificatifs_joints', 'ticket_relais', 'ticket_colis', 'ticket_preuve', 'choix_recu', 'capture_relais_recue', 'casse_a_documenter', 'casse_photo_recue', 'fichier_non_recu']);
 export function attenteRepetee(l: Pick<LigneRedactionLue, 'gabarit' | 'faitsCites'>, echanges: string | undefined): boolean {
   const avant = dernierDeNotreCote(echanges);

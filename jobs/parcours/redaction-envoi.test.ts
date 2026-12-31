@@ -926,6 +926,35 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     }
   });
 
+  // COLIS-REVENU-1231 (1002) : « livré » chez le transporteur voulait dire livré à l'entrepôt ; la cliente lisait « nous vérifions » et l'équipe « voyez vos voisins ».
+  it('32 octies. colis revenu sans avoir été remis : la cliente l\'apprend, sans attestation ni état « livré » ; renvoyé par elle ou déjà dit : non', async () => {
+    const REVENU = 'Votre colis est revenu à notre entrepôt sans vous avoir été remis. Nous étudions votre demande de remboursement.';
+    const cas = async (p: { suivi?: string; annonce?: string; intention?: 'livre_non_recu' | 'facture'; texte?: string; prefixe?: Situation['prefixe'] } = {}) => {
+      const texte = p.texte ?? 'Bonjour, ma commande 28746 est indiquée livrée mais je n\'ai rien reçu. Où est mon colis ?';
+      return jouer({
+        ...QUAND, textes: [texte], sortie: { intention: p.intention ?? 'livre_non_recu' as const, numero: '28746', passages: [texte] }, redaction: redige(REVENU, { faits_cites: ['colis_revenu'] }),
+        prefixe: (m, fil, cliente) => { m.commandes.set('#28746', commande('#28746', cliente, { pays: 'FR' })); p.prefixe?.(m, fil, cliente); },
+        avant: async (hh) => {
+          for (const t of ['retours_futurlog', 'etats_futurlog', 'observations_colis']) await hh.sql.unsafe(`delete from ${t}`);
+          await hh.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#28746', ${JSON.stringify([{ etat: 'Livrée', codeEtat: 90, colis: [{ transporteur: 'CHR_13P', numeroSuivi: '10000001', etat: 'Livrée', codeEtat: 90, dateExpedition: null }] }])}::text::jsonb, now() - interval '9 days')`;
+          await hh.sql`insert into observations_colis (commande, etat, colise, premiere_vue, derniere_vue, etat_depuis, livree_vue_le) values ('#28746', 90, false, now() - interval '12 days', now() - interval '9 days', now() - interval '9 days', now() - interval '9 days')`;
+          await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, transporteur, numero_suivi, lignes, premiere_vue, vu_le) values ('#28746', now() - ${p.annonce ?? '10 days'}::interval, 215, 'Chronopost 13H', ${p.suivi ?? '10000001'}, '[]', now(), now())`;
+        },
+      });
+    };
+    const oui = await cas();
+    assert.match(faitsDonnes(oui), /- colis_revenu : /, JSON.stringify(oui.comptes));
+    assert.doesNotMatch(faitsDonnes(oui), /- (?:retour_|commande_livree|attestation_jointe|suivi_joint)/);
+    assert.deepEqual([oui.m.envoyes.length, oui.aTraiter], [1, 1], JSON.stringify([oui.comptes, oui.redactions]));
+    assert.ok(oui.m.envoyes[0]!.texte.includes(REVENU));
+    assert.doesNotMatch(oui.m.envoyes[0]!.texte, /attestation|comme livré/);
+    for (const [nom, p] of [['renvoyé par elle', { suivi: '20000002' }], ['remis puis renvoyé', { annonce: '2 days' }]] as const) {
+      const non = await cas(p);
+      assert.doesNotMatch(faitsDonnes(non), /- colis_revenu : /, nom);
+      assert.equal(non.m.envoyes.some((e) => e.texte.includes('revenu à notre entrepôt')), false, nom);
+    }
+  });
+
   // Le chemin de la demande 947 en production : refusée à la première lecture, relue une fois après la correction.
   it('32 quinquies. colis non retiré refusé au premier passage : la relecture envoie T181, une seule fois', async () => {
     const i = await jouer({

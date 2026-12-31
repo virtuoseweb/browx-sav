@@ -444,6 +444,12 @@ describe('ETAT-COMMANDE-1219 : état de la commande dans le brouillon', () => {
     assert.deepEqual([e('shopify_expedition:unfulfilled', 'futurlog_etat:inconnu'), e('shopify_expedition:fulfilled'), e('shopify_commande:sans_numero'), e()], ['non_expediee', 'expediee', 'inconnu', 'inconnu']);
     assert.deepEqual([e('shopify_annulee:oui', 'futurlog_etat:25'), e('shopify_remboursement:total', 'futurlog_etat:90'), e('shopify_remboursement:partiel', 'futurlog_etat:90')], ['annulee', 'remboursee', 'livree']);
   });
+  it('COLIS-REVENU-1231 (1002) : colis revenu à l\'entrepôt, jamais « livrée », même si l\'enquête d\'avant ne porte que l\'état 90', () => {
+    const e = (...f: string[]) => etatCommandeDesFaits(f);
+    assert.equal(e('futurlog_etat:90', 'futurlog_colis:90', 'futurlog_retour:revenu_non_remis'), 'revenue_entrepot');
+    assert.equal(e('shopify_remboursement:total', 'futurlog_retour:revenu_non_remis'), 'remboursee');
+    assert.match(systemeReponsePrete(), /revenue_entrepot : [^\n]*jamais[^\n]*voisins/);
+  });
   it('même code pour les réponses passées de l\'équipe (contexte du cas)', () => {
     const c = (commande: string) => etatCommandeDuContexte(`commande=${commande};expedition=-;transporteur=-;immobile=-;livree=-;message=premier;familles=-`);
     assert.deepEqual([c('e25'), c('e1'), c('e40'), c('e70'), c('e90'), c('e6'), c('annulee'), c('remboursee'), c('aucune'), c('non_lue'), etatCommandeDuContexte(null)],

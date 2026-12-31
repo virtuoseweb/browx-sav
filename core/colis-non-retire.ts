@@ -23,6 +23,22 @@ export function retourNonRetire(
   return r.numeroSuivi !== null && r.numeroSuivi.trim() !== '' && r.numeroSuivi === a.numeroSuivi && a.codeEtat !== LIVRE && MONDIAL_RELAY.test(r.transporteur ?? '');
 }
 
+// COLIS-REVENU-1231 (demande 1002) : même preuve, le colis étant arrivé à l'entrepôt. Le transporteur le dit alors parfois « livré » : livré chez nous. Le retour est dans ce cas
+// annoncé au plus tard ce jour-là ; annoncé après, le colis a pu être remis puis renvoyé : rien n'est dit. Un retour fait par la cliente porte un autre n°.
+const RETOUR_ARRIVE: readonly (number | null)[] = [215, 300];
+export function colisRevenuNonRemis(
+  retours: readonly { numeroSuivi: string | null; etatCode: number | null; annonceLe: Date }[],
+  expeditions: readonly { colis: readonly { numeroSuivi: string | null; codeEtat: number | null }[] }[],
+  livreeVueLe: Date | null,
+): boolean {
+  const aller = expeditions.flatMap((e) => e.colis);
+  if (retours.length !== 1 || aller.length !== 1) return false;
+  const [r, a] = [retours[0]!, aller[0]!];
+  if (!RETOUR_ARRIVE.includes(r.etatCode) || r.numeroSuivi === null || r.numeroSuivi.trim() === '' || r.numeroSuivi !== a.numeroSuivi) return false;
+  if (livreeVueLe === null) return a.codeEtat !== LIVRE;
+  return r.annonceLe.toISOString().slice(0, 10) <= livreeVueLe.toISOString().slice(0, 10);
+}
+
 // Tarifs de T181 : France seulement. Rien de déjà fait sur la commande, renvoi compris.
 export const commandeAReexpedier = (c: Pick<CommandeLue, 'annulee' | 'remboursement' | 'retourExistant' | 'articleRembourse' | 'pays' | 'renvoi' | 'emailIdentique'> | undefined): boolean =>
   c !== undefined && c.emailIdentique && c.pays === 'FR' && !c.annulee && !c.remboursement && !c.retourExistant && !c.articleRembourse && c.renvoi !== true;

@@ -3,6 +3,7 @@
 // Chaque ligne est reconstruite champ par champ depuis l'objet du connecteur (jamais une copie) : aucune donnée de cliente ne peut y entrer.
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { normaliserNumero } from '../connectors/futurlog.ts';
+import { colisRevenuNonRemis } from '../core/colis-non-retire.ts';
 import { normaliserSku } from '../core/sku.ts';
 import type { VarianteShopify } from '../connectors/shopify-variantes.ts';
 import type { RetourFuturlog } from '../connectors/futurlog.ts';
@@ -11,6 +12,7 @@ import type { LigneStockProduit } from '../core/stock-produit.ts';
 import { ecrireDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
 import { CLE_FICHES_CONNAISSANCE, ouvertDeValeur } from './connaissance-reglages.ts';
+import { observationsSuivies, requeteEtatsFuturlog } from './etats-futurlog.ts';
 import { garderLecture, lireLectureGardee } from './lectures-gardees.ts';
 import { curseurs, parametres } from './schema.ts';
 import { CLE_RELEVE_RETOURS, CLE_RELEVE_STOCKS, CLE_RELEVE_VARIANTES, retoursFuturlog, stocksFuturlog, variantesShopify } from './schema-logistique.ts';
@@ -257,6 +259,14 @@ export async function retoursDesCommandes(db: Pick<Db, 'select'>, numeros: reado
     if (deja === undefined) par.set(l.commande, [l]); else deja.push(l);
   }
   return par;
+}
+
+// COLIS-REVENU-1231 : colis revenu à l'entrepôt sans avoir été remis (core/colis-non-retire.ts). Un renvoi (`BIS`) compte comme un second colis : rien n'est dit.
+export async function colisRevenu(db: Pick<Db, 'select'>, commande: string): Promise<boolean> {
+  const retours = (await retoursDesCommandes(db, [commande])).get(commande) ?? [];
+  if (retours.length !== 1) return false;
+  const expeditions = (await requeteEtatsFuturlog(db, [commande])).flatMap((x) => x.expeditions);
+  return colisRevenuNonRemis(retours, expeditions, (await observationsSuivies(db, [commande]))[0]?.livreeVue ?? null);
 }
 
 // Titre Shopify d'une référence Futurlog, pour dire « Step 1 » et non « NOEMINNVOSTEP1 » (RETOUR-DETAIL-1228). Clé : référence normalisée ; inconnue : absente.
