@@ -38,13 +38,14 @@ const MOTS_MAX = 140;
 const DEMANDE = / (?:besoin|envo\w*|obtenir|recevoir|avoir|souhait\w*|voudr\w*|aimer\w*|pouvez|pourri\w*|peux|possible|svp|sil vous plait|s il vous plait|merci de|faut|refaire|reediter|retablir|etablir|mettez|mettre|corrig\w*|rectif\w*|pas (?:recu|trouve)|need|send|could|can you|please|not received|haven t received|necesit\w*|solicit\w*|quisiera|enviar\w*|no he recibido|brauch\w*|schicken|zukommen|bitte|vorrei|inviar\w*) /;
 const DEJA_LA = / (?:ci joint\w*|ci dessous|ci dessus|je (?:vous )?joins|en piece jointe|vous trouverez|attached|adjunt\w*|adjunto|anbei|incomprehension|exemplaires?|il est (?:note|ecrit|indique)|comme indique) /;
 
-export function lireDemandeDeFacture(texte: string, intentions: readonly (string | null | undefined)[]): FamilleFacture | null {
+const sansLesCommandes = (t: string, n: readonly string[]): string => n.reduce((x, c) => x.replaceAll(c, ' ').replaceAll(c.replace('#', ''), ' '), t);
+export function lireDemandeDeFacture(texte: string, intentions: readonly (string | null | undefined)[], ecrites: readonly string[] = []): FamilleFacture | null {
   if (intentions.length < 2 || !intentions.every((i) => i === 'facture') || EXEMPLE_NON_REMPLI.test(texte)) return null;
   const t = net(texte.replace(/adresse de livraison (?:reste )?inchang\w*/giu, ' '));
   if (t.trim().split(' ').length > MOTS_MAX || !DEMANDE.test(t) || DEJA_LA.test(t) || AUTRE.test(t) || lire(texte).signaux.size > 0) return null;
   if (AVOIR.test(t)) return CORRECTION.test(t.replace(AVOIR, ' ')) ? null : 'avoir';
   if (!FACTURE.test(t) || REMBOURSER.test(t)) return null;
-  return CORRECTION.test(t) || DONNEES.test(texte.replace(/#?\b(?:1[5-9]|2\d)\d{3}\b/g, ' ').replace(/(?<=\d)[ .-](?=\d)/g, '')) ? 'corrigee' : 'facture';
+  return CORRECTION.test(t) || DONNEES.test(sansLesCommandes(texte, ecrites).replace(/(?<=\d)[ .-](?=\d)/g, '')) ? 'corrigee' : 'facture';
 }
 
 // Son n° fiscal n'est pas le n° d'un autre colis (685) : retiré avant de chercher si elle parle d'une autre commande (core/commande-seule.ts indiceContraire).
@@ -53,12 +54,14 @@ export const sansNumeroFiscal = (t: string): string => t.replace(/(?<![A-Za-z0-9
 // Commandes dont les documents partent : écrites dans le message, retenue par les faits, lue sur la pièce, sinon la seule de l'adresse. Chacune relue dans Shopify avec l'adresse de
 // l'expéditrice ; l'envoi la relit encore (documentPourLAdresse). Une commande absente ou d'une autre adresse : rien pour aucune.
 // `non` : la raison, comptée par le passage (`redaction_facture_non_<raison>`).
-export function documentsAEnvoyer(d: { entree: Readonly<Entree>; texte: string; intentions: readonly (string | null | undefined)[]; ecrites: readonly string[]; retenue: string | null; seule: string | null }): DocumentsAEnvoyer | { non: string } {
+export function documentsAEnvoyer(d: { entree: Readonly<Entree>; texte: string; intentions: readonly (string | null | undefined)[]; ecrites: readonly string[]; retenue: string | null; seule: string | null; suite: boolean }): DocumentsAEnvoyer | { non: string } {
   const { entree: e } = d;
   if (!e.expediteur.authentifie || e.expediteur.replyToDifferent || e.A === null || e.B === null) return { non: 'expediteur' };
   if ([e.A, e.B].some((c) => c === null || c.intentionSeconde != null || c.signaux.length > 0 || c.instructionDetectee === true)) return { non: 'lecture' };
-  const famille = lireDemandeDeFacture(d.texte, d.intentions);
+  const famille = lireDemandeDeFacture(d.texte, d.intentions, d.ecrites);
   if (famille === null) return { non: 'demande' };
+  // Une correction ne se garde pas : après un premier échange, ou écrite en plusieurs messages, la facture refaite perdrait ce qu'elle a dit avant. L'équipe la refait.
+  if (famille !== 'avoir' && (d.suite || e.fil.messagesSortants > 0 || e.messages.length !== 1)) return { non: 'plusieurs_messages' };
   const commandes = [...new Set(d.ecrites.length > 0 ? d.ecrites : d.retenue !== null ? [d.retenue] : d.seule !== null ? [d.seule] : [])];
   if (commandes.length === 0 || commandes.length > (famille === 'facture' ? DOCUMENTS_MAX : 1) || !commandes.every((n) => /^#\d{4,7}$/.test(n))) return { non: commandes.length === 0 ? 'sans_commande' : 'commandes' };
   const connue = (n: string): boolean => n === d.seule || e.commandes[n]?.emailIdentique === true;
@@ -76,8 +79,8 @@ export function documentPourLAdresse(c: CommandeDocument | null, destinataire: s
 // Correction complète : ce que la cliente a écrit et qui n'a pas été relevé (n° fiscal, code postal) rend la demande à l'équipe, jamais une facture à moitié corrigée.
 export function correctionComplete(texte: string, c: CorrectionFacture, commandes: readonly string[]): boolean {
   if ([c.nom, c.societe, c.adresse, c.tva].every((v) => v == null || v.trim() === '')) return false;
-  let t = texte;
-  for (const n of commandes) t = t.replaceAll(n, ' ').replaceAll(n.slice(1), ' ');
+  const t = sansLesCommandes(texte, commandes);
+  if (/ (?:au nom d\w*|a nombre de|raison sociale|razon social|(?:ma|notre) societe|mon entreprise|mi empresa) /.test(net(t)) && !c.nom && !c.societe) return false;
   if ((/\b(?:n\.?\s?i\.?\s?f|c\.?i\.?f|tva|vat|iva|ust|siret|siren)\b/iu.test(t) && /\d{6,}|\b[a-z]?\d{7,8}[a-z]?\b/iu.test(t.replace(/(?<=\d)[ .](?=\d)/g, ''))) && !c.tva) return false;
   return !(/\b\d{5}\b(?!\s*€)/u.test(c.tva ? t.replaceAll(c.tva, ' ') : t) && !c.adresse);
 }

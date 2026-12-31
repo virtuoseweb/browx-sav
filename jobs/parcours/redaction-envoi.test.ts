@@ -1208,6 +1208,9 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.equal(non.m.envoyes.length, 0);
     assert.deepEqual(non.envois.map((x) => [x.statut, x.detail]), [['annule', 'redaction_facture']]);
     assert.ok(non.aTraiter >= 1);
+    // Sa première correction ne serait pas dans la seconde facture : deux messages, aucun document.
+    const deux = await jouer({ ...FACTURE, textes: [...textes, 'Et ajoutez mon numéro de TVA FR40303265045 sur la facture de la commande 28746 svp'], sortie, prefixe: avecDocument(), correction: { nom: '', societe: '', adresse: '', tva: 'FR40303265045' } });
+    assert.equal(deux.m.envoyes.some((e) => e.pieces.length > 0), false, JSON.stringify(deux.comptes));
   });
   it('45 quinquies. la commande relue porte une autre adresse, ou le sujet Facture est coupé : aucun document ne part', async () => {
     const autre = await jouer({ ...FACTURE, prefixe: avecDocument({}, 'quelquun@autre.test') });

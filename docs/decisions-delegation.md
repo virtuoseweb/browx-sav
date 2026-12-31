@@ -2463,9 +2463,11 @@ Demande de Simon : facture envoyée seule « si la commande est certaine et l'ad
   juge. Les informations corrigées sont relevées à l'envoi par l'IA, chaque valeur retrouvée dans le message ; elles ne sont jamais gardées. Relevé incomplet : `redaction_facture`, l'équipe. Douane, exonération, « toutes mes
   factures », facture future, facture jointe par la cliente : comme avant. Mesure : 11 messages reconnus sur 19 lus `facture`, aucun à tort ; porte : `mode_facture`.
 - **N° lu sur la pièce** (`NUMERO-SUR-PIECE-0101`, `core/numero-piece.ts`, 994) : aucun n° écrit ; l'IA choisit dans la liste fermée des commandes de l'adresse, ou aucune. La commande est relue et vaut un n° écrit pour la
-  rédaction, donc pour le ticket Futurlog. Mesure : 14 conversations sur 46 avec pièces, aucun n° leurre choisi.
+  rédaction, donc pour le ticket Futurlog. Mesure : 14 conversations sur 46 avec pièces, aucun n° leurre choisi ; une seule a pu être comparée à une commande déjà connue (juste).
 - **Renvois** (`RENVOI-NOTE-0101`) : rien n'est ouvert. Sur 28 réponses de Futurlog qui reconnaissent un litige ou une erreur, sans remboursement, 21 renvois existaient déjà, créés à la main et notés dans Shopify. Sans clic,
   l'exécuteur lit maintenant ces notes : un renvoi déjà noté rend la fiche à une personne, une lecture en échec la fait attendre.
-- Rejeu sans envoi du 2026-12-31 : 994 (commande lue sur la pièce), 991 (note de crédit) et 685 (NIF ajouté) préparés seuls. Chaque refus est compté `redaction_facture_non_<raison>`.
+- **Correction en un seul message** : une correction n'est pas gardée ; après un premier échange, ou écrite en plusieurs messages, la facture refaite perdrait la première. L'équipe la refait (`plusieurs_messages`).
+- Rejeu sans envoi du 2026-12-31 : factures de 991 (note de crédit) et 685 (NIF ajouté) planifiées, l'envoi s'arrêtant sur un message plus récent ; 994 : commande lue sur la pièce, réponse préparée, ticket non ouvert (tickets
+  non relus dans la copie). L'envoi du PDF et le ticket ne sont couverts que par les tests de parcours. Chaque refus est compté `redaction_facture_non_<raison>`.
 - **Partenariats** : rien ne change tant que Brow.X n'a pas fixé ses conditions.
 - `SUFFIXE_REPRISE` passe à `+reprise13`.
