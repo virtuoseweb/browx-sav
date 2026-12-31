@@ -1,7 +1,7 @@
 // CHOIX-CLIENTE-1225 : règle pure. Mutants visés : négation ignorée, question oubliée, deux solutions nommées, article deviné entre deux.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PROPOSITION_CHOIX, articleNomme, attenteChoisie, choixDeLaCliente, choixDeReexpedition, choixPropose, souhaitDeLaCliente } from './choix-cliente.ts';
+import { PROPOSITION_CHOIX, articleNomme, attenteChoisie, choixDeLaCliente, choixSeul, choixDeReexpedition, choixPropose, souhaitDeLaCliente } from './choix-cliente.ts';
 
 const LIGNES = [
   { titre: 'Noemi - Innovate Cysteamine Lash Lift - Step 1x2 - Duo Pack', sku: 'NOEMDUO1', quantite: 1 },
@@ -65,5 +65,20 @@ describe('CHOIX-ATTENTE-1230 (986) : produit en rupture, elle choisit d\'attendr
       [EQUIPE, 'J\'attends votre réponse'], [EQUIPE, 'J\'attends le remboursement'], [EQUIPE, 'J\'attends le réassort depuis trois semaines'], [EQUIPE, 'Je ne veux pas attendre le réassort'],
       [EQUIPE, 'Je préfère attendre, vous l\'aurez quand ?'], [EQUIPE, 'Plutôt que d\'attendre le réassort je préfère opter pour l\'autre gamme'], [EQUIPE, 'Merci, bonne journée'],
     ] as const) assert.equal(attenteChoisie(n, t), false, t);
+  });
+});
+
+// CHOIX-SEUL-1231 (demande 926)
+describe('elle ne dit que son choix : accusé à texte fixe', () => {
+  const N = 'Pourriez-vous nous indiquer si vous souhaitez le renvoi des produits manquants ou bien leur remboursement ?';
+  it('le choix, avec au plus sa raison', () => {
+    assert.equal(choixSeul(N, 'Plutôt un remboursement si possible, j\'ai trouvé les produits dans une autre boutique'), 'remboursement');
+    assert.equal(choixSeul(N, 'Bonjour, le renvoi du shampoing, merci'), 'renvoi');
+  });
+  it('une autre demande, une question, un doute, rien de proposé : l\'IA rédige, comme avant', () => {
+    for (const t of ['Le remboursement, et je voudrais aussi la facture', 'Un remboursement, sous quel délai', 'Le remboursement ?', 'Le renvoi à une autre adresse, 3 rue des Lilas', 'Pas de remboursement', 'Le renvoi ou le remboursement']) {
+      assert.equal(choixSeul(N, t), null, t);
+    }
+    assert.equal(choixSeul('Nous vérifions votre demande.', 'Un remboursement'), null);
   });
 });

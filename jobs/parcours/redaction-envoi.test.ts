@@ -16,7 +16,7 @@ import { envoisDuFil } from '../../store/db.ts';
 import { livraisonsAAnnoncer } from '../../store/livraison-annoncee.ts';
 import { marquerTraitee } from '../../store/traitement.ts';
 import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } from '../../store/remboursement-annonce.ts';
-import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, message, monde, passer, poser, regler } from './harnais.test.ts';
+import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, formulaire, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
 import type { SortieClassifieurSuite } from '../../core/suite.ts';
@@ -46,6 +46,7 @@ interface Situation {
   avant?: (h: BaseHarnais) => Promise<unknown>;
   // ESCALIER-REDACTION-1222 : messages d'avant posés dans le fil de la première demande (conversation reprise par l'équipe).
   prefixe?: (m: Monde, fil: string, cliente: string) => void;
+  formulaire?: true; // le message arrive par le formulaire de contact, au nom de la boutique
   piece?: Record<string, unknown>; // photo jointe au premier message ; codes rendus par la lecture des pièces
   sansPieceAuDebut?: boolean; // la photo n'arrive qu'avec la suite (`entre`)
   taillePiece?: number; // taille annoncée de cette photo (au-delà de TAILLE_MAX_OCTETS, elle n'est jamais ouverte)
@@ -87,6 +88,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       const fil = `e0c0de0000${String(n).padStart(2, '0')}0${i}0`;
       if (i === 0) s.prefixe?.(m, fil, `voie-c-envoi-${n}-${i}@exemple.test`);
       poser(m, { fil, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, id: `${fil}m1`, texte, objet: s.objet ?? 'Question', ...(s.piece === undefined || s.sansPieceAuDebut === true ? {} : { piecesJointes: true }), sortie: classement({ intention: 'autre_sav', passages: [texte.slice(0, 40)], ...s.sortie }) });
+      if (s.formulaire === true) m.fils.get(fil)!.messages.splice(-1, 1, formulaire({ id: `${fil}m1`, cliente: `voie-c-envoi-${n}-${i}@exemple.test`, date: new Date(), categorie: 'Autre demande', texte }));
       if (s.taillePiece !== undefined) m.fils.get(fil)!.messages.at(-1)!.pieces![0]!.taille = s.taillePiece;
     }
     await h.horloge.aller(creneauSuivant(new Date(), 11));
@@ -1167,6 +1169,14 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   });
   const renvois = async () => [...await h.sql`select commande, type, etat, position, lignes, simule from gestes`].map((x) => ({ ...x }));
 
+  // NOM-DU-FORMULAIRE-1231 (demande 977) : la réponse acceptée était annulée à l'envoi, « Brow.X » pris pour le nom de la cliente.
+  it('45 bis. message du formulaire (au nom de la boutique) : une réponse qui nomme la marque part ; le nom d\'une vraie expéditrice reste refusé', async () => {
+    const redaction = redige('Merci pour votre message. Les formations Brow.X sont présentées sur le site, et nous vérifions votre demande.');
+    const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, formulaire: true, redaction });
+    assert.deepEqual(i.envois.map((x) => [x.statut, x.detail]), [['envoye', null]], JSON.stringify([i.comptes, i.redactions]));
+    assert.match(i.m.envoyes[0]!.texte, /Les formations Brow\.X/);
+  });
+
   it('46. la proposition part avec la réponse ; elle choisit le renvoi : fiche de renvoi à confirmer pour l\'article nommé, rien d\'exécuté', async () => {
     const i = await jouer(choisir('Je préfère le renvoi des patchs, merci.'));
     assert.match(i.m.envoyes[0]!.texte, /le renvoi du produit concerné, ou son remboursement\. Que préférez-vous \?/);
@@ -1186,6 +1196,10 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     assert.deepEqual(await renvois(), []);
     const sans = await jouer(choisir('Le remboursement, merci.'));
     assert.equal(sans.comptes.choix_cliente_article_non_reconnu, 1, JSON.stringify(sans.comptes));
+    // CHOIX-SEUL-1231 (926) : texte fixe, sans rédacteur ni juge.
+    assert.equal(sans.comptes.redaction_choix_seul_remboursement, 1);
+    assert.match(sans.m.envoyes[1]!.texte, /Nous prenons bien en compte votre choix du remboursement, et nous étudions la suite de votre demande\./);
+    assert.equal(sans.appels.filter((x) => x === 'redaction').length, 1, 'une seule rédaction : celle de la proposition');
     assert.equal((await h.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n, 0);
     assert.ok(sans.aTraiter >= 1 || (await h.sql`select count(*)::int as n from decisions where motif = 'reponse_attente_suite_equipe'`)[0]!.n >= 1);
   });

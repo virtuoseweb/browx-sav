@@ -1553,6 +1553,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         // P3b (D-C10, lot L5) : premier message d'erreur de préparation avec de vraies pièces jointes : le routeur du texte ouvre la fiche de validation
         // (pieces_rattachees, n° retenu, aucune réponse) ; la décision est la sienne, A et B lus. Une personne juge les photos (G4).
         if (lue.motif === 'pieces_rattachees') return { type: 'decide', f, sortie: lue, entree: entreeLue, A, B, tokens };
+        // DEMARCHAGE-PRODUIT-1231 : l'offre d'un fournisseur avec sa photo ; la décision est celle du texte.
+        if (lue.motif === 'demarchage_sans_reponse') return { type: 'decide', f, sortie: lue, entree: entreeLue, A, B, tokens };
         // Consigne lue dans la pièce : la sortie du routeur (consigne_ia, urgence d'avant A et B) ; sinon piece_jointe_inattendue, avec la sous-raison
         // de la lecture s'il y en a une (veto_<code>).
         const sortie: Sortie = lue.motif === 'consigne_ia' ? { ...lue, urgente: sans.urgente } : {

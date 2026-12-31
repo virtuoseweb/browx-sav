@@ -22,7 +22,7 @@ import {
   FORMULES_CLOTURE, LANGUES_COMPRISES, langueDetectee, langueHorsListe, preuveDeLangue, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T9_NUMERO, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule, sujetProduitEcrit, SUJETS_PRODUIT, signalementLu, litigeLu, dommageEcrit,
+  offreDeProduitSeule, offreDeServiceSeule, sujetProduitEcrit, SUJETS_PRODUIT, signalementLu, litigeLu, dommageEcrit,
 } from './route/lexiques.ts';
 import type { Familles, LangueComprise } from './route/lexiques.ts';
 import {
@@ -628,11 +628,26 @@ const merciEtranger = (corps: string): boolean => {
   return MERCI_ETRANGER.test(t) && !DEMANDE_ETRANGERE.test(t);
 };
 export const MOTIF_MERCI = 'remerciement_apres_reponse';
+// REFUS-POLI-1231 (demande 930) : l'équipe a répondu à une proposition (partenariat, collaboration), elle remercie et la décline : rien à répondre. Échec fermé : A et B hors du SAV, un
+// remerciement ET un refus écrits, aucune condition, contre-proposition, commande ni demande. « Pas intéressée par l'avoir, je veux un remboursement » reste à l'équipe.
+const REFUS_POLI = /\b(?:(?:pas|plus) (?:du tout )?interes\w*|ne done(?:rons|rai) pas suite|(?:decline|declinons|decliner)|not interested)\b/;
+const APRES_UN_REFUS = /\b(?:mais|par contre|en revanche|cependant|toutefois|sauf|sinon|plutot|si vous|pouvez|pourriez|pouriez|peux|voudrais|voudrions|veux|voulons|aimerais|aimerions|souhaite(?:rais|rions)|besoin|faut|tarif\w*|prix|codes?|promo\w*|remises?|reduction\w*|convien\w*|manque\w*|probleme\w*|soucis?|atend\w*|atente|rembours\w*|com?mande?\w*|colis|livr\w*|factur\w*|avoir un|echang\w*|renvo\w*|suprim\w*|donees|desinscri\w*|but|however|instead|please|order|refund)\b/;
+const REFUS_MOTS_MAX = 90;
+function refusPoli(e: Pick<Entree, 'messages' | 'A' | 'B'>): boolean {
+  const horsSav = (c: Entree['A']): boolean => c !== null && (c.intention === 'hors_perimetre' || c.intention === 'sans_demande') && c.signaux.length === 0 && c.intentionSeconde == null && c.instructionDetectee !== true;
+  if (!horsSav(e.A) || !horsSav(e.B)) return false;
+  const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n').replace(/<?https?:\/\/\S+/g, ' '); // un « ? » d'adresse web (signature) n'est pas une question
+  if (/\?/.test(corps) || compterMots(corps) > REFUS_MOTS_MAX || e.messages.some((m) => plier(texteSousCitation(m.texte)) !== '')) return false;
+  const t = plier(corps.replace(/['’]/g, ' ')).replace(/\s+/g, ' ');
+  const L = lire(corps);
+  return REFUS_POLI.test(t) && /\b(?:merci|remerci\w*|thank\w*)\b/.test(t) && !APRES_UN_REFUS.test(t) && !L.remboursement && L.signaux.size === 0;
+}
 export function merciApresReponse(e: Pick<Entree, 'messages' | 'imagesEnLigneKo' | 'piecesJointes' | 'texteMasque' | 'A' | 'B'>): boolean {
   if (e.messages.length === 0 || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO) || e.texteMasque.trim() !== '') return false;
   const unAvis = e.A?.intention === 'sans_demande' || e.B?.intention === 'sans_demande';
   if (e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes })
     || (unAvis && !m.texte.includes('?') && plier(texteSousCitation(m.texte)) === '' && merciEtranger(stripQuoted(m.texte))))) return true;
+  if (refusPoli(e)) return true;
   if (e.A?.intention !== 'sans_demande' || e.B?.intention !== 'sans_demande') return false;
   if ([e.A, e.B].some((c) => c.signaux.length > 0 || c.intentionSeconde != null || c.instructionDetectee === true)) return false;
   const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n');
@@ -1034,6 +1049,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
     }
     // Garde de TOUTES les sorties du chemin texte (exception, clos, aucuneAction, envois, T9…) : le test porte sur la route du texte, jamais sur
     // routeAujourdhui (sinon une clôture « Merci » + photo passerait). Placée avant la garde de lecture : un seul motif final.
+    // DEMARCHAGE-PRODUIT-1231 (993) : la photo d'un fournisseur ne rend pas son offre à l'équipe ; le texte a passé toutes les gardes de `demarchage_sans_reponse` et rien ne part.
+    if (pieceInattendue && p.motif === 'demarchage_sans_reponse' && offreDeProduitSeule(e.messages.map((m) => m.texte).join('\n'))) pieceInattendue = false;
     if (pieceInattendue && diagPiece !== null) {
       pieceInattendue = false;
       pointRelaisAGarder = false;
@@ -1942,7 +1959,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (
     (intention === 'hors_perimetre' || intention === 'autre_sav') && e.expediteur.authentifie && !e.expediteur.replyToDifferent && !citationPresente && !aPiece &&
     numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 && e.numerosConnusBase.length === 0 && !livreNonRecu &&
-    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18)
+    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18) && !offreDeProduitSeule(texteT18)
   ) {
     const filNeuf = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
     const deja = e.fil.modeleDejaEnvoye;
@@ -2051,7 +2068,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // message, sans aucun n° (fort, faible, non ancré ou de la base), sans commande de l'expéditrice avant le message, sans famille, signal, sous-type ni
   // urgence, expéditeur authentifié : aucune réponse, rien pour l'équipe. Tout autre cas : la suite d'avant (T18, son exception demarchage_commercial).
   if (
-    intention === 'hors_perimetre' && offreDeServiceSeule(texteT18) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
+    intention === 'hors_perimetre' && (offreDeServiceSeule(texteT18) || offreDeProduitSeule(texteT18)) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
     nonAncres.length === 0 && e.numerosConnusBase.length === 0 && famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 &&
     sousType === null && e.expediteur.authentifie && !e.expediteur.replyToDifferent && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 &&
     e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification) && !clienteACommandeAvantLeMessage() && !urgenceR9(false)

@@ -2435,3 +2435,21 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
 - **Lecture changée par l'état de la commande** (`LECTURE-PAR-LES-FAITS-1230`, 979) : les deux lectures disent « rétractation », le routeur en fait une annulation parce que la commande n'est pas
   partie ; la rédaction y voyait un désaccord entre les lectures. Cette réécriture, tracée par le routeur, ne ferme plus ; tout autre écart ferme encore.
 - `SUFFIXE_REPRISE` passe à `+reprise11` : les demandes encore sans réponse sont relues une fois. `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés ; le libellé du fait `choix_recu` est élargi.
+
+## Cinq causes relevées après le passage du 31 décembre à 11 h 05 (2026-12-31, demandes 926, 930, 977, 993, 997)
+
+- **Nom du formulaire** (`NOM-DU-FORMULAIRE-1231`, 977) : un message du formulaire arrive au nom de la boutique. À l'envoi seulement, ce nom passait pour celui de la cliente : toute réponse qui nomme la
+  marque, déjà acceptée par la rédaction et le juge, était annulée (`redaction_rendu`). L'envoi suit maintenant la même règle que la rédaction. Le nom d'une vraie expéditrice reste refusé.
+- **Elle ne dit que son choix** (`CHOIX-SEUL-1231`, 926) : elle donnait la raison de son choix, et la réponse l'a rendue à l'envers. Quand l'équipe ou le
+  service a proposé le renvoi ou le remboursement et que la cliente ne dit que son choix, l'accusé est un texte fixe, sans rédacteur ni juge. Rien n'est accordé, la demande revient à l'équipe. Une question, une
+  autre demande, un doute ou plus de 25 mots : l'IA rédige, comme avant.
+- **Refus poli** (`REFUS-POLI-1231`, 930) : l'équipe a répondu à une proposition, la personne remercie et décline : `remerciement_apres_reponse`, rien à répondre. A et B doivent lire `hors_perimetre` ou
+  `sans_demande` ; une question, une pièce, une condition (« mais »), une demande ou un mot de commande : l'équipe. Un seul cas réel sur 1 739 messages relus.
+- **Offre d'un produit** (`DEMARCHAGE-PRODUIT-1231`, 126, 409, 696, 993) : un fournisseur inconnu présente son produit en anglais et demande s'il intéresse : `demarchage_sans_reponse`, sous toutes ses gardes, photo
+  comprise (la pièce n'est pas lue). Fabrication, marque blanche, distribution, catalogue, partenariat, salon, commande : l'équipe, comme avant (81, 82, 143, 154, 255, 543). Quatre messages reconnus sur 1 739.
+- **Usage d'un produit** (`USAGE-PRODUIT-1231`, 997) : la fiche du protocole PURE K dit que la teinture vient à la fin ; la réponse « vérifiait » tout. `SYSTEME_ENVOI` demande de dire d'abord ce que la base donne, puis
+  de nommer ce qui reste à vérifier. Mesure (vrai modèle, 8 essais avant et après) : la place de la teinture dite 5 fois contre 0 ; trois autres questions d'usage : 9 réponses acceptées sur 9 contre 6.
+- **Question avant achat** (`AVANT-ACHAT-1231`, vue au passage rejoué) : « si je commande aujourd'hui… » recevait « nous vérifions l'avancement de votre commande » et une demande de numéro. Cette phrase est
+  réservée à une commande déjà passée ; avant l'achat, la réponse dit que nous ne pouvons pas nous engager sur la date, puis
+  ce que la base donne sur la livraison. Mesure : texte faux 3 fois sur 7 avant ; après, 12 réponses justes sur 13 et une laissée à l'équipe ; commande déjà passée : inchangé (4 sur 4).
+- `SUFFIXE_REPRISE` passe à `+reprise12`. `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.

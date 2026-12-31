@@ -352,6 +352,21 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
       'Bonjour, je peux vous aider à augmenter vos ventes à la commission. Merci de votre retour.',
     ]) assert.notEqual(jouer(texte).motif, 'demarchage_sans_reponse', texte);
   });
+  // DEMARCHAGE-PRODUIT-1231 (126, 409, 696, 993) : un fournisseur inconnu présente son produit et demande s'il intéresse, avec ou sans photo.
+  it('offre d\'un produit par un fournisseur : aucune réponse, photo comprise ; fabrication, distribution, salon, commande : jamais ce silence', () => {
+    const jouer = (texte: string, pj = 0) => decider(null, { ...P18, entree: (e) => { e.piecesJointes = pj; }, ab: { ...P18.ab, langue: 'en' }, texte, passage: texte.slice(0, 30) });
+    const offre = 'Hello dear, may I ask if you are interested in trying a new serum? It is gentle and works in two weeks. I would like to share it with you.';
+    assert.equal(motifDe(jouer(offre)), 'aucune_action/-/demarchage_sans_reponse');
+    assert.equal(motifDe(jouer(offre, 1)), 'aucune_action/-/demarchage_sans_reponse', 'sa photo ne change rien');
+    for (const texte of [
+      'Hello, we are a manufacturer of lash serum. I would like to share our range with you. Are you interested in it?',
+      'Hello, I would like to share with you our balm, private label available. Are you interested in it?',
+      'Hello, I own a store and would like to share my project with you. Would you be interested in a distributor in Spain?',
+      'Hello, I would like to share with you a photo of my order, one item is broken. Do you want to know which one?',
+      'Hello, I would like to share with you the result on my clients. Are you interested in a video?',
+      'Hello, I would like to try your serum. Are you interested in sending me a sample?',
+    ]) for (const pj of [0, 1]) assert.notEqual(jouer(texte, pj).motif, 'demarchage_sans_reponse', texte);
+  });
   // Revue du lot 6 : la catégorie n'est qu'une déclaration. Sans mot de partenariat dans le message, ou avec une demande qui n'en est pas une
   // (formation, tarifs, achat en gros, candidature), la demande garde l'exception d'avant le lot ; une agence reste du démarchage.
   it('revue du lot 6 : catégorie Partenariat sans partenariat écrit, ou autre demande : exception d\'avant le lot', () => {
