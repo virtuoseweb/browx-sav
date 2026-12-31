@@ -2477,9 +2477,11 @@ Demande de Simon : facture envoyée seule « si la commande est certaine et l'ad
 - **Cause** : le transporteur disait « livré », mais livré à notre entrepôt : le colis n'avait jamais été remis. L'IA écrivait « nous vérifions la situation » ou « votre colis de retour » à une cliente qui n'a rien
   renvoyé, et la réponse préparée pour l'équipe parlait de voisins et de réclamation.
 - **Preuve** (`core/colis-non-retire.ts colisRevenuNonRemis`) : un seul retour, arrivé (215 ou 300), sous le n° de suivi de l'aller, un seul colis, aucun renvoi, et un retour annoncé au plus tard le jour où le colis est dit
-  livré. Lecture du 2026-12-31 : aucun des 48 retours au même n° n'avait été remis avant ; un colis remis puis renvoyé change de n°.
+  livré. Lecture du 2026-12-31 : 49 retours au même n° ; 1002 est le seul dont l'aller est à « livré », le jour même du retour. Sept portent une date de livraison antérieure au retour, dont trois antérieures à
+  l'expédition (dates peu fiables, toutes d'avant le 17 novembre) : la règle ne dit alors rien. Les colis livrés puis renvoyés par la cliente portent un autre n°.
 - **À la cliente** : le fait `colis_revenu` remplace `retour_arrive`. Le texte doit le dire (sinon il est réécrit, puis refusé : `colis_revenu_non_dit`) et nomme sa demande sans la trancher. Ni état « livré », ni attestation
-  de non-réception, ni ticket. Déjà dit dans la conversation : pas répété. La demande revient à l'équipe, qui choisit le remboursement ou le renvoi.
+  de non-réception, ni ticket. Déjà dit dans la conversation : pas répété.
+  Remboursement déjà promis, choisi ou expliqué par nous : `retour_arrive` reste donné, la suite annoncée n'est pas remise à l'étude. La demande revient à l'équipe, qui choisit le remboursement ou le renvoi.
 - **À l'équipe** : fait d'enquête `futurlog_retour:revenu_non_remis`, état `revenue_entrepot` dans la réponse préparée, qui prime sur « livrée ».
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés : la précision tient dans le fait, lu seulement pour un colis revenu (écrite dans la consigne du juge, elle faisait refuser un cas sans rapport, 1 accord
   sur 6 contre 6). Quatre cas ajoutés au banc du juge. T181 (réexpédition payante) reste réservé aux colis encore en route.

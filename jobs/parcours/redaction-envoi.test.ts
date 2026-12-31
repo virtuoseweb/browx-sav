@@ -927,7 +927,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   });
 
   // COLIS-REVENU-1231 (1002) : « livré » chez le transporteur voulait dire livré à l'entrepôt ; la cliente lisait « nous vérifions » et l'équipe « voyez vos voisins ».
-  it('32 octies. colis revenu sans avoir été remis : la cliente l\'apprend, sans attestation ni état « livré » ; renvoyé par elle ou déjà dit : non', async () => {
+  it('32 octies. colis revenu sans avoir été remis : la cliente l\'apprend, sans attestation ni état « livré » ; renvoyé par elle, déjà dit, remboursement déjà promis ou facture : non', async () => {
     const REVENU = 'Votre colis est revenu à notre entrepôt sans vous avoir été remis. Nous étudions votre demande de remboursement.';
     const cas = async (p: { suivi?: string; annonce?: string; intention?: 'livre_non_recu' | 'facture'; texte?: string; prefixe?: Situation['prefixe'] } = {}) => {
       const texte = p.texte ?? 'Bonjour, ma commande 28746 est indiquée livrée mais je n\'ai rien reçu. Où est mon colis ?';
@@ -952,6 +952,22 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       const non = await cas(p);
       assert.doesNotMatch(faitsDonnes(non), /- colis_revenu : /, nom);
       assert.equal(non.m.envoyes.some((e) => e.texte.includes('revenu à notre entrepôt')), false, nom);
+    }
+    const facture = await cas({ intention: 'facture', texte: 'Bonjour, pouvez-vous me dire si ma facture 28746 porte bien la TVA ? Merci.' });
+    assert.doesNotMatch(facture.requetes.join('\n'), /- colis_revenu : /, 'une facture : le colis n\'est pas sa question');
+    // Notre message d'avant : déjà dit, promesse de remboursement, ou « après le contrôle des produits » : la suite annoncée tient, elle n'est pas remise à l'étude.
+    const avant = (texte: string): Situation['prefixe'] => (m, fil, cliente) => {
+      conversation(PREMIER)(m, fil, cliente);
+      m.ecrireMessage(fil, { ...message({ id: `${fil}e1`, de: BOITE, date: new Date(Date.now() - 80_000_000), texte, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+    };
+    for (const [nom, notre, arrive] of [
+      ['déjà dit', 'Bonjour, votre colis est revenu à notre entrepôt. Myriam', false],
+      ['promesse', 'Bonjour, dès réception de votre colis, nous procéderons au remboursement total. Myriam', true],
+      ['suite expliquée', 'Bonjour, votre retour est bien enregistré, le colis n\'est pas encore arrivé à notre entrepôt. Le remboursement se fait après sa réception et le contrôle des produits. Myriam', true],
+    ] as const) {
+      const i = await cas({ suivi: 'S28746', texte: 'Bonjour, avez-vous des nouvelles de mon colis et de mon remboursement ?', prefixe: avant(notre) }); // n° du colis que Futurlog rend encore, à « livré »
+      assert.doesNotMatch(faitsDonnes(i), /- (?:colis_revenu|commande_livree|attestation_jointe|suivi_joint) : /, nom);
+      assert.equal(/- retour_arrive : /.test(faitsDonnes(i)), arrive, `${nom} ${JSON.stringify(i.comptes)}`);
     }
   });
 

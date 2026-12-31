@@ -400,6 +400,10 @@ export function etatDesRetours(retours: readonly { etatCode: number | null; anno
   return revenus === vus.length ? 'arrive' : revenus === 0 ? 'en_route' : 'partiel';
 }
 const FAIT_DU_RETOUR: Record<EtatRetours, FaitRedaction> = { en_route: 'retour_en_route', arrive: 'retour_arrive', partiel: 'retours_partiels', non_remis: 'colis_revenu' };
+// Remboursement déjà promis, choisi ou expliqué (« après le contrôle des produits ») : « nous étudions votre demande », écrit avec `colis_revenu`, le remettrait en cause.
+const REMBOURSEMENT_DEJA_DIT: ReadonlySet<string> = new Set<FaitRedaction>(['remboursement_annonce', 'remboursement_prevu', 'remboursement_au_retour', 'remboursement_choisi', 'choix_recu']);
+const suiteDejaExpliquee = (echanges: string | undefined): boolean => echanges !== undefined
+  && messagesDesEchanges(echanges).some((m) => !m.startsWith('Cliente : ') && plie(m).search(REMBOURSEMENT_APRES_RETOUR) !== -1);
 // Demandes où le colis revenu est la réponse : ailleurs (facture, question sur un produit), le fait n'est pas donné.
 const REVENU_EST_LA_REPONSE: ReadonlySet<string> = new Set(['suivi_colis', 'point_relais', 'livre_non_recu', 'suivi_retour', 'annulation', 'retractation', 'autre_sav']);
 
@@ -1970,7 +1974,10 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
       revenu = true;
       for (const x of ['commande_livree', 'commande_expediee'] as const) if (faits.includes(x)) faits.splice(faits.indexOf(x), 1);
       const lues = [f.intention, d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde];
-      if (equipeDitRevenu(d.echanges, ['Équipe : ', 'Service : '])) compter('redaction_colis_revenu_deja_dit');
+      if (faits.some((x) => REMBOURSEMENT_DEJA_DIT.has(x)) || suiteDejaExpliquee(d.echanges)) {
+        faits.push('retour_arrive');
+        compter('redaction_retour_arrive');
+      } else if (equipeDitRevenu(d.echanges, ['Équipe : ', 'Service : '])) compter('redaction_colis_revenu_deja_dit');
       else if (lues.some((x) => x != null && REVENU_EST_LA_REPONSE.has(x))) {
         faits.push('colis_revenu');
         compter('redaction_colis_revenu');
