@@ -124,7 +124,7 @@ import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions }
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, montantsDeCommande, obtenirJeton } from '../connectors/shopify.ts';
 import type { ConfigShopify } from '../connectors/shopify.ts';
-import { cleErreurLecture, estFormulaire, estRebond, estReponseAutomatique, hacherId } from '../eval/extract.ts';
+import { cleErreurLecture, estFormulaire, estRebond, estReponseAutomatique, hacherId, parserFormulaire } from '../eval/extract.ts';
 import { destinataireDe } from '../connectors/gmail-adresses.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, violationUnique, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
@@ -178,6 +178,14 @@ import type { ClassifyOptions } from '../core/classify.ts';
 import { obstacleAnnulationAuto } from '../store/annulation-auto.ts';
 import type { ObstacleAnnulation } from '../store/annulation-auto.ts';
 import { nomsDesFormules, stripQuoted } from '../core/anonymize.ts';
+import { correctionComplete, documentPourLAdresse, documentsDesFaits, paragrapheFacture } from '../core/facture-service.ts';
+import type { DocumentsAEnvoyer } from '../core/facture-service.ts';
+import { construireDocument } from '../core/facture.ts';
+import type { CommandeDocument, CorrectionFacture, ModeFactures } from '../core/facture.ts';
+import { lireCorrectionIa, MODELE_FACTURE_IA } from '../core/facture-ia.ts';
+import { dessinerDocument } from '../core/facture-pdf.ts';
+import { commandePourDocument } from '../connectors/shopify-facture.ts';
+import { modeFactures } from '../store/factures.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
 import { createHash } from 'node:crypto';
 
@@ -341,6 +349,9 @@ export interface OutilsEcriture {
   // F2, F3 : contenu d'une pièce validée, relu dans Gmail juste avant le ticket (attachments.get, GET seul, borné à `max` octets). Absent : la
   // pièce est illisible, aucun ticket.
   lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
+  // FACTURE-SERVICE-0101 : commande relue pour ses documents, et informations de facturation que la cliente écrit (IA, chaque valeur retrouvée dans son message). Absents : aucun document.
+  documentCommande?(commande: string): Promise<CommandeDocument | null>;
+  correctionFacture?(texte: string): Promise<CorrectionFacture | null>;
   horloge(): Date; // l'instant même, jamais celui du début du passage
   attendre(ms: number): Promise<void>; // attente d'un quota Gmail avant un nouvel essai d'envoi
 }
@@ -468,6 +479,7 @@ export interface DepotBaseAuto {
 // exception que rien n'a traitée. Position (`redaction_envoi`) et plafond du jour relus à chaque usage (illisibles : fermé) ; la ligne `redactions` relue par
 // son id à la planification et juste avant l'envoi.
 export interface DepotRedactionEnvoi {
+  modeFactures?(): Promise<ModeFactures>; // FACTURE-SERVICE-0101 : réglage `factures_mode`
   reglages(): Promise<{ ouvert: boolean; maxJour: number }>;
   relire(id: number): Promise<LigneRedactionLue | null>;
   // Ligne `REDACTION` (store/redaction-envoi.ts planifierLigneRedaction) : sous verrou, `plafond` au-delà du plafond du jour, null si déjà planifiée.
@@ -1653,6 +1665,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       compter('redaction_reponse_type_T181');
       return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: t.fichier, empreinteModele: t.empreinteModele, objet: null, corps: t.corps, pieces };
     }
+    // FACTURE-SERVICE-0101 : le PDF est refait maintenant, depuis la commande relue ; il ne part qu'à l'adresse de cette commande.
+    const factures = documentsDesFaits(r.faitsCites);
+    if (factures !== null) {
+      const doc = await documentsFacture(factures, l, message);
+      if (doc === null || typeof doc === 'string') return doc;
+      const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, nomEnTete(message), ...nomsDesFormules(texte)], null, paragrapheFacture(factures));
+      if (corps === null) return 'rendu';
+      return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces: [], documents: doc };
+    }
     // PRODUIT-MANQUANT-1228 : la réponse type active, lue à cet instant (l'équipe la modifie dans l'application), à la place du texte de l'IA.
     const type = estReponseType(r) ? reponseTypeDuDocument(r.faitsCites ?? []) : null;
     if (estReponseType(r) && type === null) return 'document';
@@ -1668,6 +1689,42 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       !estAnnonceLivraison(r) && !estComplement(r) && !estSuiteFuturlog(r) && reponseTardive(r, l.commande, o.outils.horloge().getTime() - message.date));
     if (corps === null) return 'rendu';
     return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces };
+  }
+
+  // PDF des documents demandés, ou le motif de l'annulation ; null : Shopify ou l'IA ne répond pas, la ligne attend le passage suivant. La correction n'est relevée qu'une fois par
+  // ligne dans ce passage (la ligne est relue après la traduction) et n'est gardée nulle part.
+  const corrections = new Map<number, CorrectionFacture | null>();
+  async function documentsFacture(d: DocumentsAEnvoyer, l: LigneDue, message: FilGmail['messages'][number]): Promise<NonNullable<Rendu['documents']> | string | null> {
+    if (o.outils.documentCommande === undefined || !reglagesOuverts(await o.depot.reglages('facture'))) return 'document';
+    const adresse = (estFormulaire(message) ? message.repondreA?.adresse ?? '' : message.de.adresse).trim();
+    const texte = stripQuoted(estFormulaire(message) ? parserFormulaire(message.texte)?.message ?? '' : message.texte);
+    let correction: CorrectionFacture | null = null;
+    try {
+      if (d.famille === 'corrigee') {
+        if (o.outils.correctionFacture === undefined) return 'document';
+        if (!corrections.has(l.id)) corrections.set(l.id, await o.outils.correctionFacture(texte));
+        correction = corrections.get(l.id)!;
+        if (correction === null || !correctionComplete(texte, correction, d.commandes)) return 'document';
+      }
+      const mode = await o.redaction?.modeFactures?.() ?? 'simple';
+      const documents: NonNullable<Rendu['documents']> = [];
+      for (const n of d.commandes) {
+        const c = await o.outils.documentCommande(n);
+        if (!documentPourLAdresse(c, adresse, d.famille)) return 'document';
+        for (const rang of d.famille === 'avoir' ? c.remboursements.map((_, i) => i + 1) : [undefined]) {
+          const doc = construireDocument(c, d.famille === 'avoir' ? 'avoir' : 'facture', { correction, mode, ...(rang === undefined ? {} : { rang }), maintenant: o.outils.horloge() });
+          documents.push({ nom: doc.nomFichier, type: 'application/pdf', contenu: await dessinerDocument(doc) });
+        }
+      }
+      compter(`facture_service_${d.famille}`);
+      return documents;
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      corrections.delete(l.id);
+      compter('facture_service_en_echec');
+      journal(`fil ${hacherId(l.filId)} : facture en échec (${cleErreurLecture(e)})`);
+      return null; // reste planifie
+    }
   }
 
   // LANGUE-CLIENTE-1230 : texte traduit de cette ligne, ou null (en français). L'appel d'IA dure : 'relire' reprend la ligne entière (fil, destinataire, suivi, réglages) et le résultat,
@@ -1907,7 +1964,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       // Texte actif relu à l'instant : un marqueur « à personnaliser » remis depuis la planification n'est jamais envoyé (rendu:a_personnaliser).
       refuserAPersonnaliser(rendu);
-      pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
+      pieces = [...rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) })), ...(rendu.documents ?? [])];
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
       return annuler(`rendu:${e.detail}`);
@@ -4271,6 +4328,7 @@ export function depotRedactionEnvoiReel(db: Db): DepotRedactionEnvoi {
   return {
     reglages: () => reglagesRedactionEnvoi(db),
     relire: (id) => lireRedactionParId(db, id),
+    modeFactures: () => modeFactures(db),
     planifier: (l, plafondJour, code, relues) => planifierLigneRedaction(db, l, plafondJour, new Date(), code, relues),
   };
 }
@@ -4355,6 +4413,10 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
         const c = await commandeParNom(a.shopify, jeton, commande);
         return c === null ? null : commandeRelueDe(c);
       },
+      async documentCommande(commande) {
+        jeton ??= (await obtenirJeton(a.shopify)).jeton;
+        return commandePourDocument(a.shopify, jeton, commande);
+      },
       suivi: lecteurSuivi(() => lireExpeditions(a.futurlog, new Date(Date.now() - FENETRE_JOURS * JOUR_MS))),
       creerTicket: (d) => creerTicket(a.futurlog, d),
       repondreTicket: (ticket, message, pieces) => repondreTicket(a.futurlog, ticket, message, pieces),
@@ -4362,6 +4424,16 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
       horloge: () => new Date(),
       attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
+  };
+}
+
+// FACTURE-SERVICE-0101 : informations de facturation relevées dans le message, chaque valeur retrouvée telle quelle par le code (core/facture-ia.ts). Budget atteint ou lecture en échec : null.
+export function correctionFactureReelle(db: Db, client: ClientEnquete, passageId: number): NonNullable<OutilsEcriture['correctionFacture']> {
+  return async (texte) => {
+    if ((await lireCouts(db, new Date())).etat === 'atteint') return null;
+    const r = await lireCorrectionIa(client, texte);
+    await enregistrerAppel(db, { usage: 'enquete', modele: MODELE_FACTURE_IA, jetons: r.usage, passageId }).catch(() => false);
+    return r.issue === 'ok' ? r.correction : null;
   };
 }
 
@@ -4401,7 +4473,7 @@ export async function ecritureSurConnecteurs(
     campagnes: depotReclamationsCampagneReel(db, passage.passageId, passage.versionRouteur),
     ticketsManuels: db,
     ...(passage.uneConversation === true ? {} : { annulationSansClic: annulationSansClicReelle(db, reponseBase ?? null, passage.passageId) }),
-    outils: c.ecriture,
+    outils: { ...c.ecriture, ...(c.ecriture.documentCommande === undefined || reponseBase == null ? {} : { correctionFacture: correctionFactureReelle(db, reponseBase, passage.passageId) }) },
   });
 }
 

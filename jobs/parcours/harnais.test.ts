@@ -11,6 +11,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import postgres from 'postgres';
+import type { CommandeDocument } from '../../core/facture.ts';
 import type { CommandeGeste, ResultatAnnulation, RemboursementRelu } from '../../connectors/shopify-ecriture.ts';
 import type { LectureMontants } from '../../core/remboursement.ts';
 import type { CommandeShopify } from '../../connectors/shopify.ts';
@@ -260,6 +261,7 @@ export interface Scenario {
 }
 
 export interface Monde {
+  documents: Map<string, CommandeDocument>; // FACTURE-SERVICE-0101 : commandes telles que la facture les lit dans Shopify
   deps: DepsPassage;
   violations: string[];
   journalAppels: AppelJournal[];
@@ -335,6 +337,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
   const journalAppels: AppelJournal[] = [];
   const fils = new Map<string, FilGmail>();
   const commandes = new Map<string, CommandeShopify>();
+  const documents = new Map<string, CommandeDocument>();
   const expeditions: ExpeditionFuturlog[] = [];
   const etatErreurs: { valeur: ReadonlySet<string> | null } = { valeur: null };
   const envoyes: DemandeEnvoi[] = [];
@@ -466,6 +469,10 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       const o = octets.get(`${messageId}/${attachmentId}`);
       if (o === undefined) throw new Error(`harnais : pièce inconnue ${messageId}`);
       return o;
+    },
+    async documentCommande(commande) {
+      noter('documentCommande', commande);
+      return documents.get(commande) ?? null;
     },
     async commandeShopify(commande) {
       noter('commandeShopify', commande);
@@ -612,7 +619,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     resume: () => {},
   };
   return {
-    deps, violations, journalAppels, fils, commandes, expeditions,
+    deps, violations, journalAppels, fils, commandes, documents, expeditions,
     get erreursCommandes() { return etatErreurs.valeur; }, set erreursCommandes(v) { etatErreurs.valeur = v; },
     envoyes, tickets, relancesFuturlog, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [], pannes, octets,
     // Un message qui porte une pièce la décrit comme Gmail (une partie `1`, image/jpeg, identifiant de pièce propre au message) et en sert les octets ;

@@ -30,6 +30,7 @@ import { articleNomme, attenteChoisie, choixDeLaCliente, choixSeul, choixDeReexp
 import type { Choix, ChoixRecu } from './choix-cliente.ts';
 import { lire } from './route/lexiques.ts';
 import { numerosEcrits } from './route/numero.ts';
+import { GABARIT_FACTURE, documentsAEnvoyer, documentsDesFaits, faitsDesDocuments } from './facture-service.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
 import { captureRelaisDemandee, captureSeule, dernierDeNotreCote, enPointMondialRelay, renvoiParRelaisPropose, ticketDuService } from './ticket-service.ts';
 import type { TicketService } from './ticket-service.ts';
@@ -224,6 +225,11 @@ export function commandeDeLaConversation(entree: Readonly<Entree>, numerosAvant:
     if (entree.autresCommandes.some((a) => a.etat !== 6 && (a.creeeIlYaJours === null || a.creeeIlYaJours <= age))) return null;
   }
   return { numero, source };
+}
+// NUMERO-SUR-PIECE-0101 : même exigence qu'un n° écrit dans le message : la commande relue porte l'adresse de l'expéditrice authentifiée.
+export function commandeDeLaPiece(entree: Readonly<Entree>, numero: string | undefined): { numero: string; source: 'piece' } | null {
+  const c = numero === undefined ? undefined : entree.commandes[numero];
+  return c === undefined || c.emailIdentique !== true || entree.expediteur.authentifie !== true || entree.expediteur.replyToDifferent !== false ? null : { numero: numero!, source: 'piece' };
 }
 // Faits de la voie C, commande de la conversation posée quand le routeur n'en a retenu aucune (ou un n° faible, le même). Un refus du routeur reste un refus :
 // identité infirmée, n° douteux (R5, R6), autre n° retenu. Sauf « n° probable non ancré » : seul n° écrit, et sa commande porte l'adresse de l'expéditrice.
@@ -1672,6 +1678,7 @@ export interface DemandeTraitement {
   numerosAvant?: readonly string[]; // COMMANDE-CONVERSATION-1223 : n° de commande écrits plus haut dans le fil (jobs/entree.ts numerosDesEchanges)
   // ETAT-SANS-NUMERO-1225 : seule commande de l'adresse, relue pour l'état seul (jobs/passage.ts) ; `ailleurs` : son message parle d'une autre, son n° peut être demandé.
   commandeSeule?: CommandeSeule | 'ailleurs';
+  commandePiece?: string; // NUMERO-SUR-PIECE-0101 : sa commande, reconnue par l'IA sur la pièce jointe parmi celles de son adresse (core/numero-piece.ts), déjà relue dans `entree`
   suiviReconnu?: boolean; // SUIVI-RECONNU-1230 : le n° de suivi qu'elle écrit est celui d'un colis d'une seule commande (jobs/identite.ts commandeDuSuivi)
   // ESCALIER-REDACTION-1222 : texte propre à une conversation (il lit ce que l'équipe a écrit) : jamais appris comme modèle réutilisable.
   sansApprentissage?: boolean;
@@ -1824,7 +1831,7 @@ export async function redigerSuiteFuturlog(depot: DepotRedaction, client: Client
 // UNE-REPONSE-PAR-DEMANDE-1229 : états que la réponse de Futurlog dit elle-même ; remis en plus, le rédacteur les recopiait et taisait la nouvelle.
 const ETATS_DITS_PAR_LE_LOGISTICIEN: ReadonlySet<string> = new Set<FaitRedaction>(['commande_en_preparation', 'commande_colisee']);
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
-export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; choix?: (c: ChoixRecu) => void; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null>; nonRetire?: (numero: string) => Promise<boolean>; ticket?: (t: TicketService) => Promise<boolean>; maintenant?: Date } = {}): Promise<IssueRedaction | null> {
+export async function traiterRedaction(depot: DepotRedaction, client: ClientEnquete, d: DemandeTraitement, c: CompteurRedaction, compter: (cle: string) => void, o: { delaiMs?: number; repondu?: (code: string) => void; choix?: (c: ChoixRecu) => void; factures?: boolean; commandeAncree?: (numero: string) => void; retours?: (numero: string) => Promise<EtatRetours | null>; nonRetire?: (numero: string) => Promise<boolean>; ticket?: (t: TicketService) => Promise<boolean>; maintenant?: Date } = {}): Promise<IssueRedaction | null> {
   if (d.entree.contexte.spamAncien === true) { // SPAM-REMONTE-1223 : à l'équipe, réponse préparée ; rien ne part seul
     compter('redaction_non_tentee_spam_ancien');
     return null;
@@ -1876,7 +1883,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   }
   // COMMANDE-CONVERSATION-1223 (passage réel seulement) : la commande écrite dans la conversation porte les faits, l'envoi et le suivi.
   const lus = sortie.diagnostic.reprise!;
-  const ecrite = d.envoi === true ? commandeDeLaConversation(d.entree, d.numerosAvant) : null;
+  const ecrite = d.envoi === true ? commandeDeLaConversation(d.entree, d.numerosAvant) ?? commandeDeLaPiece(d.entree, d.commandePiece) : null;
   const f = ancrerCommandeEcrite(lus, ecrite?.numero ?? null);
   if (f !== lus) {
     compter(`redaction_commande_ancree_${ecrite!.source}`);
@@ -1896,6 +1903,15 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   if (absent !== null) {
     faits.push(absent);
     compter(`redaction_${absent}`);
+  }
+  // FACTURE-SERVICE-0101 : sa facture, refaite s'il le faut, ou la note de crédit d'un remboursement : texte et document du code, ni rédacteur ni juge. L'envoi relit tout.
+  if (d.envoi === true && o.factures === true && absent === null && !versUnRenvoi && !levees.some((l) => ['mixte', 'plainte', 'menace', 'litige', 'geste_commercial', 'urgence'].includes(l))) {
+    const docs = documentsAEnvoyer({ entree: d.entree, texte: d.texte, intentions: [d.entree.A?.intention, d.entree.B?.intention], ecrites: numerosEcrits(d.texte), retenue: ancree(f), seule: d.commandeSeule === undefined || d.commandeSeule === 'ailleurs' ? null : d.commandeSeule.numero });
+    if (docs !== null) {
+      compter(`redaction_facture_${docs.famille}`);
+      await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'information', gabarit: GABARIT_FACTURE, juge: null, jugeCodes: [], faitsCites: faitsDesDocuments(docs) }, null);
+      return 'ok';
+    }
   }
   // SUIVI-RECONNU-1230 (dossier 965) : elle donnait son n° de suivi, le service avait retrouvé la commande et lui en demandait quand même le n°. Même fait, même
   // réserve : rien n'est dit de cette commande (l'adresse n'est pas la sienne, et elle connaît le suivi mieux que Futurlog, en retard sur un retour).
@@ -2243,10 +2259,11 @@ export function remplacable(ancienne: Pick<LigneRedactionLue, 'versionOmbre' | '
 }
 export const codeRedactionDe = (l: Pick<LigneRedactionLue, 'id' | 'versionOmbre'>): string => estRedactionDeReprise(l) || estAnnonceLivraison(l) || estComplement(l) ? `${CODE_REDACTION}:${l.id}` : CODE_REDACTION;
 export const estCodeRedaction = (code: string): boolean => code === CODE_REDACTION || code.startsWith(`${CODE_REDACTION}:`);
-export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'>): string | null {
+export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit' | 'versionOmbre'> & { faitsCites?: readonly string[] | null }): string | null {
   if (estAnnonceLivraison(l) && l.issue === 'ok' && l.gabarit === GABARIT_LIVRAISON) return null; // texte fixe : rien à juger
   if (estComplement(l) && l.issue === 'ok' && l.gabarit === GABARIT_COMPLEMENT) return null;
   if ((estReponseType(l) || l.gabarit === GABARIT_NON_RETIRE || l.gabarit === GABARIT_PIECES_RECUES || Object.values(GABARITS_CHOIX).includes(l.gabarit ?? '')) && l.issue === 'ok') return null; // texte fixe : rien à juger
+  if (l.issue === 'ok' && l.gabarit === GABARIT_FACTURE && documentsDesFaits(l.faitsCites) !== null) return null; // FACTURE-SERVICE-0101 : texte fixe
   if (l.issue !== 'ok') return `issue_${l.issue}`;
   if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
   if (l.gabarit === null) return 'sans_gabarit';
