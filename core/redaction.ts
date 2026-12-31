@@ -1907,7 +1907,9 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // FACTURE-SERVICE-0101 : sa facture, refaite s'il le faut, ou la note de crédit d'un remboursement : texte et document du code, ni rédacteur ni juge. L'envoi relit tout.
   if (d.envoi === true && o.factures === true && absent === null && !versUnRenvoi && !levees.some((l) => ['mixte', 'plainte', 'menace', 'litige', 'geste_commercial', 'urgence'].includes(l))) {
     const docs = documentsAEnvoyer({ entree: d.entree, texte: d.texte, intentions: [d.entree.A?.intention, d.entree.B?.intention], ecrites: numerosEcrits(d.texte), retenue: ancree(f), seule: d.commandeSeule === undefined || d.commandeSeule === 'ailleurs' ? null : d.commandeSeule.numero });
-    if (docs !== null) {
+    if ('non' in docs) {
+      if (d.entree.A?.intention === 'facture' && d.entree.B?.intention === 'facture') compter(`redaction_facture_non_${docs.non}`);
+    } else {
       compter(`redaction_facture_${docs.famille}`);
       await depot.deposer({ simulation: d.simulation, intention: f.intention, issue: 'ok', regles: [], acte: 'information', gabarit: GABARIT_FACTURE, juge: null, jugeCodes: [], faitsCites: faitsDesDocuments(docs) }, null);
       return 'ok';

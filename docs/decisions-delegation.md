@@ -2466,5 +2466,6 @@ Demande de Simon : facture envoyée seule « si la commande est certaine et l'ad
   rédaction, donc pour le ticket Futurlog. Mesure : 14 conversations sur 46 avec pièces, aucun n° leurre choisi.
 - **Renvois** (`RENVOI-NOTE-0101`) : rien n'est ouvert. Sur 28 réponses de Futurlog qui reconnaissent un litige ou une erreur, sans remboursement, 21 renvois existaient déjà, créés à la main et notés dans Shopify. Sans clic,
   l'exécuteur lit maintenant ces notes : un renvoi déjà noté rend la fiche à une personne, une lecture en échec la fait attendre.
+- Rejeu sans envoi du 2026-12-31 : 994 (commande lue sur la pièce), 991 (note de crédit) et 685 (NIF ajouté) préparés seuls. Chaque refus est compté `redaction_facture_non_<raison>`.
 - **Partenariats** : rien ne change tant que Brow.X n'a pas fixé ses conditions.
 - `SUFFIXE_REPRISE` passe à `+reprise13`.

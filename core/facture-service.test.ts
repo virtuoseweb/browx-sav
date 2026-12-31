@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { correctionComplete, documentPourLAdresse, documentsAEnvoyer, documentsDesFaits, faitsDesDocuments, lireDemandeDeFacture, paragrapheFacture } from './facture-service.ts';
+import { correctionComplete, documentPourLAdresse, documentsAEnvoyer, documentsDesFaits, faitsDesDocuments, lireDemandeDeFacture, paragrapheFacture, sansNumeroFiscal } from './facture-service.ts';
 import type { CommandeDocument } from './facture.ts';
 import type { Entree } from './route/types.ts';
 
@@ -30,19 +30,26 @@ describe('la commande', () => {
     assert.deepEqual(de({ ecrites: [], seule: '#19125' }), { famille: 'facture', commandes: ['#19125'] });
   });
   it('aucune commande, une autre adresse, une seule inconnue parmi plusieurs, expéditrice non sûre, seconde demande : rien', () => {
-    assert.equal(de({ ecrites: [] }), null);
-    assert.equal(de({ ecrites: ['#19124'] }), null);
-    assert.equal(de({ ecrites: ['#19123', '#19124'] }), null);
-    assert.equal(de({ entree: entree({ expediteur: { authentifie: false, replyToDifferent: false } }) }), null);
-    assert.equal(de({ entree: entree({ expediteur: { authentifie: true, replyToDifferent: true } }) }), null);
-    assert.equal(de({ entree: entree({ A: { ...lecture, intentionSeconde: 'suivi_colis' } }) }), null);
-    assert.equal(de({ texte: 'Un justificatif de remboursement svp' }), null, 'commande jamais remboursée');
+    assert.deepEqual(de({ ecrites: [] }), { non: 'sans_commande' });
+    assert.deepEqual(de({ ecrites: ['#19124'] }), { non: 'autre_adresse' });
+    assert.deepEqual(de({ ecrites: ['#19123', '#19124'] }), { non: 'autre_adresse' });
+    assert.deepEqual(de({ entree: entree({ expediteur: { authentifie: false, replyToDifferent: false } }) }), { non: 'expediteur' });
+    assert.deepEqual(de({ entree: entree({ expediteur: { authentifie: true, replyToDifferent: true } }) }), { non: 'expediteur' });
+    assert.deepEqual(de({ entree: entree({ A: { ...lecture, intentionSeconde: 'suivi_colis' } }) }), { non: 'lecture' });
+    assert.deepEqual(de({ texte: 'Un justificatif de remboursement svp' }), { non: 'jamais_remboursee' });
   });
   it('les faits gardés rendent la même chose, sans aucune donnée', () => {
     const d = { famille: 'corrigee' as const, commandes: ['#19123'] };
     assert.deepEqual(documentsDesFaits(faitsDesDocuments(d)), d);
     assert.ok(faitsDesDocuments({ famille: 'facture', commandes: ['#1', '#2', '#3', '#4', '#5'].map((x) => `#1912${x[1]}`) }).length <= 6);
     assert.equal(documentsDesFaits(['commande_identifiee']), null);
+  });
+});
+
+describe('sansNumeroFiscal', () => {
+  it('retire un n° fiscal, garde un n° de commande', () => {
+    for (const t of ['12345678Z', 'B12345678', 'FR12 345 678 901', '123 456 789 00012']) assert.equal(sansNumeroFiscal(`NIF ${t} gracias`).replace(/ +/g, ' '), 'NIF gracias', t);
+    assert.equal(sansNumeroFiscal('pedido 19123, 28001'), 'pedido 19123, 28001');
   });
 });
 

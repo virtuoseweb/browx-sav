@@ -92,6 +92,7 @@ import { faitDeSuivi } from '../core/suivi-transporteur.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil, MODELE_PIECES, MODELE_PIECES_RECOURS, TAILLE_MAX_OCTETS, trierPieces } from '../core/lecture-pieces.ts';
+import { sansNumeroFiscal } from '../core/facture-service.ts';
 import { COMMANDES_PROPOSEES_MAX, commandeDesPieces, lireNumeroSurPiece } from '../core/numero-piece.ts';
 import type { LectureNumero } from '../core/numero-piece.ts';
 import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
@@ -1119,7 +1120,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const commande = (await lire(f, [numero], lectures)).commandes[numero];
       if (commande === undefined) return null;
       const creeeLe = e.autresCommandes.find((a) => a.numero === numero)?.creeeLe ?? null;
-      if (indiceContraire(`${f.objet}\n${ditParLaCliente(echanges)}\n${texteUnite(f)}`, [f.demandeur, p.boite], commande, creeeLe)) {
+      const ecrit = `${f.objet}\n${ditParLaCliente(echanges)}\n${texteUnite(f)}`;
+      if (indiceContraire(e.A?.intention === 'facture' && e.B?.intention === 'facture' ? sansNumeroFiscal(ecrit) : ecrit, [f.demandeur, p.boite], commande, creeeLe)) {
         compter('redaction_commande_seule_indice_contraire');
         return 'ailleurs';
       }

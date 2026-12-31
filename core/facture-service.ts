@@ -47,19 +47,23 @@ export function lireDemandeDeFacture(texte: string, intentions: readonly (string
   return CORRECTION.test(t) || DONNEES.test(texte.replace(/#?\b(?:1[5-9]|2\d)\d{3}\b/g, ' ').replace(/(?<=\d)[ .-](?=\d)/g, '')) ? 'corrigee' : 'facture';
 }
 
+// Son n° fiscal n'est pas le n° d'un autre colis (685) : retiré avant de chercher si elle parle d'une autre commande (core/commande-seule.ts indiceContraire).
+export const sansNumeroFiscal = (t: string): string => t.replace(/(?<![A-Za-z0-9])(?:[A-Za-z]{2}[ -]?)?(?:[A-Za-z]-?)?\d(?:[ .-]?\d){6,13}-?[A-Za-z]?(?![A-Za-z0-9])/g, ' ');
+
 // Commandes dont les documents partent : écrites dans le message, retenue par les faits, lue sur la pièce, sinon la seule de l'adresse. Chacune relue dans Shopify avec l'adresse de
 // l'expéditrice ; l'envoi la relit encore (documentPourLAdresse). Une commande absente ou d'une autre adresse : rien pour aucune.
-export function documentsAEnvoyer(d: { entree: Readonly<Entree>; texte: string; intentions: readonly (string | null | undefined)[]; ecrites: readonly string[]; retenue: string | null; seule: string | null }): DocumentsAEnvoyer | null {
+// `non` : la raison, comptée par le passage (`redaction_facture_non_<raison>`).
+export function documentsAEnvoyer(d: { entree: Readonly<Entree>; texte: string; intentions: readonly (string | null | undefined)[]; ecrites: readonly string[]; retenue: string | null; seule: string | null }): DocumentsAEnvoyer | { non: string } {
   const { entree: e } = d;
-  if (!e.expediteur.authentifie || e.expediteur.replyToDifferent || e.A === null || e.B === null) return null;
-  if ([e.A, e.B].some((c) => c === null || c.intentionSeconde != null || c.signaux.length > 0 || c.instructionDetectee === true)) return null;
+  if (!e.expediteur.authentifie || e.expediteur.replyToDifferent || e.A === null || e.B === null) return { non: 'expediteur' };
+  if ([e.A, e.B].some((c) => c === null || c.intentionSeconde != null || c.signaux.length > 0 || c.instructionDetectee === true)) return { non: 'lecture' };
   const famille = lireDemandeDeFacture(d.texte, d.intentions);
-  if (famille === null) return null;
+  if (famille === null) return { non: 'demande' };
   const commandes = [...new Set(d.ecrites.length > 0 ? d.ecrites : d.retenue !== null ? [d.retenue] : d.seule !== null ? [d.seule] : [])];
-  if (commandes.length === 0 || commandes.length > (famille === 'facture' ? DOCUMENTS_MAX : 1) || !commandes.every((n) => /^#\d{4,7}$/.test(n))) return null;
+  if (commandes.length === 0 || commandes.length > (famille === 'facture' ? DOCUMENTS_MAX : 1) || !commandes.every((n) => /^#\d{4,7}$/.test(n))) return { non: commandes.length === 0 ? 'sans_commande' : 'commandes' };
   const connue = (n: string): boolean => n === d.seule || e.commandes[n]?.emailIdentique === true;
-  if (!commandes.every(connue)) return null;
-  if (famille === 'avoir' && e.commandes[commandes[0]!] !== undefined && e.commandes[commandes[0]!]!.remboursement !== true) return null;
+  if (!commandes.every(connue)) return { non: 'autre_adresse' };
+  if (famille === 'avoir' && e.commandes[commandes[0]!] !== undefined && e.commandes[commandes[0]!]!.remboursement !== true) return { non: 'jamais_remboursee' };
   return { famille, commandes };
 }
 
