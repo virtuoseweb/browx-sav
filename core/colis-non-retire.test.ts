@@ -1,7 +1,7 @@
 // COLIS-NON-RETIRE-1228 : règle pure. Mutants visés : retour fait par la cliente pris pour un colis non retiré, remboursement demandé ignoré, tarif France donné ailleurs.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { commandeAReexpedier, ditSeulementNonRetire, retourNonRetire } from './colis-non-retire.ts';
+import { colisRevenuNonRemis, commandeAReexpedier, ditSeulementNonRetire, retourNonRetire } from './colis-non-retire.ts';
 import type { Entree } from './route/types.ts';
 
 const MR = 'Mondial Relay (Point Relais)';
@@ -20,6 +20,21 @@ describe('colis non retiré : preuve par le relevé des retours', () => {
     assert.equal(retourNonRetire([r], [...aller('10000001'), ...aller('10000003')]), false);
     assert.equal(retourNonRetire([r], []), false);
     assert.equal(retourNonRetire([], aller('10000001')), false);
+  });
+  // COLIS-REVENU-1231 (1002) : aller et retour sous le même n°, retour annoncé le jour où le transporteur dit « livré » : livré à l'entrepôt, jamais à la cliente.
+  it('colis revenu sans avoir été remis : même n°, arrivé à l\'entrepôt, annoncé au plus tard le jour de la livraison', () => {
+    const r = { numeroSuivi: '10000001', etatCode: 215, annonceLe: new Date('2026-11-25T00:00:00Z') };
+    const livre = new Date('2026-11-25T15:07:00Z');
+    assert.equal(colisRevenuNonRemis([r], aller('10000001', 90), livre), true);
+    assert.equal(colisRevenuNonRemis([{ ...r, etatCode: 300 }], aller('10000001', 70), null), true);
+    assert.equal(colisRevenuNonRemis([r], aller('10000002', 90), livre), false, 'autre n° : la cliente l\'a renvoyé');
+    assert.equal(colisRevenuNonRemis([{ ...r, annonceLe: new Date('2026-12-02T00:00:00Z') }], aller('10000001', 90), livre), false, 'remis, puis renvoyé');
+    assert.equal(colisRevenuNonRemis([r], aller('10000001', 90), null), false, 'livré, date inconnue');
+    for (const etatCode of [200, 210, null]) assert.equal(colisRevenuNonRemis([{ ...r, etatCode }], aller('10000001'), null), false, `retour ${etatCode}`);
+    assert.equal(colisRevenuNonRemis([{ ...r, numeroSuivi: null }], aller(null), null), false);
+    assert.equal(colisRevenuNonRemis([r, r], aller('10000001'), null), false);
+    assert.equal(colisRevenuNonRemis([r], [...aller('10000001'), ...aller('10000003')], null), false, 'renvoi ou second colis');
+    assert.equal(colisRevenuNonRemis([], aller('10000001'), null), false);
   });
   it('commande : France, même adresse e-mail, rien de déjà fait', () => {
     const c = { annulee: false, remboursement: false, retourExistant: false, articleRembourse: false, pays: 'FR', emailIdentique: true };

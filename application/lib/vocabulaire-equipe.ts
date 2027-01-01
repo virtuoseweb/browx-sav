@@ -1878,6 +1878,7 @@ export const ENQUETE_FAITS_EQUIPE: Record<string, Record<string, string | null>>
     35: 'Colis emballé chez Futurlog', 40: 'Colis expédié', 50: 'Colis pris en charge par le transporteur', 55: 'Colis en chemin',
     60: 'Colis en cours de livraison', 70: 'Colis disponible au point de retrait', 90: 'Colis livré d’après Futurlog', 0: null, inconnu: null,
   },
+  futurlog_retour: { revenu_non_remis: 'Colis revenu à l’entrepôt sans avoir été remis à la cliente' },
   // Code transporteur de Futurlog (GetCarriers), réduit à son préfixe en minuscules.
   futurlog_transporteur: {
     mre: 'Transporteur : Mondial Relay', cpr: 'Transporteur : Colis Privé', cps: 'Transporteur : Colis Privé', cpa: 'Transporteur : Colis Privé',

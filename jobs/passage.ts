@@ -91,7 +91,10 @@ import type { LectureColisPrive } from '../connectors/colis-prive-suivi.ts';
 import { faitDeSuivi } from '../core/suivi-transporteur.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
-import { budgetNeuf, lirePiecesDuFil, MODELE_PIECES_RECOURS } from '../core/lecture-pieces.ts';
+import { budgetNeuf, lirePiecesDuFil, MODELE_PIECES, MODELE_PIECES_RECOURS, TAILLE_MAX_OCTETS, trierPieces } from '../core/lecture-pieces.ts';
+import { sansNumeroFiscal } from '../core/facture-service.ts';
+import { COMMANDES_PROPOSEES_MAX, commandeDesPieces, lireNumeroSurPiece } from '../core/numero-piece.ts';
+import type { LectureNumero } from '../core/numero-piece.ts';
 import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
@@ -134,6 +137,7 @@ import {
   clorePassage as clorePassageDuMagasin, compterEchec, derniereDemandeDuFil, deverrouiller, demarrerPassage, noterEtape, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
   conversationsReprises, equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller, reglagesEnvoiManuel,
+  reglagesAvantEcriture, reglagesOuverts,
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
@@ -142,7 +146,7 @@ import { lectureAvecReprise } from '../store/reprises-api.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
-import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
+import { colisRevenu, retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
 import { retourNonRetire } from '../core/colis-non-retire.ts';
 import { fichesValidees, titresProduits } from '../store/connaissance.ts';
 import { produitsNommes } from '../core/produits-nommes.ts';
@@ -616,7 +620,7 @@ export interface ParametresPassage {
   // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
-  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule | 'ailleurs'; suiviReconnu?: boolean; echanges?: string; numerosAvant?: string[]; filsRelus?: string[]; memeDemande?: MemeDemande }) => Promise<RedactionRetenue | null>;
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; commandeSeule?: CommandeSeule | 'ailleurs'; commandePiece?: string; suiviReconnu?: boolean; echanges?: string; numerosAvant?: string[]; filsRelus?: string[]; memeDemande?: MemeDemande }) => Promise<RedactionRetenue | null>;
   // DOCUMENTS-IA-1223 : attestation demandée, revenue incomplète (core/documents-ia.ts complementADemander) : dépose la nouvelle demande à texte fixe, une par
   // conversation (store/complement-document.ts) ; null : déjà faite, l'équipe reprend. Mêmes conditions que `redactionEnvoi`.
   complementDocument?: (c: { filId: string; faits: string[] }) => Promise<number | null>;
@@ -1083,6 +1087,32 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
   }
 
+  // NUMERO-SUR-PIECE-0101 (demande 994) : aucun n° écrit, une pièce lisible : l'IA dit laquelle de SES commandes y figure (core/numero-piece.ts, liste fermée). La commande est relue,
+  // avec son état, pour la rédaction seule ; la décision ne la voit pas. Panne, doute ou deux commandes : comme avant.
+  async function commandeSurPiece(f: FilAnalyse, e: Entree, lectures: Lectures): Promise<{ numero: string; entree: Entree } | null> {
+    const { lirePiece, clientPieces } = sources;
+    const commandes = [...new Set(lectures.historique.map((c) => c.numero))].filter((n) => /^#\d{4,7}$/.test(n)).slice(0, COMMANDES_PROPOSEES_MAX);
+    const { aLire } = trierPieces([...(f.piecesDecrites ?? []), ...(f.piecesEnLigneDecrites ?? []).filter((x) => (x.taille ?? 0) > 15_000)]);
+    if (!lectureOuverte || lirePiece === undefined || clientPieces === undefined || commandes.length === 0 || aLire.length === 0) return null;
+    if (e.expediteur.authentifie !== true || e.expediteur.replyToDifferent) return null;
+    try {
+      const lues: LectureNumero[] = [];
+      for (const x of aLire.slice(0, 5)) {
+        const r = await lireNumeroSurPiece(clientPieces, await lirePiece(x.messageId, x.attachmentId!, TAILLE_MAX_OCTETS), commandes);
+        await p.lecturePieces?.ecrireAppel?.({ modele: MODELE_PIECES, jetons: r.usage });
+        lues.push(r.lecture);
+      }
+      const numero = commandeDesPieces(lues);
+      compter(numero === null ? 'numero_piece_aucun' : 'numero_piece_trouve');
+      if (numero === null) return null;
+      const l = await lire(f, [numero], lectures);
+      return l.commandes[numero] === undefined ? null : { numero, entree: { ...e, commandes: l.commandes, autresCommandes: l.autres } };
+    } catch (err) {
+      if (estArret(err)) throw err;
+      compter('numero_piece_en_echec');
+      return null;
+    }
+  }
   async function commandeSeuleRelue(f: FilAnalyse, e: Entree, lectures: Lectures, echanges?: string): Promise<CommandeSeule | 'ailleurs' | null> {
     const numero = numeroDeLaCommandeSeule(e);
     if (numero === null) return null;
@@ -1090,7 +1120,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const commande = (await lire(f, [numero], lectures)).commandes[numero];
       if (commande === undefined) return null;
       const creeeLe = e.autresCommandes.find((a) => a.numero === numero)?.creeeLe ?? null;
-      if (indiceContraire(`${f.objet}\n${ditParLaCliente(echanges)}\n${texteUnite(f)}`, [f.demandeur, p.boite], commande, creeeLe)) {
+      const ecrit = `${f.objet}\n${ditParLaCliente(echanges)}\n${texteUnite(f)}`;
+      if (indiceContraire(e.A?.intention === 'facture' && e.B?.intention === 'facture' ? sansNumeroFiscal(ecrit) : ecrit, [f.demandeur, p.boite], commande, creeeLe)) {
         compter('redaction_commande_seule_indice_contraire');
         return 'ailleurs';
       }
@@ -2082,10 +2113,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
               compter('redaction_commande_avant_en_echec');
             }
           }
-          const seule = ecrits.length === 0 ? await commandeSeuleRelue(x.f, entreeLue, x.lectures, echanges) : null;
+          const surPiece = ecrits.length === 0 ? await commandeSurPiece(x.f, entreeLue, x.lectures) : null;
+          if (surPiece !== null) entreeLue = surPiece.entree;
+          const seule = ecrits.length === 0 && surPiece === null ? await commandeSeuleRelue(x.f, entreeLue, x.lectures, echanges) : null;
           const meme = await memeDemande(x.f, sortie, entreeLue, echanges);
           redactionRetenue = await p.redactionEnvoi({
-            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(seule === null ? {} : { commandeSeule: seule }), suiviReconnu: suiviReconnu(x.f),
+            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entreeLue), ...(surPiece === null ? {} : { commandePiece: surPiece.numero }), ...(seule === null ? {} : { commandeSeule: seule }), suiviReconnu: suiviReconnu(x.f),
             message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter, echanges, numerosAvant, filsRelus: filsRelus.get(x.f.filId) ?? [], ...(meme === null ? {} : { memeDemande: meme }),
           });
           compter(redactionRetenue === null ? 'redaction_reprise_escalade' : 'redaction_reprise_retenue');
@@ -2099,16 +2132,17 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const sansNumero = numerosDeLaDemande(x.f.objet, texteUnite(x.f), []).numeros.length === 0;
           const datee = sansNumero ? entreeDeLaCommandeDatee(entree) : null;
           if (datee !== null) compter('redaction_commande_datee');
-          const entreeLue = datee ?? entree;
+          const surPiece = sansNumero && datee === null ? await commandeSurPiece(x.f, entree, x.lectures) : null;
+          const entreeLue = datee ?? surPiece?.entree ?? entree;
           const avecConstat = { ...entreeLue, constatRecours: true } as Entree;
           const constat = avantRecours.diagnostic.etape?.startsWith('moteur_') === true ? null : router(avecConstat);
           // Les faits tirés de l'ancien n° (relevé du routeur) ne suivent pas la commande datée : la lecture est refaite sans lui (core/redaction.ts preparerRedaction).
           const sansAncien = datee === null ? avantRecours : { ...avantRecours, diagnostic: { ...avantRecours.diagnostic, reprise: undefined, constatRecours: undefined } };
           const avant = constat !== null && constat.route === 'exception' && (datee !== null || constat.motif === avantRecours.motif) ? constat : sansAncien;
-          const seule = sansNumero ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
+          const seule = sansNumero && surPiece === null ? await commandeSeuleRelue(x.f, entreeLue, x.lectures) : null;
           const meme = datee === null ? await memeDemande(x.f, sortie, entreeLue) : null;
           redactionRetenue = await p.redactionEnvoi({
-            ...(seule === null ? {} : { commandeSeule: seule }), suiviReconnu: suiviReconnu(x.f),
+            ...(surPiece === null ? {} : { commandePiece: surPiece.numero }), ...(seule === null ? {} : { commandeSeule: seule }), suiviReconnu: suiviReconnu(x.f),
             filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
             entree: structuredClone(avant === constat ? avecConstat : entreeLue), message: { objet: objetClassifieur(x.f), texte: texteOuObjet(x.f) }, noms: nomsBase(), compter,
             ...(meme === null ? {} : { memeDemande: meme }),
@@ -2989,6 +3023,9 @@ async function voieCDuPassage(
   return { client, depot, compteur, base, index, maxJour: reglages.maxJour };
 }
 
+// FACTURE-SERVICE-0101 : même porte qu'un envoi du sujet Facture (`mode_facture`, disjoncteur, interrupteur) ; illisible : fermé.
+const facturesOuvertes = (db: Db): Promise<boolean> => reglagesAvantEcriture(db, 'facture').then(reglagesOuverts, () => false);
+
 export async function redactionEnvoiDuPassage(
   db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null; choix?: (c: ChoixRecu & { filId: string }) => void }, voie?: VoieCDuPassage | undefined,
 ): Promise<ParametresPassage['redactionEnvoi']> {
@@ -3011,9 +3048,10 @@ export async function redactionEnvoiDuPassage(
     await traiterRedaction(depot, v.client, {
       ...(lus === undefined ? {} : { lus, sansApprentissage: true }),
       ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true, ...(c.numerosAvant === undefined ? {} : { numerosAvant: c.numerosAvant }) }),
-      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true, ...(c.commandeSeule === undefined ? {} : { commandeSeule: c.commandeSeule }), ...(c.suiviReconnu === true ? { suiviReconnu: true } : {}),
+      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true, ...(c.commandeSeule === undefined ? {} : { commandeSeule: c.commandeSeule }), ...(c.commandePiece === undefined ? {} : { commandePiece: c.commandePiece }), ...(c.suiviReconnu === true ? { suiviReconnu: true } : {}),
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter, {
+      factures: await facturesOuvertes(db),
       commandeAncree: (n) => { ancre.commande = n; },
       choix: (x) => o.choix?.({ ...x, filId: c.filId }), // CHOIX-CLIENTE-1225 : fiche préparée après les décisions, même si la réponse est retenue
       ticket: async (t) => {
@@ -3023,7 +3061,10 @@ export async function redactionEnvoiDuPassage(
         ancre.ticket = t;
         return true;
       },
-      retours: async (n) => etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date()), // FAITS-RETOUR-1223
+      retours: async (n) => { // FAITS-RETOUR-1223, COLIS-REVENU-1231
+        const etat = etatDesRetours((await retoursDesCommandes(db, [n])).get(n) ?? [], new Date());
+        return etat === 'arrive' && await colisRevenu(db, n) ? 'non_remis' : etat;
+      },
       nonRetire: async (n) => { // COLIS-NON-RETIRE-1228 : encore en route vers l'entrepôt, sous le n° de suivi de l'aller
         const lus = (await retoursDesCommandes(db, [n])).get(n) ?? [];
         return etatDesRetours(lus, new Date()) === 'en_route' && retourNonRetire(lus, (await requeteEtatsFuturlog(db, [n])).flatMap((x) => x.expeditions));

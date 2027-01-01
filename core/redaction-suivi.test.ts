@@ -36,6 +36,14 @@ describe('SUIVI-CONTREDIT-1230 : un état de colis qui ne répond pas', () => {
     assert.equal(suiviSansReponse(c({ renvoi: true }), 'Où est-il ?', [ech]), null);
     assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', ['Équipe : Bonjour, votre commande est bien partie.']), null);
   });
+  it('RELAIS-CONTESTE-1230 : elle refuse le lieu, dans les cinq langues ; une question sur le relais garde l\'état', () => {
+    const au = c({ etat: 70, etatsColis: [70] });
+    for (const t of ['Je n\'ai jamais indiqué cette adresse.', 'Le colis est dans une autre ville, que faire ?', 'Vous l\'avez envoyé au mauvais point relais.', 'Je ne peux pas m\'y rendre, c\'est à 40 km.',
+      'Lo han dejado en un punto al que no puedo ir.', 'No he indicado esa dirección en ningún momento.', 'It was sent to the wrong address.', 'I never selected this pick-up point.', 'Non ho mai scelto questo punto di ritiro', 'Das Paket liegt im falschen Paketshop.'])
+      assert.equal(suiviSansReponse(au, t, []), 'conteste', t);
+    for (const t of ['Bonjour, mon colis est-il arrivé au point relais ?', 'Jusqu\'à quand puis-je le retirer au point relais ?', '¿En qué punto de recogida está mi paquete?', 'Is my parcel at the pick-up point?', 'J\'ai choisi le point relais de la gare, est-il arrivé ?', 'Je n\'ai pas reçu le code du locker.'])
+      assert.equal(suiviSansReponse(au, t, []), null, t);
+  });
   it('la même phrase ne se répète pas ; un état qui a changé se dit', () => {
     const dit = 'Service : Bonjour,\n\nVotre colis est en cours d\'acheminement. Vous pouvez suivre son évolution ici : https://exemple.test';
     assert.equal(suiviSansReponse(c(), 'Toujours rien !', [dit]), 'deja_dit');

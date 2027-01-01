@@ -83,6 +83,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let renvoiTrouve: () => string | null;
   let plafondEnvois = 60;
   let creer: (d: any) => Promise<any>;
+  let renvoisNotes: null | (() => Promise<string[]>) = null;
   let demandesRenvoi: any[];
   let variantesRelues: () => any[]; // RENVOI-ARTICLES-1228 : articles hors de la commande, brouillon Shopify (aucun appel réel)
   let brouillonShopify: (d: any) => Promise<any>;
@@ -169,6 +170,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
           async annuler(a: any) { appels.push('annuler'); return annuler(a); },
           async rembourser(d: any) { appels.push('rembourser'); demandes.push(d); return remboursement(d); },
           async chercherRenvoi() { appels.push('chercherRenvoi'); return renvoiTrouve(); },
+          ...(renvoisNotes === null ? {} : { async renvoisNotes() { return renvoisNotes!(); } }),
           async creerRenvoi(d: any) { appels.push('creerRenvoi'); demandesRenvoi.push(d); return creer(d); },
           async variantes(ids: readonly number[]) { appels.push(`variantes:${ids.join(',')}`); return variantesRelues(); },
           async creerBrouillon(d: any) { appels.push('creerBrouillon'); demandesBrouillon.push(d); return brouillonShopify(d); },
@@ -2311,6 +2313,36 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   const versLaMain = async (id: number) => { await base.sql`update gestes set etape = 'renvoi_shopify_main' where id = ${id} and etape = 'ordercreate'`; };
   const intentionsR = async () => (await base.sql`select type, resultat from intentions_action order by id`).map((r) => `${r.type}=${r.resultat ?? '-'}`);
 
+  it('RENVOI-NOTE-0101 : en automatique, un renvoi déjà noté dans Shopify rend la fiche à une personne, qui garde la main', async () => {
+    renvoisNotes = async () => ['#15440'];
+    try {
+      await reglages({ ...OUVERT_RENVOI_AUTO, preuve_ordercreate: 'oui' });
+      const id = await renvoiPrepare();
+      await ecriture('envoi').traiterGestes();
+      assert.deepEqual([demandesRenvoi.length, (await gesteR(id)).split(':')[0]], [0, 'a_confirmer']);
+      assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+      await ecriture('envoi').traiterGestes();
+      assert.equal(demandesRenvoi.length, 1, 'le clic d\'une personne qui voit la note décide');
+    } finally { renvoisNotes = null; }
+  });
+  it('RENVOI-NOTE-0101 : note illisible : la fiche attend, rien n\'est créé', async () => {
+    renvoisNotes = async () => { throw new Error('réseau'); };
+    try {
+      await reglages({ ...OUVERT_RENVOI_AUTO, preuve_ordercreate: 'oui' });
+      const id = await renvoiPrepare();
+      await ecriture('envoi').traiterGestes();
+      assert.deepEqual([demandesRenvoi.length, await gesteR(id)], [0, 'confirme:ordercreate:-:-']);
+    } finally { renvoisNotes = null; }
+  });
+  it('RENVOI-NOTE-0101 : aucune note : le renvoi automatique part comme avant', async () => {
+    renvoisNotes = async () => [];
+    try {
+      await reglages({ ...OUVERT_RENVOI_AUTO, preuve_ordercreate: 'oui' });
+      const id = await renvoiPrepare();
+      await ecriture('envoi').traiterGestes();
+      assert.equal(demandesRenvoi.length, 1, JSON.stringify([await gesteR(id), appels]));
+    } finally { renvoisNotes = null; }
+  });
   it('H13 fin, P4 : renvoi confirmé de bout en bout : constat, clic, relecture, UN orderCreate, n° gardé, T47 ; suivi à 40 : T48 ; rien rejoué', async () => {
     await reglages(OUVERT_RENVOI);
     const id = await renvoiPrepare();

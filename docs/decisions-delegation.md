@@ -2419,7 +2419,8 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
 - **Mesure** : sur les six réponses déjà envoyées avec un état, l'état est retiré dans ces deux-là, gardé dans les quatre autres. Répétition sans envoi : 908 trois fois et 980 sept fois, aucun état de l'ancien colis.
 - **Langue** : 980 est partie en français, car la ligne « Commande : » que nous ajoutons devant un formulaire comptait comme un mot français. Elle ne compte plus, et un message dont peu de mots
   sont reconnus prend la langue de ses autres messages, s'il ne contient aucun mot français.
-- **Limite** : une cliente qui conteste le point relais sans que l'équipe ait répondu (908, 25 décembre) reçoit encore l'état du colis.
+- **`RELAIS-CONTESTE-1230`** : la cliente refuse le lieu (« je n'ai jamais indiqué cette adresse », « un point où je ne peux pas aller », 908 le 25 décembre) : l'état n'est plus ajouté non plus. Lu dans
+  son dernier message, cinq langues. Sur 43 vrais messages de suivi ou de relais en 45 jours, deux retenus : celui-là, et une cliente qui n'avait pas pu choisir son relais (953).
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
 
 ## Quatre causes relevées après le passage du 30 décembre au soir (2026-12-30, demandes 908, 926, 979, 986)
@@ -2453,3 +2454,35 @@ L'IA répond alors sans état, et la demande reste à l'équipe (`etat_retire`).
   réservée à une commande déjà passée ; avant l'achat, la réponse dit que nous ne pouvons pas nous engager sur la date, puis
   ce que la base donne sur la livraison. Mesure : texte faux 3 fois sur 7 avant ; après, 12 réponses justes sur 13 et une laissée à l'équipe ; commande déjà passée : inchangé (4 sur 4).
 - `SUFFIXE_REPRISE` passe à `+reprise12`. `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés.
+
+## Gestes autonomes (Simon, 2026-12-31)
+
+Demande de Simon : facture envoyée seule « si la commande est certaine et l'adresse e-mail identique », correction de facture et autres gestes automatisés, n° de commande lu sur la pièce jointe, renvois simples « à ouvrir plus tard ».
+
+- **Factures** (`FACTURE-SERVICE-0101`, `core/facture-service.ts`) : A et B lisent `facture`, aucune autre demande, expéditrice authentifiée sans Reply-To différent, commande écrite, lue sur la pièce ou seule de son
+  adresse. Le PDF de l'application (facture, facture refaite, note de crédit d'un remboursement) est fabriqué à l'envoi, depuis la commande relue, et ne part qu'à l'adresse e-mail de cette commande. Texte fixe, sans rédacteur ni
+  juge. Les informations corrigées sont relevées à l'envoi par l'IA, chaque valeur retrouvée dans le message ; elles ne sont jamais gardées. Relevé incomplet : `redaction_facture`, l'équipe. Douane, exonération, « toutes mes
+  factures », facture future, facture jointe par la cliente : comme avant. Mesure : 11 messages reconnus sur 19 lus `facture`, aucun à tort ; porte : `mode_facture`.
+- **N° lu sur la pièce** (`NUMERO-SUR-PIECE-0101`, `core/numero-piece.ts`, 994) : aucun n° écrit ; l'IA choisit dans la liste fermée des commandes de l'adresse, ou aucune. La commande est relue et vaut un n° écrit pour la
+  rédaction, donc pour le ticket Futurlog. Mesure : 14 conversations sur 46 avec pièces, aucun n° leurre choisi ; une seule a pu être comparée à une commande déjà connue (juste).
+- **Renvois** (`RENVOI-NOTE-0101`) : rien n'est ouvert. Sur 28 réponses de Futurlog qui reconnaissent un litige ou une erreur, sans remboursement, 21 renvois existaient déjà, créés à la main et notés dans Shopify. Sans clic,
+  l'exécuteur lit maintenant ces notes : un renvoi déjà noté rend la fiche à une personne, une lecture en échec la fait attendre.
+- **Correction en un seul message** : une correction n'est pas gardée ; après un premier échange, ou écrite en plusieurs messages, la facture refaite perdrait la première. L'équipe la refait (`plusieurs_messages`).
+- Rejeu sans envoi du 2026-12-31 : factures de 991 (note de crédit) et 685 (NIF ajouté) planifiées, l'envoi s'arrêtant sur un message plus récent ; 994 : commande lue sur la pièce, réponse préparée, ticket non ouvert (tickets
+  non relus dans la copie). L'envoi du PDF et le ticket ne sont couverts que par les tests de parcours. Chaque refus est compté `redaction_facture_non_<raison>`.
+- **Partenariats** : rien ne change tant que Brow.X n'a pas fixé ses conditions.
+- `SUFFIXE_REPRISE` passe à `+reprise13`.
+
+## Colis revenu sans avoir été remis (2026-12-31, demande 1002, `COLIS-REVENU-1231`)
+
+- **Cause** : le transporteur disait « livré », mais livré à notre entrepôt : le colis n'avait jamais été remis. L'IA écrivait « nous vérifions la situation » ou « votre colis de retour » à une cliente qui n'a rien
+  renvoyé, et la réponse préparée pour l'équipe parlait de voisins et de réclamation.
+- **Preuve** (`core/colis-non-retire.ts colisRevenuNonRemis`) : un seul retour, arrivé (215 ou 300), sous le n° de suivi de l'aller, un seul colis, aucun renvoi, et un retour annoncé au plus tard le jour où le colis est dit
+  livré. Lecture du 2026-12-31 : 49 retours au même n° ; 1002 est le seul dont l'aller est à « livré », le jour même du retour. Sept portent une date de livraison antérieure au retour, dont trois antérieures à
+  l'expédition (dates peu fiables, toutes d'avant le 17 novembre) : la règle ne dit alors rien. Les colis livrés puis renvoyés par la cliente portent un autre n°.
+- **À la cliente** : le fait `colis_revenu` remplace `retour_arrive`. Le texte doit le dire (sinon il est réécrit, puis refusé : `colis_revenu_non_dit`) et nomme sa demande sans la trancher. Ni état « livré », ni attestation
+  de non-réception, ni ticket. Déjà dit dans la conversation : pas répété.
+  Remboursement déjà promis, choisi ou expliqué par nous : `retour_arrive` reste donné, la suite annoncée n'est pas remise à l'étude. La demande revient à l'équipe, qui choisit le remboursement ou le renvoi.
+- **À l'équipe** : fait d'enquête `futurlog_retour:revenu_non_remis`, état `revenue_entrepot` dans la réponse préparée, qui prime sur « livrée ».
+- `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés : la précision tient dans le fait, lu seulement pour un colis revenu (écrite dans la consigne du juge, elle faisait refuser un cas sans rapport, 1 accord
+  sur 6 contre 6). Quatre cas ajoutés au banc du juge. T181 (réexpédition payante) reste réservé aux colis encore en route.

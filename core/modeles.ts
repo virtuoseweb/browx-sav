@@ -106,6 +106,7 @@ export interface PieceJointe {
 }
 
 export interface Rendu {
+  documents?: { nom: string; type: string; contenu: Uint8Array }[]; // fabriqués à l'envoi (facture), en mémoire seulement
   code: CodeModele;
   fichier: string; // nom du fichier du code, même pour une version en base
   empreinteModele: string; // empreinte du contenu rendu (fichier ou version en base)

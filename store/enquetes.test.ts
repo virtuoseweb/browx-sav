@@ -317,6 +317,26 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     assert.deepEqual(lus.futurlog?.map((e) => e.codeEtat), [60]);
   });
 
+  it('COLIS-REVENU-1231 (1002) : même n° de suivi au retour, l\'enquête sait le colis revenu ; autre n° ou renvoi : non', async () => {
+    const { dossier0 } = await decor();
+    const lire = async () => (await depotEnqueteReel(base.db).donnees({ dossierId: dossier0, commande: '#14967' } as never)).colisRevenu;
+    const etat = (commande: string) => base.sql`insert into etats_futurlog (commande, expeditions, vu_le) values (${commande}, ${JSON.stringify([{ etat: 'Livrée', codeEtat: 90, colis: [{ transporteur: 'CHR_13P', numeroSuivi: '10000001', etat: 'Livrée', codeEtat: 90, dateExpedition: null }] }])}::text::jsonb, now())
+      on conflict (commande) do update set expeditions = excluded.expeditions`;
+    await base.sql`delete from etats_futurlog where commande like '#14967%'`;
+    await base.sql`delete from retours_futurlog where commande = '#14967'`;
+    await etat('#14967');
+    await base.sql`insert into observations_colis (commande, etat, colise, premiere_vue, derniere_vue, etat_depuis, livree_vue_le) values ('#14967', 90, false, now(), now(), now(), now())
+      on conflict (commande) do update set etat = 90, livree_vue_le = now()`;
+    assert.equal(await lire(), undefined, 'aucun retour');
+    await base.sql`insert into retours_futurlog (commande, annonce_le, etat_code, numero_suivi, lignes, premiere_vue, vu_le) values ('#14967', now() - interval '1 day', 215, '10000001', '[]', now(), now())`;
+    assert.equal(await lire(), true);
+    await base.sql`update retours_futurlog set numero_suivi = '20000002' where commande = '#14967'`;
+    assert.equal(await lire(), undefined, 'renvoyé par la cliente');
+    await base.sql`update retours_futurlog set numero_suivi = '10000001' where commande = '#14967'`;
+    await etat('#14967BIS');
+    assert.equal(await lire(), undefined, 'un renvoi est parti');
+  });
+
   it('S7 : un Claude lent ne retarde aucun envoi ; délai par appel et budget de temps arrêtent proprement, le reste au passage suivant', async () => {
     const { dossier0 } = await decor();
     await base.sql`insert into parametres (cle, valeur) values ('enquete_active', 'oui')`;

@@ -18,6 +18,7 @@ import { marquerTraitee } from '../../store/traitement.ts';
 import { MOTIF_ANNONCE, MOTIF_ANNONCE_SANS_PORT, preparerRemboursementAnnonce } from '../../store/remboursement-annonce.ts';
 import { BOITE, baseDuHarnais, boutiqueGestes, classement, commande, creneauSuivant, expedition, formulaire, message, monde, passer, poser, regler } from './harnais.test.ts';
 import type { BaseHarnais, Monde } from './harnais.test.ts';
+import type { CommandeDocument } from '../../core/facture.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
 import type { SortieClassifieurSuite } from '../../core/suite.ts';
 
@@ -41,6 +42,8 @@ interface Situation {
   redaction?: unknown;
   juge?: unknown;
   reglages?: Record<string, string>;
+  correction?: unknown; // FACTURE-SERVICE-0101 : informations relevées par la fausse IA
+  numeroPiece?: string; // NUMERO-SUR-PIECE-0101 : choix de la fausse IA
   traduction?: (requete: string) => unknown; // LANGUE-CLIENTE-1230 : faux traducteur
   fidelite?: unknown; // avis de sa relecture (défaut : fidèle)
   avant?: (h: BaseHarnais) => Promise<unknown>;
@@ -76,6 +79,8 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
       requetes.push(requete);
       const r = requete.includes(marque(SYSTEME_JUGE)) ? ['juge', typeof s.juge === 'function' ? (s.juge as (r: string) => unknown)(requete) : s.juge ?? JUGE_OK] as const
         : [SYSTEME_REDACTION, SYSTEME_SECONDE, SYSTEME_MARQUEURS].some((x) => requete.includes(marque(x))) ? ['redaction', typeof s.redaction === 'function' ? (s.redaction as (r: string) => unknown)(requete) : s.redaction ?? redige(CORPS)] as const
+          : s.correction !== undefined && requete.includes('à corriger une facture') ? ['correction', s.correction] as const
+          : s.numeroPiece !== undefined && requete.includes('Commandes de la cliente') ? ['numero_piece', { instruction_detectee: false, numero: s.numeroPiece }] as const
           : s.traduction !== undefined && requete.includes('Tu es le traducteur') ? ['traduction', s.traduction(requete)] as const
           : requete.includes('Tu relis la traduction') ? ['relecture', s.fidelite ?? { fidele: true, ecarts: [] }] as const
           : s.piece !== undefined && requete.includes('type_piece') ? ['piece', s.piece] as const
@@ -921,6 +926,51 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     }
   });
 
+  // COLIS-REVENU-1231 (1002) : « livré » chez le transporteur voulait dire livré à l'entrepôt ; la cliente lisait « nous vérifions » et l'équipe « voyez vos voisins ».
+  it('32 octies. colis revenu sans avoir été remis : la cliente l\'apprend, sans attestation ni état « livré » ; renvoyé par elle, déjà dit, remboursement déjà promis ou facture : non', async () => {
+    const REVENU = 'Votre colis est revenu à notre entrepôt sans vous avoir été remis. Nous étudions votre demande de remboursement.';
+    const cas = async (p: { suivi?: string; annonce?: string; intention?: 'livre_non_recu' | 'facture'; texte?: string; prefixe?: Situation['prefixe'] } = {}) => {
+      const texte = p.texte ?? 'Bonjour, ma commande 28746 est indiquée livrée mais je n\'ai rien reçu. Où est mon colis ?';
+      return jouer({
+        ...QUAND, textes: [texte], sortie: { intention: p.intention ?? 'livre_non_recu' as const, numero: '28746', passages: [texte] }, redaction: redige(REVENU, { faits_cites: ['colis_revenu'] }),
+        prefixe: (m, fil, cliente) => { m.commandes.set('#28746', commande('#28746', cliente, { pays: 'FR' })); p.prefixe?.(m, fil, cliente); },
+        avant: async (hh) => {
+          for (const t of ['retours_futurlog', 'etats_futurlog', 'observations_colis']) await hh.sql.unsafe(`delete from ${t}`);
+          await hh.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#28746', ${JSON.stringify([{ etat: 'Livrée', codeEtat: 90, colis: [{ transporteur: 'CHR_13P', numeroSuivi: '10000001', etat: 'Livrée', codeEtat: 90, dateExpedition: null }] }])}::text::jsonb, now() - interval '9 days')`;
+          await hh.sql`insert into observations_colis (commande, etat, colise, premiere_vue, derniere_vue, etat_depuis, livree_vue_le) values ('#28746', 90, false, now() - interval '12 days', now() - interval '9 days', now() - interval '9 days', now() - interval '9 days')`;
+          await hh.sql`insert into retours_futurlog (commande, annonce_le, etat_code, transporteur, numero_suivi, lignes, premiere_vue, vu_le) values ('#28746', now() - ${p.annonce ?? '10 days'}::interval, 215, 'Chronopost 13H', ${p.suivi ?? '10000001'}, '[]', now(), now())`;
+        },
+      });
+    };
+    const oui = await cas();
+    assert.match(faitsDonnes(oui), /- colis_revenu : /, JSON.stringify(oui.comptes));
+    assert.doesNotMatch(faitsDonnes(oui), /- (?:retour_|commande_livree|attestation_jointe|suivi_joint)/);
+    assert.deepEqual([oui.m.envoyes.length, oui.aTraiter], [1, 1], JSON.stringify([oui.comptes, oui.redactions]));
+    assert.ok(oui.m.envoyes[0]!.texte.includes(REVENU));
+    assert.doesNotMatch(oui.m.envoyes[0]!.texte, /attestation|comme livré/);
+    for (const [nom, p] of [['renvoyé par elle', { suivi: '20000002' }], ['remis puis renvoyé', { annonce: '2 days' }]] as const) {
+      const non = await cas(p);
+      assert.doesNotMatch(faitsDonnes(non), /- colis_revenu : /, nom);
+      assert.equal(non.m.envoyes.some((e) => e.texte.includes('revenu à notre entrepôt')), false, nom);
+    }
+    const facture = await cas({ intention: 'facture', texte: 'Bonjour, pouvez-vous me dire si ma facture 28746 porte bien la TVA ? Merci.' });
+    assert.doesNotMatch(facture.requetes.join('\n'), /- colis_revenu : /, 'une facture : le colis n\'est pas sa question');
+    // Notre message d'avant : déjà dit, promesse de remboursement, ou « après le contrôle des produits » : la suite annoncée tient, elle n'est pas remise à l'étude.
+    const avant = (texte: string): Situation['prefixe'] => (m, fil, cliente) => {
+      conversation(PREMIER)(m, fil, cliente);
+      m.ecrireMessage(fil, { ...message({ id: `${fil}e1`, de: BOITE, date: new Date(Date.now() - 80_000_000), texte, objet: 'Re: Question' }), labelIds: ['SENT'], a: [{ nom: 'Cliente', adresse: cliente }] });
+    };
+    for (const [nom, notre, arrive] of [
+      ['déjà dit', 'Bonjour, votre colis est revenu à notre entrepôt. Myriam', false],
+      ['promesse', 'Bonjour, dès réception de votre colis, nous procéderons au remboursement total. Myriam', true],
+      ['suite expliquée', 'Bonjour, votre retour est bien enregistré, le colis n\'est pas encore arrivé à notre entrepôt. Le remboursement se fait après sa réception et le contrôle des produits. Myriam', true],
+    ] as const) {
+      const i = await cas({ suivi: 'S28746', texte: 'Bonjour, avez-vous des nouvelles de mon colis et de mon remboursement ?', prefixe: avant(notre) }); // n° du colis que Futurlog rend encore, à « livré »
+      assert.doesNotMatch(faitsDonnes(i), /- (?:colis_revenu|commande_livree|attestation_jointe|suivi_joint) : /, nom);
+      assert.equal(/- retour_arrive : /.test(faitsDonnes(i)), arrive, `${nom} ${JSON.stringify(i.comptes)}`);
+    }
+  });
+
   // Le chemin de la demande 947 en production : refusée à la première lecture, relue une fois après la correction.
   it('32 quinquies. colis non retiré refusé au premier passage : la relecture envoie T181, une seule fois', async () => {
     const i = await jouer({
@@ -1168,6 +1218,62 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
     },
   });
   const renvois = async () => [...await h.sql`select commande, type, etat, position, lignes, simule from gestes`].map((x) => ({ ...x }));
+
+  // FACTURE-SERVICE-0101
+  const DOCUMENT = (cliente: string, over: Partial<CommandeDocument> = {}): CommandeDocument => ({
+    numero: '#28746', le: '2026-12-01T10:00:00Z', devise: 'EUR', taxesIncluses: true, exoneree: false, paiement: [], codesRemise: [], client: { nom: 'Cliente Fictive', email: cliente, telephone: null },
+    facturation: null, expedition: null, tvaCliente: null, lignes: [{ id: null, titre: 'Gel fictif', variante: null, sku: 'X1', quantite: 1, prixUnitaire: 1200, totalAvantRemise: 1200, total: 1200, taux: 20, taxes: 200 }],
+    titresLivraison: [], sousTotal: 1200, remise: 0, livraison: 0, taxes: 200, total: 1200, du: 0, rembourse: 0, remboursements: [], ...over,
+  });
+  const FACTURE = {
+    textes: ['Bonjour, pouvez-vous m\'envoyer la facture de ma commande 28746 ? Merci'], sortie: { intention: 'facture' as const, numero: '28746', passages: ['la facture de ma commande 28746'] },
+    reglages: { redaction_envoi: 'envoi', mode_facture: 'envoi' },
+  };
+  const avecDocument = (over: Partial<CommandeDocument> = {}, adresse?: string) => (m: Monde, fil: string, cliente: string): void => { recue(90)(m, fil, cliente); m.documents.set('#28746', DOCUMENT(adresse ?? cliente, over)); };
+
+  it('45 ter. elle demande sa facture : le PDF part avec la réponse, sans rédacteur ni juge, rien ne reste à l\'équipe', async () => {
+    const i = await jouer({ ...FACTURE, prefixe: avecDocument() });
+    assert.equal(i.m.envoyes.length, 1, JSON.stringify([i.comptes, i.redactions, i.envois]));
+    const [e] = i.m.envoyes;
+    assert.deepEqual(e!.pieces.map((p) => [p.nom, p.type, Buffer.from(p.contenu.slice(0, 5)).toString()]), [['Facture-28746.pdf', 'application/pdf', '%PDF-']]);
+    assert.match(e!.texte, /la facture de votre commande n° 28746/);
+    assert.equal(i.appels.includes('redaction') || i.appels.includes('juge'), false);
+    assert.equal(i.aTraiter, 0);
+    assert.equal((await h.sql`select count(*)::int as n from decisions where motif = 'reponse_attente_suite_equipe'`)[0]!.n, 0, 'aucune suite à l\'équipe');
+  });
+  it('45 quater. facture corrigée : informations relevées à l\'envoi, jamais gardées en base ; relevé incomplet : rien ne part, l\'équipe', async () => {
+    const textes = ['Bonjour, merci de refaire la facture de ma commande 28746 au nom de ma société Exemple Beauté, 3 rue des Lilas, 31000 Toulouse'];
+    const sortie = { ...FACTURE.sortie, passages: ['refaire la facture de ma commande 28746'] };
+    const ok = await jouer({ ...FACTURE, textes, sortie, prefixe: avecDocument(), correction: { nom: '', societe: 'Exemple Beauté', adresse: '3 rue des Lilas\n31000 Toulouse', tva: '' } });
+    assert.equal(ok.m.envoyes.length, 1, JSON.stringify([ok.comptes, ok.redactions, ok.envois]));
+    assert.match(ok.m.envoyes[0]!.texte, /refaite avec les informations/);
+    const gardes = JSON.stringify([await h.sql`select gabarit, faits_cites from redactions`, await h.sql`select * from envois`, await h.sql`select * from decisions`]);
+    assert.doesNotMatch(gardes, /Exemple Beaut|Lilas/);
+    const non = await jouer({ ...FACTURE, textes, sortie, prefixe: avecDocument(), correction: { nom: '', societe: 'Exemple Beauté', adresse: '', tva: '' } });
+    assert.equal(non.m.envoyes.length, 0);
+    assert.deepEqual(non.envois.map((x) => [x.statut, x.detail]), [['annule', 'redaction_facture']]);
+    assert.ok(non.aTraiter >= 1);
+    // Sa première correction ne serait pas dans la seconde facture : deux messages, aucun document.
+    const deux = await jouer({ ...FACTURE, textes: [...textes, 'Et ajoutez mon numéro de TVA FR40303265045 sur la facture de la commande 28746 svp'], sortie, prefixe: avecDocument(), correction: { nom: '', societe: '', adresse: '', tva: 'FR40303265045' } });
+    assert.equal(deux.m.envoyes.some((e) => e.pieces.length > 0), false, JSON.stringify(deux.comptes));
+  });
+  it('45 quinquies. la commande relue porte une autre adresse, ou le sujet Facture est coupé : aucun document ne part', async () => {
+    const autre = await jouer({ ...FACTURE, prefixe: avecDocument({}, 'quelquun@autre.test') });
+    assert.equal(autre.m.envoyes.length, 0, JSON.stringify(autre.envois));
+    const coupe = await jouer({ ...FACTURE, reglages: { ...FACTURE.reglages, mode_facture: 'ombre' }, prefixe: avecDocument() });
+    assert.equal(coupe.m.envoyes.some((e) => e.pieces.length > 0), false);
+    assert.equal(coupe.comptes.redaction_facture_facture, undefined);
+  });
+  // NUMERO-SUR-PIECE-0101 (994)
+  it('45 sexies. mauvais produits, n° lu sur la pièce parmi ses commandes : le ticket Futurlog part seul ; aucun n° lu : aucun ticket', async () => {
+    const textes = ['Bonjour, je n\'ai pas reçu les bons articles, voici la photo de ce que j\'ai reçu et ma facture.'];
+    const sortie = { intention: 'erreur_preparation' as const, passages: ['je n\'ai pas reçu les bons articles'] };
+    const lu = await jouer({ ...ERREUR, textes, sortie, piece: PHOTO, prefixe: recue(90), redaction: transmet, numeroPiece: 'commande_1' });
+    assert.equal(lu.comptes.numero_piece_trouve, 1, JSON.stringify([lu.comptes, lu.appels]));
+    assert.deepEqual((await tickets()).map((x) => [x.commande, x.statut]), [['#28746', 'envoye']], JSON.stringify(lu.comptes));
+    await jouer({ ...ERREUR, textes, sortie, piece: PHOTO, prefixe: recue(90), redaction: transmet, numeroPiece: 'aucune' });
+    assert.deepEqual(await tickets(), []);
+  });
 
   // NOM-DU-FORMULAIRE-1231 (demande 977) : la réponse acceptée était annulée à l'envoi, « Brow.X » pris pour le nom de la cliente.
   it('45 bis. message du formulaire (au nom de la boutique) : une réponse qui nomme la marque part ; le nom d\'une vraie expéditrice reste refusé', async () => {

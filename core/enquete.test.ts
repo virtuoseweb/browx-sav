@@ -495,3 +495,12 @@ describe('faits datés de la commande : tranches de jours, remboursement', () =>
     assert.match(f.appels[0].messages[0].content, /shopify_expedition:unfulfilled/);
   });
 });
+
+describe('COLIS-REVENU-1231 (1002) : le fait lu par le brouillon de l\'équipe', () => {
+  it('colis revenu : posé à côté de l\'état 90 ; absent sinon', () => {
+    const base = { decision: { motif: 'etat_non_relu', intention: null }, shopify: null, futurlog: [{ etat: 'Livrée', codeEtat: 90, colis: [] }], tickets: [], mails: [] };
+    const ids = (p: object) => construireFaits({ ...base, ...p }).map((f) => f.id).filter((x) => x.startsWith('futurlog_'));
+    assert.deepEqual(ids({ colisRevenu: true }), ['futurlog_etat:90', 'futurlog_retour:revenu_non_remis']);
+    assert.deepEqual(ids({}), ['futurlog_etat:90']);
+  });
+});
