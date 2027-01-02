@@ -1,7 +1,7 @@
 // Atelier de contenu (lot M2) : fiches choisies par identifiant avec leurs champs SEO, par fetch bouchonné (aucun appel réseau). Données fictives.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { FICHES_PAR_IDS_MAX, decoderFiche, lireFichesParIds } from './shopify-fiches.ts';
+import { FICHES_PAR_IDS_MAX, decoderFiche, lireFichesParIds, lireFichesProduits, texteEnrichi } from './shopify-fiches.ts';
 import type { ConfigShopify } from './shopify.ts';
 
 const json = (corps: unknown): Response => new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -40,5 +40,28 @@ describe('lireFichesParIds (atelier de contenu)', () => {
   it('relevé de la base de connaissance inchangé : une fiche lue sans `seo` n’a pas de champ seo (empreinte des fiches stable)', () => {
     const { seo: _seo, ...sans } = produit(21, null);
     assert.equal('seo' in decoderFiche(sans), false);
+    assert.equal('utilisation' in decoderFiche(sans), false);
+  });
+});
+
+describe('UTILISATION-FICHE-0102 : rubrique « Utilisation » de la page produit (demande 1001)', () => {
+  const t = (value: string) => ({ type: 'text', value });
+  const riche = (children: unknown[]) => ({ type: 'rich_text_field', value: JSON.stringify({ type: 'root', children }) });
+  const pose = riche([
+    { type: 'heading', level: 3, children: [{ ...t('Temps de pose'), bold: true }] },
+    { type: 'paragraph', children: [{ ...t('Étape A'), bold: true }, t('\n\n• Pose : '), { ...t('4–5 minutes'), bold: true }] },
+    { type: 'list', listType: 'unordered', children: [{ type: 'list-item', children: [t('Rincer.')] }, { type: 'list-item', children: [t('Sécher.')] }] },
+  ]);
+  it('texte enrichi lu en lignes, sans mise en forme ; texte simple gardé ; absent, vide ou illisible : rien', () => {
+    assert.equal(texteEnrichi(pose), 'Temps de pose\nÉtape A\n• Pose : 4–5 minutes\nRincer.\nSécher.');
+    assert.equal(texteEnrichi({ type: 'multi_line_text_field', value: ' Un.\r\n\r\nDeux. ' }), 'Un.\nDeux.');
+    for (const v of [null, undefined, riche([]), { type: 'rich_text_field', value: '{' }, { type: 'rich_text_field', value: 'null' }]) assert.equal(texteEnrichi(v), '');
+  });
+  it('le relevé du catalogue demande le champ et le rend ; un champ nul ne laisse aucune trace', async () => {
+    const f = fauxFetch({ data: { products: { nodes: [{ ...produit(31, null), utilisation: pose }, { ...produit(32, null), utilisation: null }], pageInfo: { hasNextPage: false, endCursor: null } } } });
+    const r = await lireFichesProduits(config(f.fetch), 'j', { pagesMax: 2, continuer: () => true });
+    assert.match(f.corps[0]!.query, /metafield\(namespace: "custom", key: "utilisation"\)/);
+    assert.match(r.fiches[0]!.utilisation!, /4–5 minutes/);
+    assert.equal('utilisation' in r.fiches[1]!, false);
   });
 });

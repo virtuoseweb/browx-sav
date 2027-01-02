@@ -2486,3 +2486,17 @@ Demande de Simon : facture envoyée seule « si la commande est certaine et l'ad
 - **À l'équipe** : fait d'enquête `futurlog_retour:revenu_non_remis`, état `revenue_entrepot` dans la réponse préparée, qui prime sur « livrée ».
 - `SYSTEME_REDACTION` et `SYSTEME_JUGE` sont inchangés : la précision tient dans le fait, lu seulement pour un colis revenu (écrite dans la consigne du juge, elle faisait refuser un cas sans rapport, 1 accord
   sur 6 contre 6). Quatre cas ajoutés au banc du juge. T181 (réexpédition payante) reste réservé aux colis encore en route.
+
+## La fiche du produit dit comment l'utiliser (2027-01-02, demande 1001, `UTILISATION-FICHE-0102`, `FICHES-DU-PRODUIT-0102`)
+
+Une cliente demande les temps de pose de la gamme qu'elle utilise. Ils sont publiés sur la page du produit ; le service répondait « nous vérifions », puis se taisait, et la réponse préparée disait ne pas les avoir.
+
+- **Rubrique jamais lue** : le relevé des fiches ne prenait que la description. Il lit aussi la rubrique « Utilisation » (champ Shopify `custom.utilisation`) : 322 produits actifs sur 526. Elle passe avant la
+  description (1 200 signes au plus, coupée à une ligne entière). Une ligne à coordonnées est laissée de côté. Une fiche sans cette rubrique ne change pas.
+- **Fiche jamais donnée** : le bloc de la base tient 202 fiches sur 614, presque aucune fiche produit. La réponse préparée reçoit en plus, hors du bloc en cache, six fiches au plus dont le titre partage deux mots avec les
+  messages de la cliente, la marque nommée d'abord (`core/base-validee.ts fichesDuProduit`). Une fiche complétée refait le brouillon.
+- **Ce qui part seul** : la rédaction de la voie C est inchangée (aucune durée, fiches générales seules). La réponse tirée de la base lit les fiches produits : une durée écrite dans « Utilisation » peut y être citée, sous
+  ses contrôles habituels (valeur présente dans la fiche citée). Les fiches Early Step 1 et 2 sont marquées « santé » : elles restent à l'équipe, sauf étiquette « service ».
+- **Effets du premier relevé** : 17 fiches deviennent « santé » parce que leur utilisation parle de peau ou d'irritation, donc ne servent plus à une réponse seule ; 5 fiches vérifiées repassent « À vérifier ».
+- **Relevé à lancer à la main** (« Base de connaissance », GitHub Actions) : le seul, le 2026-11-23, s'est arrêté à 10 minutes ; délai porté à 30. Tant qu'il n'est pas relancé, aucune fiche ne change.
+- Mesure (vrai modèle, lecture seule, fiches complétées en mémoire) : 1001, temps de pose exacts 4 fois sur 4 ; avant, aucun.
