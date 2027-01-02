@@ -34,7 +34,7 @@ const T = new Date('2026-12-25T21:00:00Z');
 const h = (n: number): Date => new Date(T.getTime() - n * 3_600_000);
 const carte = (p: Partial<DemandeAConfirmer> = {}): DemandeAConfirmer => ({
   id: 7, client: 'a'.repeat(64), commande: '#15400', sujet: null, recuLe: h(80), quoi: 'geste', depuisQuoi: 'reponse', depuis: h(78), preuve: null, sansPiece: false, ticket: null, futurlog: null, mailFuturlog: false, rembourse: null, etiquettes: [],
-  gestes: [], question: null, ecritLe: null, reponse: null, faits: [], filId: 'fil-1', vu: 111, vuFil: 222, ...p,
+  gestes: [], question: null, ecritLe: null, reponse: null, faits: [], pieces: [], filId: 'fil-1', vu: 111, vuFil: 222, ...p,
 });
 const FUTURLOG: Partial<DemandeAConfirmer> = { quoi: 'futurlog', ticket: '482913', futurlog: { texte: 'L’erreur vient de nous. Souhaitez-vous un renvoi ?', le: h(20) }, depuisQuoi: 'futurlog', depuis: h(20), question: 'Il me manque un flacon.', ecritLe: h(80) };
 const envoi = { ouvert: true, coupure: null, pro: false, documentsEquipe: null, modeles: new Map(), textes: new Map(), rembourser: async () => {}, lienShopify: (c: string) => `https://admin.shopify.com/store/boutique-fictive/orders?query=${c.slice(1)}` };
@@ -57,6 +57,11 @@ describe('carte à confirmer', () => {
     assert.doesNotMatch(html, /ac-faits|ac-paroles|undefined|>null<|«\s*»/);
     assert.match(html, /data-geste-fait="7"/);
     assert.match(html, /data-ouvrir="7"/);
+  });
+  it('AVIS-PIECES-1225 : l’avis du service sur ses pièces est sur la carte, ce qu’il faut ouvrir en orange ; sans pièce, rien', () => {
+    const html = rendre(carte({ pieces: [{ texte: 'Photo du produit, un défaut se voit', ton: 'neutre' }, { texte: 'Vidéo : ouvrez-la.', ton: 'attention' }] }));
+    assert.match(html, /data-pieces-avis[\s\S]*<li>Photo du produit, un défaut se voit<\/li><li class="etat-attention">Vidéo\u00a0: ouvrez-la\.<\/li>/);
+    assert.doesNotMatch(rendre(carte()), /data-pieces-avis/);
   });
   it('une seule action principale par carte, dans chaque cas', () => {
     const cas: Partial<DemandeAConfirmer>[] = [{}, FUTURLOG, { ...FUTURLOG, preuve: 'photos', sansPiece: true }, { ...FUTURLOG, quoi: 'geste', gestes: ['remboursement', 'renvoi'] }, { gestes: ['remboursement', 'renvoi', 'ticket_transporteur'] },

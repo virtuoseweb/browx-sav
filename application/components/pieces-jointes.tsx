@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { genreIcone, hrefPiece, peutEtreEnLigne, tailleLisible } from '../lib/pieces-jointes.ts';
 import type { GenreIcone } from '../lib/pieces-jointes.ts';
 import type { PieceAffichee } from '../lib/lecture-directe.ts';
-import { PIECES } from '../lib/vocabulaire-pieces.ts';
+import type { AvisAffiche } from '../lib/avis-pieces.ts';
+import { AVIS_PIECE, PIECES } from '../lib/vocabulaire-pieces.ts';
 import './pieces-jointes.css';
 
 const TRAITS: Record<GenreIcone, ReactNode> = {
@@ -24,6 +25,12 @@ function Icone({ genre }: { genre: GenreIcone }) {
 
 // Nom d'une pièce écrit par la cliente, porté par `data-texte-cliente` : repris par la fiche de validation (components/fiche-validation.tsx).
 export const NomPiece = ({ nom }: { nom: string }) => <span className="pj-nom" data-texte-cliente="">{nom}</span>;
+
+// Avis du service sur la pièce (AVIS-PIECES-1225), sous son nom ; absent : pas encore lue.
+export function AvisPiece({ avis }: { avis: AvisAffiche | null | undefined }) {
+  if (avis == null) return null;
+  return <span className={`caption pj-avis ${avis.ton === 'attention' ? 'dm-raison' : 'secondaire'}`} data-avis-piece={avis.ton}>{AVIS_PIECE.prefixe} : {avis.texte}</span>;
+}
 
 export function PiecesJointes({ dossierId, filId, messageId, pieces }: { dossierId: number; filId: string; messageId: string; pieces: PieceAffichee[] | undefined }) {
   if (pieces === undefined || pieces.length === 0) return null;
@@ -45,6 +52,7 @@ export function PiecesJointes({ dossierId, filId, messageId, pieces }: { dossier
                 <a className="pj-lien" href={`${href}&telecharger=1`} download aria-label={PIECES.telechargeNom(nom)}>{PIECES.telecharger}</a>
               </span>
             )}
+            <AvisPiece avis={p.avis} />
           </li>
         );
       })}

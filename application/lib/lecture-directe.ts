@@ -11,6 +11,7 @@
 // Chaque lecture est bornée (DELAI_LECTURE_MS) : les réessais des connecteurs (jusqu'à une minute sur un quota Gmail) ne tiennent pas
 // une page ouverte ; au-delà, « indisponible » (delai). Pas de `server-only` ici : le fichier est testé par node --test
 // (lib/lecture-directe.spec.ts) ; seules les pages, composants serveur, l'importent.
+import type { AvisAffiche } from './avis-pieces.ts';
 import { commandePourDocument, notesDeCommande } from '../../connectors/shopify-facture.ts';
 import type { NotesCommande } from '../../connectors/shopify-facture.ts';
 import type { CommandeDocument } from '../../core/facture.ts';
@@ -201,7 +202,7 @@ export interface MessageAffiche {
   // Noms de fichier des pièces (bruts et assainis), en mémoire seulement : retirés du texte transmis à l'IA (lire_fil, retirerNomsDePieces).
   nomsPieces?: string[];
 }
-export interface PieceAffichee { cle: string; nom: string; type: string; taille: number | null; telechargeable: boolean; enLigne: boolean; emailJoint: boolean }
+export interface PieceAffichee { cle: string; nom: string; type: string; taille: number | null; telechargeable: boolean; enLigne: boolean; emailJoint: boolean; avis?: AvisAffiche | null }
 export interface FilAffiche { id: string; messages: MessageAffiche[] }
 export interface FilsAffiches {
   fils: FilAffiche[];

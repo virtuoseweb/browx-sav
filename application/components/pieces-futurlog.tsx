@@ -6,7 +6,7 @@ import type { PreuveDemandee } from '../../core/preuves-futurlog.ts';
 import { tailleLisible } from '../lib/pieces-jointes.ts';
 import { quand } from '../lib/demandes.ts';
 import { PIECES, PIECES_FUTURLOG } from '../lib/vocabulaire-pieces.ts';
-import { NomPiece } from './pieces-jointes.tsx';
+import { AvisPiece, NomPiece } from './pieces-jointes.tsx';
 
 export function PiecesPourFuturlog({ pieces, demandee, cochees, envoyees, maintenant }: {
   pieces: readonly PiecePourFuturlog[] | null; demandee: PreuveDemandee | null; cochees: ReadonlySet<string>; envoyees: ReadonlySet<string>; maintenant: Date;
@@ -28,6 +28,7 @@ export function PiecesPourFuturlog({ pieces, demandee, cochees, envoyees, mainte
                 <label className="champ-case dm-document-case">
                   <input type="checkbox" name="piece" value={p.valeur} disabled={p.raison !== null} defaultChecked={cochees.has(p.valeur)} />
                   <span><NomPiece nom={nom} /> <span className="caption secondaire">{[taille, quand(new Date(p.le), maintenant)].filter((x) => x !== null).join(' · ')}</span>
+                    {p.avis != null && <><br /><AvisPiece avis={p.avis} /></>}
                     {p.raison !== null && <><br /><span className="caption dm-raison">{PIECES_FUTURLOG.raison[p.raison]}</span></>}
                     {p.raison === null && envoyees.has(cleChoix(p.choix)) && <><br /><span className="caption secondaire">{PIECES_FUTURLOG.dejaEnvoyee}</span></>}</span>
                 </label>

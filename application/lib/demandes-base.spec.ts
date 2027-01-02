@@ -15,6 +15,7 @@ import { ajouterNote, notesDuDossier, retirerNote } from '../../store/notes-doss
 import { nombreAValider } from '../../store/remboursements.ts';
 import { attendLaCliente, fichesEnAttenteDeLaCliente } from './remboursements-attente.ts';
 import { garderFils } from '../../store/fils-gardes.ts';
+import { garderAvis } from '../../store/avis-pieces.ts';
 import { garderLecture } from '../../store/lectures-gardees.ts';
 import { ticketsManuels } from '../../store/schema-fils.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
@@ -553,6 +554,17 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.deepEqual([pleine?.question, pleine?.ticket, pleine?.futurlog?.texte, pleine?.preuve, pleine?.sansPiece, pleine?.depuis.toISOString(), pleine?.vu],
       ['Il me manque un flacon.', '482977', 'Erreur de notre part. Avez-vous une photo du colis ?', 'photos', true, h(2).toISOString(), h(3).getTime()]);
     assert.deepEqual(pleine?.faits.map((f) => f.texte), ['Commande du 1er novembre', '2\u00a0× Teinture brun', 'Colis livré selon Futurlog, vu le 11 novembre', 'Réclamation ouverte le 11 novembre']);
+    // AVIS-PIECES-1225 : ses pièces avec l'avis gardé, la plus récente d'abord ; une vidéo dit pourquoi elle n'est pas lue, une photo pas encore lue ne dit rien, les nôtres n'y sont pas.
+    const piece = (cle: string, type: string) => ({ cle, nom: 'IMG.jpg', type, taille: 90_000, attachmentId: `a-${cle}`, enLigne: false, emailJoint: false });
+    const ecrit = (id: string, n: number, adresse: string, labelIds: string[], pieces: ReturnType<typeof piece>[]) => ({ id, labelIds, date: h(n).getTime(), entetes: {}, de: { nom: 'X', adresse }, repondreA: null, a: [], objet: 'Colis', texte: 'Voici.', piecesJointes: true, pieces });
+    await garderFils(db, [{ id: 'fil-attente', messages: [ecrit('m-attente', 3, 'cliente@exemple.test', ['INBOX'], [piece('1', 'image/jpeg'), piece('2', 'video/mp4'), piece('3', 'image/jpeg')]), ecrit('m-nous', 2.5, 'sav@example.test', ['SENT'], [piece('1', 'video/mp4')])] }], h(0.5));
+    await garderAvis(db, { messageId: 'm-attente', cle: '1' }, { codes: { type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'oui', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
+      attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' } }, h(1));
+    const [avecPieces] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual(avecPieces?.pieces.map((p) => [p.texte.split(/[,:]/)[0]!.trim(), p.ton]), [['Vidéo', 'attention'], ['Photo du produit', 'neutre']]);
+    assert.equal(avecPieces?.sansPiece, false);
+    assert.deepEqual((await lireDemandesAConfirmer(db, MAINTENANT, null))[0]?.pieces, [], 'adresse du SAV inconnue : aucune pièce attribuée à la cliente');
+    await db.execute(sql`delete from lectures_gardees where cle like 'pieces:avis:%'`);
     // E-mail de Futurlog à lire : le portail n'attend rien de nous ; son dernier message y est quand même cité.
     await db.execute(sql`update tickets_portail set statut = 'attente_futurlog' where ticket_futurlog = '482977'`);
     await db.execute(sql`update decisions set motif = 'mail_futurlog_a_lire' where dossier_id = ${d!.id} and motif = 'reponse_attente_suite_equipe'`);

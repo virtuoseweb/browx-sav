@@ -281,6 +281,7 @@ export interface DepsPieces {
   ecrireAppel(a: AppelPiece): Promise<boolean>;
   compter(cle: string, n?: number): void;
   cache?: Map<string, CodesPiece>; // ombre : codes par pièce le temps d'une exécution (clé : message, partie, contexte)
+  avis?(p: DescriptionPiece, codes: CodesPiece): Promise<unknown>; // AVIS-PIECES-1225 : codes montrés à l'équipe (store/avis-pieces.ts) ; un échec ne change rien à la lecture
   maintenantMs?: () => number;
   delaiAppelMs?: number;
   budgetMs?: number;
@@ -364,6 +365,7 @@ export async function lirePiecesDuFil(pieces: readonly DescriptionPiece[], c: Co
     }
     if (cle !== null) d.cache!.set(cle, r.codes);
     d.compter('pieces_lues');
+    await d.avis?.(p, r.codes).catch(() => undefined);
     lues.push({ rang: i + 1, format, codes: r.codes });
   }
   if (nonLue !== null) d.compter(`pieces_non_lues_${nonLue}`);

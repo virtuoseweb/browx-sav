@@ -11,11 +11,15 @@ import { filsDeLaCliente } from '../../store/tickets-manuels.ts';
 import { auteurAffiche, boiteSav } from './lecture-directe.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import { hrefPiece, valeurEmpreinte } from './pieces-jointes.ts';
+import { lireAvis } from '../../store/avis-pieces.ts';
+import { avisDeLaPiece } from './avis-pieces.ts';
+import type { AvisAffiche } from './avis-pieces.ts';
 
 export interface PiecePourFuturlog {
   valeur: string; // « <empreinte du message>/<partie> », seule valeur postée
   choix: PieceChoisie; // jamais rendu dans la page
   nom: string; type: string; taille: number | null; le: number; href: string; raison: RaisonPieceFuturlog | null;
+  avis?: AvisAffiche | null; // AVIS-PIECES-1225
   commande: string | null; // celle de la demande qui porte la conversation ; null : aucune citée
 }
 
@@ -40,7 +44,9 @@ export async function lirePiecesDeLaCliente(db: Pick<Db, 'select' | 'execute'>, 
     if (boite === null) return null; // sans l'adresse du SAV, nos propres pièces passeraient pour celles de la cliente
     const siens = await filsDeLaCliente(db, dossierId);
     const gardes = await lireFilsGardes(db, siens.map((f) => f.filId));
-    return piecesDeLaCliente(siens.flatMap((f) => { const g = gardes.get(f.filId); return g === undefined ? [] : [{ dossierId: f.dossierId, commande: f.commande, fil: g.fil }]; }), boite);
+    const pieces = piecesDeLaCliente(siens.flatMap((f) => { const g = gardes.get(f.filId); return g === undefined ? [] : [{ dossierId: f.dossierId, commande: f.commande, fil: g.fil }]; }), boite);
+    const lus = await lireAvis(db, pieces.map((p) => ({ messageId: p.choix.messageGmail, cle: p.choix.partie })));
+    return pieces.map((p) => ({ ...p, avis: avisDeLaPiece(p.choix.messageGmail, { cle: p.choix.partie, type: p.type, taille: p.taille, emailJoint: false }, lus) }));
   } catch {
     return null;
   }

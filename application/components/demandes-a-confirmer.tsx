@@ -130,7 +130,7 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
   const titre = `ac-titre-${d.id}`;
   const { phrase, principal } = decisionDe(d, envoi);
   const dit = d.reponse === null || d.reponse.texte === null ? null : promesse(d.reponse.texte);
-  const paroles = d.question !== null || d.reponse !== null || (d.futurlog !== null && d.futurlog.texte !== null);
+  const paroles = d.question !== null || d.pieces.length > 0 || d.reponse !== null || (d.futurlog !== null && d.futurlog.texte !== null);
   return (
     <li>
       <article className="carte ac-carte" aria-labelledby={titre} data-a-confirmer={d.id} data-quoi={d.quoi} data-principal={principal}>
@@ -152,6 +152,11 @@ function Carte({ d, noms, envoi, maintenant }: { d: DemandeAConfirmer; noms?: No
         {paroles && (
           <dl className="ac-paroles">
             {d.question !== null && <Parole qui={A_CONFIRMER.cliente} detail={d.ecritLe === null ? null : quand(d.ecritLe, maintenant)} attributs={{ 'data-question': '' }}><Cite e={extrait(d.question)} /></Parole>}
+            {d.pieces.length > 0 && (
+              <Parole qui={A_CONFIRMER.pieces} detail={null} attributs={{ 'data-pieces-avis': '' }}>
+                <ul className="ac-faits">{d.pieces.map((p, i) => <li key={i} className={p.ton === 'attention' ? 'etat-attention' : undefined}>{insecables(p.texte)}</li>)}</ul>
+              </Parole>
+            )}
             {d.futurlog !== null && d.futurlog.texte !== null && (
               <Parole qui={A_CONFIRMER.futurlog} attributs={{ 'data-futurlog-dit': '' }}
                 detail={d.ticket !== null ? A_CONFIRMER.futurlogNumero(d.ticket, d.futurlog.le === null ? null : quand(d.futurlog.le, maintenant)) : d.futurlog.le === null ? null : quand(d.futurlog.le, maintenant)}>

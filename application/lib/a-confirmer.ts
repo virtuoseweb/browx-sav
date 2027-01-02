@@ -20,6 +20,9 @@ import type { FaitCarte } from './carte-a-confirmer.ts';
 import { conversationsDesDemandes } from './conversations-demandes.ts';
 import { lirePiecesDeLaCliente } from './pieces-futurlog.ts';
 import { ETATS_TENANT_LA_COMMANDE, euros } from '../../core/remboursement.ts';
+import { lireAvis } from '../../store/avis-pieces.ts';
+import { avisDeLaPiece } from './avis-pieces.ts';
+import type { AvisAffiche } from './avis-pieces.ts';
 import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { redactions } from '../../store/schema-redaction.ts';
 import { MOTIFS_GESTE, conditionSegment, dateDemandeEnBase, futurlogARepondu, gesteEnAttenteEnBase, sujetEnBase } from './demandes-base.ts';
@@ -56,6 +59,7 @@ export interface DemandeAConfirmer {
   gestes: string[]; // gestes conseillés gardés par le passage (codes, reponses_pretes)
   question: string | null; ecritLe: Date | null; // ce qu'elle a écrit en dernier, seul (conversation gardée, lib/carte-a-confirmer.ts) ; montré à l'équipe, jamais écrit ailleurs
   reponse: { texte: string | null; type: string | null; le: Date } | null; // ce que le service a répondu
+  pieces: AvisAffiche[]; // avis du service sur ses pièces, la plus récente d'abord (AVIS-PIECES-1225)
   faits: FaitCarte[]; // ce que la base sait de la commande ; rien d'inconnu, aucun appel à Shopify ni à Futurlog
   autreCliente?: boolean; // la commande est, dans Shopify, celle d'une autre adresse
   filId: string | null; vu: number | null; vuFil: number | null; // conversation où répondre ; derniers messages connus (de la cliente, du fil), relus à l'envoi
@@ -128,6 +132,7 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
       where "dossiers"."id" in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) order by "fr"."dernier_message_le"`).catch(() => []),
     lireFaits(db, lignes),
   ]);
+  const avis = await lireAvis(db, [...conversations.values()].flatMap((c) => c.pieces));
   const reponse = new Map(partis.map((e) => [e.dossier!, e] as const)); // la dernière partie
   const conseil = new Map((conseils as unknown as { id: number; gestes: unknown }[]).map((c) => [Number(c.id), Array.isArray(c.gestes) ? c.gestes.filter((g): g is string => typeof g === 'string') : []] as const));
   const ticket = new Map((tickets as unknown as { id: number; ticket: string; le: Date | string | null; texte: string | null }[]).map((t) => [Number(t.id), t] as const));
@@ -153,6 +158,7 @@ export async function lireDemandesAConfirmer(db: Db, maintenant: Date, boite: st
       mailFuturlog: parMail.includes(l.id),
       rembourse: fait === undefined ? null : { le: fait.le!, centimes: fait.centimes }, etiquettes: etiquettes.get(l.id) ?? [], gestes: (conseil.get(l.id) ?? []).filter((g) => fait === undefined || g !== 'remboursement'),
       question: c?.dernierTexte ?? null, ecritLe: c?.ecritLe == null ? null : new Date(c.ecritLe), reponse: repondu, faits: faits.faitsDe(l, Math.max(c?.photos ?? 0, (pieces.get(l.id) ?? []).filter((p) => /^(?:image|video)\//.test(p.type)).length), t?.texte == null ? null : t.ticket, maintenant),
+      pieces: (c?.pieces ?? []).flatMap((p) => avisDeLaPiece(p.messageId, p, avis) ?? []),
       filId: c?.filId ?? null, vu: c?.vu ?? null, vuFil: c?.vuFil ?? null, autreCliente: faits.autreCliente(l),
     };
   });
