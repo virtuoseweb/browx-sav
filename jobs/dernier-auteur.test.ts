@@ -123,14 +123,14 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     assert.equal((await base.sql`select statut from envois where fil_id = 'b'`)[0]!.statut, 'prevu');
   });
 
-  it('SPAM-REMONTE-1223 : message sorti du Spam après trois jours : ni la reprise ni « Actualiser » n\'y répondent, même si le fil est repris par l\'équipe', async () => {
+  it('SPAM-REPOND-1225 : message sorti du Spam et laissé à l\'équipe par l\'ancienne règle : repris comme les autres, par le passage et par « Actualiser »', async () => {
     const t0 = Date.now() - 2 * 3_600_000;
     for (const n of ['a', 'b', 'c']) gmail[n] = [cliente(`${n}1`, t0, n)];
     await passer(null);
     await base.sql`update fils set etat = 'HUMAIN' where id in ('b', 'c')`;
     await base.sql`update decisions set motif = 'spam_ancien' where fil_id in ('a', 'b')`;
     const attente = async (demande?: string[]) => (await filsReprisEnAttente(base.db, 50, new Date(), demande)).sort();
-    assert.deepEqual([await attente(), await attente(['a', 'b', 'c'])], [['c'], ['c']], 'témoin : c, reprise par l\'équipe, sans spam');
+    assert.deepEqual([await attente(), await attente(['a', 'b', 'c'])], [['a', 'b', 'c'], ['a', 'b', 'c']]);
   });
 
   it('cas (a) à (h) : auteur écrit par le passage, réponse Gmail seule revue par la relecture, groupes et compte « À vous » justes', async () => {
@@ -317,15 +317,16 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     assert.equal(((await auteurs()) as Record<string, string>).v, 'inconnu', 'fil relu illisible : auteur inconnu (arbitrage E1-L2)');
     assert.equal((await groupes()).v, 'aVous');
   });
-  it('E1-L2 : dix fils relus durablement illisibles ne bloquent pas un onzième répondu dans Gmail, relu au passage suivant', async () => {
+  it('E1-L2 : un budget entier de fils durablement illisibles ne bloque pas le suivant, répondu dans Gmail, relu au passage suivant', async () => {
     const t0 = Date.now() - 3 * 86_400_000;
     const n = RELECTURE_MAX + 1;
+    const suivant = `x${RELECTURE_MAX}`;
     for (let i = 0; i < n; i += 1) gmail[`x${i}`] = [cliente(`x${i}-1`, t0, `x${i}`)];
     const p1 = await passer(new Date(t0 - 3_600_000).toISOString());
     assert.equal(p1.comptes.decisions, n);
     const d0 = Math.ceil(Number((await base.sql`select extract(epoch from max(decide_le)) * 1000 as m from decisions`)[0]!.m));
     for (let i = 0; i < n; i += 1) gmail[`x${i}`]!.push(equipe(`x${i}-2`, d0 + 5, `x${i}`));
-    // x10 (le onzième) relevé le plus récemment : dernier dans l'ordre ; x0 à x9 ne se lisent plus.
+    // `suivant` relevé le plus récemment : dernier dans l'ordre ; tous ceux d'avant ne se lisent plus.
     for (let i = 0; i < n; i += 1) await base.sql`update fils set dernier_auteur_releve_le = now() - make_interval(mins => ${n - i}) where id = ${`x${i}`}`;
     for (let i = 0; i < RELECTURE_MAX; i += 1) enPanne.add(`x${i}`);
     await pause(30);
@@ -333,11 +334,11 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     assert.equal(p2.reussi, true, JSON.stringify(p2.comptes));
     assert.equal(p2.comptes.relecture_lecture_en_echec, RELECTURE_MAX, JSON.stringify(p2.comptes));
     const a2 = await auteurs() as Record<string, string>;
-    assert.equal(a2.x10, 'cliente', 'prémisse : le onzième attend, budget épuisé');
-    assert.equal(Object.values(a2).filter((a) => a === 'inconnu').length, RELECTURE_MAX, 'les dix illisibles : inconnu');
+    assert.equal(a2[suivant], 'cliente', 'prémisse : le suivant attend, budget épuisé');
+    assert.equal(Object.values(a2).filter((a) => a === 'inconnu').length, RELECTURE_MAX, 'les illisibles : inconnu');
     const p3 = await passer(p2.curseur);
     assert.equal(p3.comptes.relecture_reponse_equipe, RELECTURE_MAX, JSON.stringify(p3.comptes));
-    assert.equal(((await auteurs()) as Record<string, string>).x10, 'equipe', 'le onzième est relu au passage suivant');
-    assert.equal((await groupes()).x10, 'attente');
+    assert.equal(((await auteurs()) as Record<string, string>)[suivant], 'equipe', 'relu au passage suivant');
+    assert.equal((await groupes() as Record<string, string>)[suivant], 'attente');
   });
 });

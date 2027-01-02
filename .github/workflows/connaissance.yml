@@ -20,7 +20,7 @@ concurrency:
 jobs:
   connaissance:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -29,7 +29,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Fiches produit Shopify
-        timeout-minutes: 10
+        timeout-minutes: 30 # 508 fiches écrites en 10 minutes le 2026-11-23, puis arrêt ; une fiche changée coûte plusieurs allers-retours
         run: node jobs/connaissance-fiches.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

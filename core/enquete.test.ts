@@ -50,7 +50,7 @@ describe('listes fermées : concordance avec le schéma (contraintes SQL)', () =
   });
   it('les modèles conseillés sont les codes branchés T1 à T9 ; les autres modèles client-* de templates/ restent hors liste', () => {
     assert.deepEqual(MODELES_CONSEILLES, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'aucun']);
-    assert.equal(readdirSync(new URL('../templates/', import.meta.url)).filter((f) => f.startsWith('client-')).length, 143); // REPONSES-TYPES-1223 (2026-12-23) : cinq de plus (T190 à T194) ; SUIVI-SANS-LIEN-1202 (2026-12-02) : quatre de plus (T184 à T187) ; ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : un de plus (T183) ; MODELES-MANQUANTS-1202 (2026-12-02) : trois de plus (T180 à T182) ; FACTURE-1201 (2026-12-01) : un de plus (T170) ; NEGO-1201 (2026-12-01) : six de plus (T160 à T165) ; SUIVI-LIVRE-1126 (2026-11-26) : un de plus (T150) ; signalements (2026-11-24) : quatre de plus (T140 à T143) ; argent (2026-11-23) : sept de plus (T110 à T116) ; questions produit (2026-11-23) : neuf de plus (T120 à T128) ; flux manquants (2026-11-23) : onze de plus ; 17 reçus + T16, T18 et colis non retiré (lot 1, 2026-11-16) + T19 à T22 (lot 12, 2026-11-17) + 63 du catalogue H10 (T23 à T85, tranche 3a)
+    assert.equal(readdirSync(new URL('../templates/', import.meta.url)).filter((f) => f.startsWith('client-')).length, 144); // REPONSES-TYPES-1223 (2026-12-23) : cinq de plus (T190 à T194) ; SUIVI-SANS-LIEN-1202 (2026-12-02) : quatre de plus (T184 à T187) ; ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : un de plus (T183) ; MODELES-MANQUANTS-1202 (2026-12-02) : trois de plus (T180 à T182) ; FACTURE-1201 (2026-12-01) : un de plus (T170) ; NEGO-1201 (2026-12-01) : six de plus (T160 à T165) ; SUIVI-LIVRE-1126 (2026-11-26) : un de plus (T150) ; signalements (2026-11-24) : quatre de plus (T140 à T143) ; argent (2026-11-23) : sept de plus (T110 à T116) ; questions produit (2026-11-23) : neuf de plus (T120 à T128) ; flux manquants (2026-11-23) : onze de plus ; 17 reçus + T16, T18 et colis non retiré (lot 1, 2026-11-16) + T19 à T22 (lot 12, 2026-11-17) + 63 du catalogue H10 (T23 à T85, tranche 3a)
   });
 });
 
@@ -493,5 +493,14 @@ describe('faits datés de la commande : tranches de jours, remboursement', () =>
     const c = await executerEnquetes(d.depot, o, { passageId: 1, maintenant: MAINTENANT });
     assert.deepEqual([lu, c.enquete_shopify_garde], [['#15400'], undefined]);
     assert.match(f.appels[0].messages[0].content, /shopify_expedition:unfulfilled/);
+  });
+});
+
+describe('COLIS-REVENU-1231 (1002) : le fait lu par le brouillon de l\'équipe', () => {
+  it('colis revenu : posé à côté de l\'état 90 ; absent sinon', () => {
+    const base = { decision: { motif: 'etat_non_relu', intention: null }, shopify: null, futurlog: [{ etat: 'Livrée', codeEtat: 90, colis: [] }], tickets: [], mails: [] };
+    const ids = (p: object) => construireFaits({ ...base, ...p }).map((f) => f.id).filter((x) => x.startsWith('futurlog_'));
+    assert.deepEqual(ids({ colisRevenu: true }), ['futurlog_etat:90', 'futurlog_retour:revenu_non_remis']);
+    assert.deepEqual(ids({}), ['futurlog_etat:90']);
   });
 });

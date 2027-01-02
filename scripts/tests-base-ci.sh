@@ -82,7 +82,16 @@ set -u
 # QUESTION-EN-PLUS-1223, FICHIER-NON-RECU-1223 : jobs/parcours/documents-ia.test.ts 15 -> 17, deux cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2698 + 4 = 2702.
 # SUITES-JAMAIS-DEUX-REPONSES, SUITES-RESERVATION-REELLE : fichier neuf jobs/parcours/suites-envoi.test.ts 8, un cas de plus dans jobs/parcours/redaction-envoi.test.ts ; MIN_TOTAL 2702 + 9 = 2711.
 # SYNTHESE-TOURNEE-1224 : fichier neuf application/lib/synthese-base.spec.ts 4 ; MIN_TOTAL 2711 + 4 = 2715.
-MIN_TOTAL=2737
+# CLOTURE-SATISFAITE-1225 : fichier neuf jobs/cloture-satisfaite.test.ts 4 ; réponse liée à un remboursement et cliente qui écrit, jobs/gestes-executeur.test.ts + 1 ; MIN_TOTAL 2738 + 5 = 2743.
+# PRODUIT-MANQUANT-1228 : jobs/parcours/documents-ia.test.ts 18 (+1, la réponse type de l'équipe part mot pour mot) ; MIN_TOTAL 2743 + 1 = 2744.
+# DOCUMENTS-EQUIPE-1228 : fichier neuf jobs/documents-equipe.test.ts 7 (fichier libre, guide et document de la liste, du clic à l'envoi ; pièce ajoutée dans Gmail refusée) ; MIN_TOTAL 2744 + 7 = 2751.
+# RENVOI-ARTICLES-1228 : fichier neuf store/brouillons-renvoi.test.ts 4 ; jobs/gestes-executeur.test.ts 119 (+7), application/lib/droits-geste.spec.ts 16 (+3), store/gestes.test.ts 33 (+1) ; MIN_TOTAL 2751 + 15 = 2766 (fichiers ciblés, suite complète non rejouée).
+# Alertes du renvoi au clic (RENVOI-ARTICLES-1228) : application/lib/droits-geste.spec.ts 17 (+1) ; MIN_TOTAL 2766 + 1 = 2767.
+# SUIVI-RECONNU-1230 : jobs/parcours/redaction-envoi.test.ts 82 (+2) ; MIN_TOTAL 2813 + 2 = 2815.
+# LANGUE-CLIENTE-1230 : jobs/parcours/redaction-envoi.test.ts 89 (+7 mesurés, dont 6 parcours de traduction), store/traductions.test.ts 4 (+1) ; MIN_TOTAL 2815 + 8 = 2823.
+# SUIVI-CONTREDIT-1230 : jobs/parcours/redaction-envoi.test.ts 90 (+1) ; MIN_TOTAL 2823 + 1 = 2824.
+# AVIS-PIECES-1225 : fichier neuf jobs/avis-pieces.test.ts 4 ; MIN_TOTAL 2824 + 4 = 2828.
+MIN_TOTAL=2828
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -93,6 +102,7 @@ plancher_de() {
     jobs/avis-pieces.test.ts) echo 4 ;; # AVIS-PIECES-1225
     store/lectures-gardees.test.ts) echo 3 ;;
     store/regler-demandes.test.ts) echo 4 ;;
+    store/relance-portail.test.ts) echo 2 ;; # RELANCE-PORTAIL-1225
     application/lib/aujourdhui.spec.ts) echo 27 ;;
     application/lib/chiffres-sav-lecture.spec.ts) echo 23 ;;
     application/lib/contrats-chiffres.spec.ts) echo 54 ;;
@@ -100,7 +110,8 @@ plancher_de() {
     application/lib/avis-action.spec.ts) echo 6 ;;
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
     application/lib/demandes-base.spec.ts) echo 18 ;;
-    application/lib/droits-geste.spec.ts) echo 13 ;;
+    application/lib/etiquettes.spec.ts) echo 5 ;; # ETIQUETTES-1225
+    application/lib/droits-geste.spec.ts) echo 17 ;;
     application/lib/droits-marche-flux.spec.ts) echo 3 ;;
     application/lib/droits-reglages-actions.spec.ts) echo 10 ;;
     application/lib/droits-remboursement.spec.ts) echo 15 ;;
@@ -138,13 +149,15 @@ plancher_de() {
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
     jobs/ombre-humain.test.ts) echo 151 ;;
+    jobs/cloture-satisfaite.test.ts) echo 4 ;; # CLOTURE-SATISFAITE-1225
     jobs/emails-auto.test.ts) echo 27 ;;
     application/lib/droits-emails-auto.spec.ts) echo 5 ;;
     store/litiges.test.ts) echo 10 ;;
+    store/brouillons-renvoi.test.ts) echo 4 ;;
     application/lib/litiges-rendu.spec.ts) echo 13 ;;
     application/lib/droits-litiges.spec.ts) echo 6 ;;
     application/lib/progression-base.spec.ts) echo 4 ;;
-    jobs/gestes-executeur.test.ts) echo 111 ;;
+    jobs/gestes-executeur.test.ts) echo 119 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
@@ -157,7 +170,7 @@ plancher_de() {
     jobs/tickets-manuels.test.ts) echo 8 ;;
     jobs/dus-moteur-nouveau.test.ts) echo 2 ;;
     jobs/parcours/conversation.test.ts) echo 34 ;;
-    jobs/parcours/documents-ia.test.ts) echo 17 ;;
+    jobs/parcours/documents-ia.test.ts) echo 18 ;;
     jobs/parcours/futurlog.test.ts) echo 23 ;;
     jobs/parcours/gestes.test.ts) echo 38 ;;
     jobs/parcours/premier-clic.test.ts) echo 6 ;;
@@ -168,7 +181,7 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
-    jobs/parcours/redaction-envoi.test.ts) echo 44 ;;
+    jobs/parcours/redaction-envoi.test.ts) echo 90 ;;
     jobs/parcours/suite-futurlog.test.ts) echo 7 ;;
     jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
@@ -182,6 +195,7 @@ plancher_de() {
     jobs/ventes-histo.test.ts) echo 33 ;;
     jobs/ventes-isolement.test.ts) echo 25 ;;
     jobs/ventes.test.ts) echo 42 ;;
+    jobs/documents-equipe.test.ts) echo 7 ;;
     jobs/verrou-planifie.test.ts) echo 3 ;;
     scripts/rapport-rejeu-fil.test.ts) echo 10 ;;
     scripts/correction-rejeu.test.ts) echo 15 ;;
@@ -206,7 +220,7 @@ plancher_de() {
     application/lib/synthese-base.spec.ts) echo 4 ;;
     store/valeurs.test.ts) echo 11 ;;
     store/envois-manuels.test.ts) echo 14 ;;
-    store/gestes.test.ts) echo 32 ;;
+    store/gestes.test.ts) echo 33 ;;
     store/migration-0040.test.ts) echo 2 ;;
     store/migration-0041-0042.test.ts) echo 6 ;;
     store/migration-0043.test.ts) echo 8 ;;
@@ -250,7 +264,7 @@ plancher_de() {
     store/equipe-ailleurs.test.ts) echo 3 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;
-    store/traductions.test.ts) echo 3 ;;
+    store/traductions.test.ts) echo 4 ;;
     store/reglages.test.ts) echo 57 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/remboursements.test.ts) echo 29 ;;
@@ -262,6 +276,7 @@ plancher_de() {
     store/spam.test.ts) echo 2 ;;
     store/tickets-commande.test.ts) echo 4 ;;
     jobs/parcours/suite-portail.test.ts) echo 9 ;;
+    jobs/parcours/une-reponse-par-demande.test.ts) echo 10 ;;
     store/suivi-reclamation.test.ts) echo 15 ;;
     store/traitement.test.ts) echo 14 ;;
     store/validations.test.ts) echo 20 ;;

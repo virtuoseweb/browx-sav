@@ -36,13 +36,19 @@ describe('production actuelle (aucun réglage d’action posé, envois coupés, 
 
 describe('effet réel = porte de l’exécuteur', () => {
   it('annulation : la phrase est celle d’effetReel pour chaque position et chaque réglage', async () => {
-    const r = await reglages({ geste_annulation: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '3' });
+    const r = await reglages({ geste_annulation: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '3', preuve_ordercancel_sans_remboursement: 'oui' });
     const c = carteAction('annulation', r, { ...FAITS, aujourdhui: { annulation: 1 } });
     const attendu = effetReel('annulation', {
-      position: 'auto', arret: false, envoiActif: true, envoiManuelActif: false, modeCron: 'envoi', disjoncteurOuvert: false, plafondJour: 3, aujourdhui: 1,
+      position: 'auto', arret: false, envoiActif: true, envoiManuelActif: false, modeCron: 'envoi', disjoncteurOuvert: false, plafondJour: 3, aujourdhui: 1, preuve: true,
     });
     assert.deepEqual(c.effet, attendu);
     assert.equal(c.effet.code, 'auto');
+    // ANNULATION-AUTO-1228 : tant qu'aucune annulation n'a réussi avec un clic, chacune attend un clic, et la carte le dit.
+    const sans = carteAction('annulation', await reglages({ geste_annulation: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '3' }), FAITS);
+    assert.equal(sans.effet.code, 'auto_sans_preuve');
+    assert.match(sans.effet.phrase, /première annulation/);
+    assert.match(sans.effetEquipe, /clic/);
+    assert.deepEqual(motsInterdits(sans.effetEquipe).map((m) => m.mot), []);
     // Disjoncteur des actions ouvert : rien ne part seul.
     const d = carteAction('annulation', await reglages({ geste_annulation: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '3', disjoncteur_gestes: 'ouvert' }), FAITS);
     assert.equal(d.effet.code, 'auto_disjoncteur');
@@ -245,7 +251,7 @@ describe('montant saisi en euros', () => {
 
 describe('compte du jour illisible', () => {
   it('jamais un compte à zéro inventé : la carte et la phrase de l’équipe disent que le compte n’a pas pu être lu', async () => {
-    const r = await reglages({ geste_annulation: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '3' });
+    const r = await reglages({ geste_annulation: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '3', preuve_ordercancel_sans_remboursement: 'oui' });
     const c = carteAction('annulation', r, { aujourdhui: {}, versionApi: null, compteIllisible: true });
     assert.match(c.effet.phrase, /compte du jour n’a pas pu être lu/);
     assert.match(c.effetEquipe, /compte du jour n’a pas pu être lu/);

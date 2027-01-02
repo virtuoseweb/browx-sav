@@ -70,7 +70,7 @@ describe('rapport quotidien : composition', () => {
 
   it('attente avec ancienneté, sans relance vers Futurlog (H10) ; anomalies en mots', () => {
     const { texte } = construireRapportQuotidien(JOURNEE);
-    assert.match(texte, /^- À Futurlog de répondre : 2, la plus ancienne depuis 9 jours\. Sans réponse, le service relance Futurlog tous les 4 jours\.$/m);
+    assert.match(texte, /^- À Futurlog de répondre : 2, la plus ancienne depuis 9 jours\. Sans réponse, le service relance Futurlog tous les 5 jours\.$/m);
     assert.match(texte, /^- À la cliente de répondre : 1, la plus ancienne depuis 1 jour\.$/m);
     assert.match(texte, /^- Alertes : 1 \(tournée manquante 1\)\.$/m);
     assert.match(texte, /^- Réponses à l’envoi incertain, à vérifier dans Gmail : 1\.$/m);

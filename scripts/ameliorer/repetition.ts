@@ -3,6 +3,7 @@
 // Usage, depuis la racine du dépôt :
 //   REPETITION_HOTE=<hôte de la copie, « ep-… »> SORTIE=data/ameliorer/repetition.txt node --env-file=<.env> scripts/ameliorer/repetition.ts
 //   FIL=<id Gmail> : cette seule conversation, comme « Actualiser » (une minute au lieu de dix) ; les réglages et les gardes sont ceux de la copie.
+//   JUSQUA=<date ISO> (avec FIL) : la conversation telle qu'elle était à cette date, pour rejouer un passage dont la réponse est déjà partie (la copie ne connaît pas cet envoi).
 //   PASSAGES=3 : nombre de passages (défaut 1). RESET=oui DEPUIS=<date ISO> : oublie, sur la copie, les réponses de l'IA et les reprises écrites depuis.
 // Refusé si la copie est la base de départ : cet outil écrit dans sa base.
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -67,6 +68,13 @@ const acces = (c: any) => ({
 let lireFilReel: any;
 const deps = {
   ...DEPS_PASSAGE_REELLES,
+  sources: async (...a: any[]) => {
+    const lues = await DEPS_PASSAGE_REELLES.sources(...a);
+    if (!process.env.JUSQUA) return lues;
+    const fin = Date.parse(process.env.JUSQUA);
+    if (Number.isNaN(fin) || !process.env.FIL) throw new Error('JUSQUA : une date ISO, avec FIL');
+    return { ...lues, lireFil: async (id: string) => { const f = await lues.lireFil(id); return { ...f, messages: f.messages.filter((m: any) => m.date <= fin) }; } };
+  },
   brouillons: async () => async () => {},
   portail: () => null,
   logistique: () => null,
@@ -77,7 +85,7 @@ const deps = {
     lireFilReel = k.ecriture.lireFil;
     return ecritureSurConnecteurs(db, {
       ...k,
-      gestes: { ...k.gestes, annuler: refuser('annuler'), rembourser: refuser('rembourser'), creerRenvoi: refuser('creerRenvoi'), poserTva: refuser('poserTva') },
+      gestes: { ...k.gestes, annuler: refuser('annuler'), rembourser: refuser('rembourser'), creerRenvoi: refuser('creerRenvoi'), creerBrouillon: refuser('creerBrouillon'), poserTva: refuser('poserTva') },
       manuel: { ...k.manuel, supprimerBrouillon: refuser('supprimerBrouillon') },
       ecriture: {
         ...k.ecriture,

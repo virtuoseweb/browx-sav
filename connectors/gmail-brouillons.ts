@@ -13,6 +13,7 @@ import type { FilGmail, MessageGmail } from './gmail.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const API_FICHIERS = 'https://gmail.googleapis.com/upload/gmail/v1/users/me';
 export const CRLF = '\r\n'; // repris par connectors/gmail-envoi.ts
 
 export const LIGNE_TEST = '[BROUILLON DE TEST DU SAV AUTOMATIQUE · NE PAS ENVOYER]';
@@ -134,7 +135,7 @@ export interface DemandeManuel {
   messageIdClient: string; // en-tête Message-ID du dernier message client, « <…> »
   objetOrigine: string;
   texte: string; // texte écrit par l'équipe, sans la ligne marqueur
-  // FACTURES-1219 : documents de la commande fabriqués par l'application (facture, avoir…), en PDF ; aucune autre pièce.
+  // Documents fabriqués par l'application (FACTURES-1219), attestations, fichiers choisis par l'équipe (DOCUMENTS-EQUIPE-1228).
   pieces?: PieceBrouillon[];
 }
 
@@ -164,19 +165,30 @@ export function construireMimeManuel(boite: string, d: DemandeManuel, frontiere 
   ].join(CRLF);
 }
 
+// DOCUMENTS-EQUIPE-1228 : au-delà de cette taille, le message part par l'adresse /upload de Gmail, en deux parties (l'objet JSON, puis le message tel quel). Google
+// documente 36 700 160 octets pour /upload (drafts.create et l'envoi, document de découverte gmail v1) et aucune limite pour le champ JSON `raw`, qui grossit encore
+// d'un tiers : seuil prudent. En dessous, rien ne change. https://developers.google.com/workspace/gmail/api/guides/uploads
+export const MIME_JSON_MAX = 2_000_000;
+export function corpsEnDeuxParties(objet: unknown, mime: string, frontiere = `sav-corps-${randomBytes(12).toString('hex')}`): { type: string; octets: Uint8Array<ArrayBuffer> } {
+  const texte = `--${frontiere}${CRLF}Content-Type: application/json; charset=UTF-8${CRLF}${CRLF}${JSON.stringify(objet)}${CRLF}`
+    + `--${frontiere}${CRLF}Content-Type: message/rfc822${CRLF}${CRLF}${mime}${CRLF}--${frontiere}--${CRLF}`;
+  return { type: `multipart/related; boundary=${frontiere}`, octets: new Uint8Array(Buffer.from(texte, 'utf8')) };
+}
+
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 // Un appel. POST (création) : jamais de réessai, un 5xx ou une coupure peut avoir créé le brouillon. GET et DELETE :
 // réessais sur réseau, 429 et 5xx. Rend le corps JSON, ou null pour 204 et 404 (brouillon absent).
-async function appeler(c: ConfigBrouillons, methode: 'GET' | 'POST' | 'DELETE', url: string, corps?: unknown): Promise<unknown> {
+async function appeler(c: ConfigBrouillons, methode: 'GET' | 'POST' | 'DELETE', url: string, corps?: unknown, lourd?: { type: string; octets: Uint8Array<ArrayBuffer> }): Promise<unknown> {
   const f = c.fetch ?? globalThis.fetch;
   const max = methode === 'POST' ? 0 : reessaisBrouillons.max;
   const entetes: Record<string, string> = { authorization: `Bearer ${c.token}` };
-  if (corps !== undefined) entetes['content-type'] = 'application/json';
+  if (lourd !== undefined) entetes['content-type'] = lourd.type;
+  else if (corps !== undefined) entetes['content-type'] = 'application/json';
   for (let tentative = 0; ; tentative++) {
     let res: Response | null = null;
     try {
-      res = await f(url, { method: methode, headers: entetes, body: corps === undefined ? undefined : JSON.stringify(corps) });
+      res = await f(url, { method: methode, headers: entetes, body: lourd?.octets ?? (corps === undefined ? undefined : JSON.stringify(corps)) });
     } catch {
       if (tentative >= max) throw new ErreurGmail(0, 'réseau indisponible', methode === 'POST' ? 'creation_ambigue' : 'reseau');
     }
@@ -200,10 +212,11 @@ async function appeler(c: ConfigBrouillons, methode: 'GET' | 'POST' | 'DELETE', 
   }
 }
 
-// drafts.create : POST users/me/drafts { message: { raw, threadId } }. `threadId` rendu : celui où Gmail a rangé le brouillon.
+// drafts.create : POST users/me/drafts { message: { raw, threadId } } (gros message : MIME_JSON_MAX). `threadId` rendu : celui où Gmail a rangé le brouillon.
 async function creer(c: ConfigBrouillons, mime: string, filId: string): Promise<{ id: string; threadId: string | null }> {
-  const raw = Buffer.from(mime, 'utf8').toString('base64url');
-  const r = (await appeler(c, 'POST', `${API}/drafts`, { message: { raw, threadId: filId } })) as
+  const r = (await (Buffer.byteLength(mime) > MIME_JSON_MAX
+    ? appeler(c, 'POST', `${API_FICHIERS}/drafts?uploadType=multipart`, undefined, corpsEnDeuxParties({ message: { threadId: filId } }, mime))
+    : appeler(c, 'POST', `${API}/drafts`, { message: { raw: Buffer.from(mime, 'utf8').toString('base64url'), threadId: filId } }))) as
     { id?: unknown; message?: { threadId?: unknown } } | null;
   if (typeof r?.id !== 'string' || r.id === '') throw new ErreurGmail(200, 'brouillon sans identifiant', 'creation_ambigue');
   return { id: r.id, threadId: typeof r.message?.threadId === 'string' ? r.message.threadId : null };

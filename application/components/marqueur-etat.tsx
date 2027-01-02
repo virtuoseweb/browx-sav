@@ -4,7 +4,7 @@
 import { Marqueur } from '../lib/affichage.tsx';
 import { etatEnMots } from '../lib/demandes.ts';
 import { FAMILLE_GROUPE, FAMILLE_URGENTE, familleEtat } from '../lib/demandes-etat.ts';
-import { DEMANDES, LEGENDE_ETATS, SENS_ETATS } from '../lib/vocabulaire-equipe.ts';
+import { DEMANDES, LEGENDE_ETATS, SENS_ETATS, SERVICE_A_REPONDU } from '../lib/vocabulaire-equipe.ts';
 import type { GroupeDemandes } from '../lib/vocabulaire-equipe.ts';
 import type { ReactNode } from 'react';
 
@@ -18,6 +18,7 @@ export function MarqueurEtat({ groupe, prise }: { groupe: GroupeDemandes; prise:
 export const MarqueurUrgente = () => <Marqueur famille={FAMILLE_URGENTE} titre={SENS_ETATS.urgente}>{LEGENDE_ETATS.urgente}</Marqueur>;
 // Réunion du 21/12 : une conversation de la demande a un message non lu dans Gmail (fils gardés en base, lib/demandes-base.ts nonLuEnBase).
 export const MarqueurNonLu = () => <Marqueur famille={FAMILLE_GROUPE.aVous} titre={SENS_ETATS.nonLu}>{LEGENDE_ETATS.nonLu}</Marqueur>;
+export const MarqueurService = () => <Marqueur famille={FAMILLE_GROUPE.traitees} titre={SERVICE_A_REPONDU.sens}>{SERVICE_A_REPONDU.libelle}</Marqueur>;
 export const MarqueurFuturlog = () => <Marqueur famille={FAMILLE_GROUPE.attente} titre={SENS_ETATS.futurlog}>{DEMANDES.futurlog.attente}</Marqueur>;
 
 // Légende repliable, sous les onglets de la liste : chaque étiquette telle qu'elle apparaît, puis sa phrase. Fermée par défaut (« moins, c'est plus »).
@@ -29,6 +30,7 @@ const LIGNES: { cle: string; marqueur: ReactNode; sens: string }[] = [
   { cle: 'attente', marqueur: <MarqueurEtat groupe="attente" prise={false} />, sens: SENS_ETATS.attente },
   { cle: 'futurlog', marqueur: <MarqueurFuturlog />, sens: SENS_ETATS.futurlog },
   { cle: 'nonLu', marqueur: <MarqueurNonLu />, sens: SENS_ETATS.nonLu },
+  { cle: 'service', marqueur: <MarqueurService />, sens: SERVICE_A_REPONDU.sens },
   { cle: 'traitees', marqueur: <MarqueurEtat groupe="traitees" prise={false} />, sens: SENS_ETATS.traitees },
   { cle: 'reglees', marqueur: <MarqueurEtat groupe="reglees" prise={false} />, sens: SENS_ETATS.reglees },
   { cle: 'autre', marqueur: <MarqueurEtat groupe="autre" prise={false} />, sens: SENS_ETATS.autre },

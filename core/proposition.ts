@@ -78,7 +78,7 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T180: 'annulation trop tardive : retour du colis demandé, remboursement à réception',
   T181: 'colis non retiré revenu : réexpédition en point relais ou à domicile au choix de la cliente',
   T182: 'numéro d\'une autre enseigne : aucune commande chez Brow.X, expéditeur de la confirmation à vérifier',
-  T183: 'article manquant sans numéro de commande : le numéro, les photos et les deux attestations demandés dans un seul message',
+  T183: 'article manquant sans numéro de commande : le numéro, les photos et l’attestation de non-détention demandés dans un seul message',
   T184: 'colis en cours d\'acheminement, mouvement récent, sans lien de suivi conforme : réponse sans lien (transporteur et n° de suivi si Futurlog les donne)',
   T185: 'colis disponible au point relais, sans lien de suivi conforme : réponse sans lien (transporteur et n° de suivi si Futurlog les donne)',
   T186: 'colis indiqué livré par le transporteur, sans lien de suivi conforme : réponse sans lien, sans affirmer la livraison comme prouvée',

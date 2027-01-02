@@ -19,6 +19,7 @@ import type { CodeRefusModele } from '../../store/modeles.ts';
 import type { PeriodeDerniere } from '../../connectors/shopify.ts';
 import type { CodeRefusTraitement } from '../../store/traitement.ts';
 import type { CodeRefusManuel } from './envoi-manuel.ts';
+import { REFUS_FICHIER } from './vocabulaire-factures.ts';
 import type { MotifClic } from './gestes-ecran.ts';
 import type { DetailClos, DetailEchec, VoieGeste } from '../../core/gestes.ts';
 
@@ -139,6 +140,9 @@ export const SUJETS: Record<Intention, string> = {
   suivi_retour: 'Suivi d’un retour',
 };
 export const SUJET_QUESTION_AVANT_ACHAT = 'Question avant achat';
+// Étiquettes en plus du sujet (lib/etiquettes.ts, ETIQUETTES-1225) : ce que la cliente dit aussi.
+export const ETIQUETTES_PLUS = { remboursement: 'Remboursement', sante: 'Santé' } as const;
+export const ETIQUETTES = { parleAussi: 'Elle parle aussi de :' } as const;
 
 // Route du routeur : le sujet de la réponse, jamais le nom de la route. Une route sans sujet (exception, aucune action) n'a pas de mot.
 export const ROUTES_EQUIPE: Record<Route, Mot> = {
@@ -232,6 +236,8 @@ export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   reglees: 'Réglées',
   autre: 'Autres demandes',
 };
+// Onglet et repère de ligne : qui a répondu, en plus de l'état (SERVICE-A-REPONDU-1225, lib/demandes-base.ts serviceAEcritEnBase).
+export const SERVICE_A_REPONDU = { libelle: 'Le service a répondu', sens: 'Un e-mail du service est parti dans cette demande. L’étiquette d’à côté dit ce qu’il reste à faire.' } as const;
 // État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
 export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
@@ -532,6 +538,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   changement_adresse_ou_relais: 'Adresse, lieu ou contact évoqué, colis déjà parti : à regarder',
   trop_tard_colis_immobile: 'Annulation ou modification demandée, colis immobile : à regarder',
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée : à vous de répondre à la cliente',
+  ticket_service_impossible: 'Demande à Futurlog annoncée mais pas partie : à faire par vous',
   // Lot 6 (2026-11-16) : produit défectueux (T16) et partenariat (T18) que le service laisse à l'équipe.
   photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
   photos_defaut_visibles: 'Photos du produit défectueux lues, défaut visible : remboursement préparé',
@@ -581,6 +588,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_renvoi_manque_sans_dossier: 'Article manquant prouvé, demande introuvable : à vous de répondre à la cliente',
   geste_renvoi_manque_deja_ouvert: 'Article manquant prouvé, une action est déjà ouverte : à vous de répondre à la cliente',
   geste_trop_tard: 'Trop tard chez Futurlog : à vous de répondre à la cliente',
+  geste_annulation_a_confirmer: 'Annulation à relire avant d’aller plus loin : la cliente, l’équipe ou Futurlog a écrit entre-temps',
   // Relances Futurlog (décision de Brow.X du 2026-11-30) : la relance ne repart plus, l'équipe regarde.
   relance_futurlog_ambigue: 'Une relance à Futurlog n’a peut-être pas abouti : vérifiez dans MyFuturLog',
   relance_futurlog_refusee: 'Futurlog a refusé la relance : à vous de relancer à la main',
@@ -654,7 +662,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
   'erreur_preparation_justificatifs', 'article_manquant_renvoi', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
   'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_suivi_lu', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete', 'livre_non_recu_remboursement_demande',
-  'a_verifier_colis_multiples_ou_code_inconnu', 'autre_commande_probable', 'etat_en_retard_possible', 'point_relais_ou_annulee', 'seconde_demande',
+  'livree_apres_message', 'a_verifier_colis_multiples_ou_code_inconnu', 'autre_commande_probable', 'etat_en_retard_possible', 'point_relais_ou_annulee', 'seconde_demande',
   'signal_defaut', 'signal_sante', 'signal_colis_recu_sans_contenu', 'signal_evenement_transporteur', 'signal_retour_deja_poste',
   'signal_parcours_deja_tente', 'signal_verifications_deja_faites', 'signal_autre_commande', 'veto_autoErreur', 'veto_envoiErrone', 'veto_defaut',
   'veto_nonReception', 'veto_annulMod', 'veto_livreNonRecu', 'intention_produit_defectueux_sans_flux', 'intention_facture_sans_flux',
@@ -722,7 +730,12 @@ export const REFUS_MANUEL = {
   reponse_en_cours_autre_fil: 'Une réponse est déjà en cours pour cette cliente. Attendez qu’elle soit partie.',
   reponse_deja_partie_autre_fil: 'Une réponse est déjà partie pour cette cliente depuis son dernier message.',
   brouillon_equipe_autre_fil: 'Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord.',
-  attestation_indisponible: 'L’attestation n’a pas pu être lue. Rien n’est envoyé, prévenez Simon.',
+  attestation_indisponible: 'Le guide ou l’attestation n’a pas pu être lu. Rien n’est envoyé, prévenez Simon.',
+  ...REFUS_FICHIER,
+  document_refuse: 'Un des documents préparés n’est pas valable. Rien n’est envoyé, prévenez Simon.',
+  document_retire: 'Un document choisi vient d’être retiré de la liste. Rien n’est envoyé : choisissez-en un autre.',
+  fichiers_pas_prets: 'L’envoi de vos propres fichiers n’est pas encore disponible. Rien n’est envoyé : renvoyez votre réponse sans eux.',
+  fichiers_non_joints: 'Vos fichiers n’ont pas pu être joints. Rien n’est envoyé, réessayez.',
   facture_indisponible: 'La facture n’a pas pu être préparée : Shopify ne répond pas ou la commande est introuvable. Rien n’est envoyé, réessayez.',
 } as const satisfies Record<CodeRefusManuel, string>;
 
@@ -863,8 +876,8 @@ export const ATTENTES_CONVERSATION = {
   definition: (filtre: boolean) => (filtre
     ? '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet, sous le même filtre.'
     : '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet et le Journal du jour.'),
-  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : le service relance Futurlog tous les 4 jours sans réponse ; le détail est sur la page de la demande.
-  aide: 'Sans réponse de Futurlog, le service relance la réclamation tous les 4 jours : ces demandes restent ici jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : le service relance Futurlog tous les 5 jours sans réponse ; le détail est sur la page de la demande.
+  aide: 'Sans réponse de Futurlog, le service relance la réclamation tous les 5 jours : ces demandes restent ici jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
   nomEnCours: 'Recherche du nom',
   illisible: 'Les attentes du service n’ont pas pu être lues.',
   type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
@@ -889,7 +902,7 @@ export const DEMANDES = {
     aConfirmer: 'Aucun geste à faire.',
     futurlog: 'Aucune demande n’attend Futurlog.',
     attente: 'Aucune demande n’attend une réponse de la cliente.',
-    traitees: 'Le service n’a traité aucune demande pour l’instant.',
+    traitees: 'Le service n’a répondu à aucune demande pour l’instant.',
     reglees: 'Aucune demande réglée pour l’instant.',
     autre: 'Aucune autre demande.',
   },
@@ -962,7 +975,7 @@ export const DEMANDES = {
     aConfirmer: 'La cliente a déjà sa réponse ; il reste un geste de votre côté (remboursement, facture, renvoi, vérification), ou une réponse à donner à Futurlog. Les mêmes demandes sont dans « À confirmer », avec de quoi répondre.',
     futurlog: 'Une demande ou une réclamation est chez Futurlog, ou vous venez de lui écrire : sa réponse est attendue. Quand Futurlog répond, la demande passe dans « À confirmer ».',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
-    traitees: 'Le service s’en est chargé seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : vous voyez ce qu’il aurait fait.',
+    traitees: 'Toutes les demandes où le service a écrit à la cliente ou ouvert une réclamation chez Futurlog. L’étiquette de chaque ligne dit ce qu’il reste à faire ; les mêmes demandes sont aussi dans l’onglet de cette étiquette.',
     reglees: 'Demandes closes ou marquées réglées.',
     autre: 'Ni une réponse attendue, ni une réponse partie, ni un traitement du service : par exemple une notification ou un message sans demande.',
   },
@@ -1568,7 +1581,7 @@ export const REPONSES_TYPES = {
   // Parcours réel (2026-11-18, défaut 6) : les cases « À renseigner » sont orange, et se remplissent par leur champ, pas dans le texte.
   aideValeurs: 'Les cases orange « À renseigner » ne se tapent pas non plus : écrivez leur valeur dans son champ, sous le texte.',
   ajouter: 'Ajouter un champ',
-  confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
+  effet: 'Ce texte remplacera l’ancien pour les prochaines réponses, y compris celles du service. La signature se remet toute seule.',
   enregistrer: 'Enregistrer',
   enregistrement: 'Enregistrement…',
   annuler: 'Annuler',
@@ -1665,7 +1678,7 @@ export const CATALOGUE_EQUIPE = {
   plusTardListe: 'À préciser plus tard, par Simon :',
   pretSaufValeur: 'Tant qu’une case « à renseigner » reste dans le texte, cette réponse ne part jamais.',
   // Ces réponses ne partent pas encore : jamais « les prochaines réponses utilisent ce texte ».
-  enregistre: 'Enregistré et validé. Cette réponse ne part pas encore.',
+  enregistre: 'Enregistré et validé. Le nouveau texte est proposé dans « Répondre ».',
 } as const;
 
 export const VALEURS_EQUIPE = {
@@ -1865,6 +1878,7 @@ export const ENQUETE_FAITS_EQUIPE: Record<string, Record<string, string | null>>
     35: 'Colis emballé chez Futurlog', 40: 'Colis expédié', 50: 'Colis pris en charge par le transporteur', 55: 'Colis en chemin',
     60: 'Colis en cours de livraison', 70: 'Colis disponible au point de retrait', 90: 'Colis livré d’après Futurlog', 0: null, inconnu: null,
   },
+  futurlog_retour: { revenu_non_remis: 'Colis revenu à l’entrepôt sans avoir été remis à la cliente' },
   // Code transporteur de Futurlog (GetCarriers), réduit à son préfixe en minuscules.
   futurlog_transporteur: {
     mre: 'Transporteur : Mondial Relay', cpr: 'Transporteur : Colis Privé', cps: 'Transporteur : Colis Privé', cpa: 'Transporteur : Colis Privé',
@@ -2212,6 +2226,7 @@ export const REMBOURSEMENT = {
     // Lot D : relecture de ce qui est déjà remboursé dans Shopify, juste avant le geste.
     validee_service: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent : ne le faites pas vous-même.', erreur: false },
     validee_service_reponse: { texte: 'Remboursement validé. Le service le fait dans Shopify dans les minutes qui suivent, puis l’e-mail part à la cliente. Vous n’avez rien d’autre à faire.', erreur: false },
+    somme_contredite: { texte: 'Rien n’a été remboursé : l’e-mail annonce une autre somme que le remboursement. Corrigez la somme dans l’e-mail sur la fiche, puis cliquez « Je valide ».', erreur: true },
     validee_service_sans_reponse: { texte: 'Remboursement validé : le service le fait dans Shopify dans les minutes qui suivent. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
     validee_reponse: { texte: 'Remboursement validé. Faites-le maintenant dans Shopify, puis cliquez « Je l’ai fait dans Shopify » : l’e-mail partira à la cliente.', erreur: false },
     validee_sans_reponse: { texte: 'Remboursement validé : faites-le maintenant dans Shopify. L’e-mail n’a pas pu être préparé : écrivez à la cliente depuis sa demande.', erreur: true },
@@ -2286,6 +2301,7 @@ const PLUS_POSSIBLE_DE: Readonly<Record<DetailClos, string>> = {
   pays_change: 'Le pays de livraison a changé dans Shopify, donc les frais et les taxes aussi : rien n’est demandé à Futurlog.',
   renvoi_non_relu: 'Je n’ai pas pu relire la commande d’origine : rien n’est créé.',
   recherche_incertaine: 'Je ne peux pas vérifier qu’aucun renvoi n’existe déjà : rien n’est créé.',
+  deja_renvoyee: 'Cette commande a déjà été renvoyée par Futurlog : rien n’est créé une seconde fois.',
   stock: 'Le stock ne suffit pas : rien n’est créé.',
   lignes_hors_commande: 'Les articles demandés ne correspondent plus à la commande d’origine : rien n’est créé.',
   commande_introuvable: 'Je ne trouve plus la commande dans Shopify : rien n’est fait.',
@@ -2333,16 +2349,70 @@ const EN_COURS: Readonly<Record<MotifClic, string>> = {
 // Demandes répondues où il reste un geste (A-CONFIRMER-1225, components/demandes-a-confirmer.tsx), en tête de « À confirmer ».
 export const A_CONFIRMER = {
   titre: 'Répondu, un geste reste à faire',
-  intro: 'La cliente a déjà une réponse du service, ou Futurlog attend la vôtre. Faites le geste, puis envoyez la réponse déjà écrite. « C’est fait, sans écrire » range la demande sans prévenir la cliente.',
+  intro: 'La cliente a déjà une réponse, ou Futurlog attend la vôtre. « C’est fait, sans écrire » range la demande sans prévenir la cliente.',
   illisible: 'Ces demandes n’ont pas pu être lues. Rechargez la page.',
   nomEnCours: 'Recherche du nom',
-  aFaire: 'À faire :',
-  elleEcrit: 'La cliente écrit :',
-  aRepondu: (quand: string) => `Le service a répondu ${quand} :`,
-  reponseType: (nom: string) => `réponse type « ${nom} ».`,
+  allerA: 'Aller à un type de décision',
+  groupes: { futurlog: 'Futurlog a écrit', argent: 'Remboursements', colis: 'Colis et commandes', suite: 'Autres suites' },
+  // La décision, en titre de la carte (lib/carte-a-confirmer.ts decider) : elle nomme ce qui est à trancher, jamais un droit. Sans point final (docs/design.md §3).
+  decision: {
+    direRemboursement: (montant: string | null) => (montant === null ? 'Dire à la cliente que son remboursement est fait' : `Dire à la cliente que ses ${montant} sont remboursés`),
+    photos: 'Envoyer à Futurlog les photos qu’il demande',
+    attestation: 'Envoyer à Futurlog l’attestation et les justificatifs qu’il demande',
+    demanderPhotos: 'Demander à la cliente les photos que Futurlog attend', // elle n'a envoyé aucune pièce
+    demanderAttestation: 'Demander à la cliente les justificatifs que Futurlog attend',
+    lireFuturlog: 'Lire le message de Futurlog et lui répondre',
+    questionFuturlog: 'Répondre à la question de Futurlog',
+    // Par sorte de message (core/suite-portail.ts). `accuse` et `interne` sont aussi ce que le tri rend quand il ne reconnaît rien, ou sur un mot isolé : titre neutre, le message est cité dessous.
+    futurlog: {
+      vide: 'Lire le message de Futurlog et lui répondre',
+      equipe: 'Dire à Futurlog ce que vous décidez',
+      interne: 'Lire le message de Futurlog et lui répondre',
+      accuse: 'Lire le message de Futurlog, le relancer si besoin',
+      nouvelle: 'Futurlog donne des nouvelles du colis : lui répondre si besoin',
+    },
+    mailFuturlog: 'Lire l’e-mail de Futurlog et y donner suite',
+    conseils: {
+      annulation: 'annuler la commande si elle n’est pas partie', modification_adresse: 'changer l’adresse ou le point relais', remboursement: 'rembourser la cliente',
+      ticket_transporteur: 'ouvrir ou relancer la réclamation chez Futurlog', renvoi: 'renvoyer le produit', facture: 'envoyer la facture', geste_commercial: 'décider d’un geste commercial',
+    },
+    rembourserOuNon: 'Accorder ou refuser le remboursement',
+    choisir: (a: string, b: string) => `Choisir : ${a} ou ${b}`,
+    decider: (choses: readonly string[]) => `À faire : ${choses.slice(0, -1).join(', ')} et ${choses.at(-1) ?? ''}`,
+    tenir: 'Faire ce qui a été annoncé, puis le dire à la cliente',
+    lire: 'Lire la demande et y donner suite',
+  },
+  // Ce que mesure l'attente, nommé : à côté du nom de la cliente, « attend depuis 6 h » se lisait comme son attente à elle.
+  depuis: { futurlog: (ilYa: string) => `Futurlog a écrit ${ilYa}`, reponse: (ilYa: string) => `nous avons répondu ${ilYa}`, cliente: (ilYa: string) => `a écrit ${ilYa}` },
+  // Les faits, un par étiquette (lib/carte-a-confirmer.ts faitsDeLaCarte).
+  titreFaits: 'Ce que l’on sait',
+  faits: {
+    commandeDu: (jour: string) => `Commande du ${jour}`,
+    produit: (n: number, titre: string) => `${n}\u00a0× ${titre}`,
+    autres: (n: number) => ` et ${n} autre${n > 1 ? 's' : ''} article${n > 1 ? 's' : ''}`,
+    renvoyee: (reference: string) => `Déjà renvoyée sous le n°\u00a0${reference}`,
+    retourAnnonce: (jour: string) => `Retour annoncé le ${jour}, pas encore revenu`,
+    retourRevenu: (jour: string) => `Retour revenu à l’entrepôt le ${jour}`,
+    reclamation: (n: string, jour: string) => `Réclamation n°\u00a0${n}, ouverte le ${jour}`,
+    reclamationOuverte: (jour: string) => `Réclamation ouverte le ${jour}`, // son n° est écrit avec le message de Futurlog
+    reclamationReglee: (n: string, jour: string) => `Réclamation n°\u00a0${n} du ${jour}, réglée`,
+    ecritAFuturlog: (jour: string) => `Vous avez écrit à Futurlog le ${jour}`,
+    rembourse: (montant: string | null) => (montant === null ? 'Déjà remboursée' : `Déjà remboursée de ${montant}`),
+    gesteFait: { annulation: 'Commande annulée', adresse: 'Adresse changée', renvoi: 'Renvoi créé', tva: 'N° de TVA ajouté', retour: 'Retour du colis demandé' } as Record<string, string>,
+    photos: (n: number) => (n > 1 ? `${n} photos ou vidéos reçues` : '1 photo ou vidéo reçue'),
+  },
+  cliente: 'La cliente',
+  futurlog: 'Futurlog',
+  futurlogNumero: (n: string, quand: string | null) => `n°\u00a0${n}${quand === null ? '' : `, ${quand}`}`,
+  promis: 'Nous avons promis',
+  repondu: 'Nous avons répondu',
+  lireEntier: 'Lire en entier',
+  reduire: 'Réduire',
+  emailRetire: '[e-mail]',
+  telephoneRetire: '[téléphone]',
+  reponseType: (nom: string) => `Réponse type « ${nom} ».`,
   repondre: 'Répondre à la cliente',
-  pieces: 'Ses pièces, vues par le service :',
-  dejaRembourse: (montant: string | null, le: string) => `Remboursement fait ${le}${montant === null ? '' : ` : ${montant}`}. Dites-le à la cliente, ou rangez la demande.`,
+  pieces: 'Ses pièces, vues par le service',
   reponseTypeChoix: 'Réponse type',
   reponseLibre: 'Écrire moi-même',
   rembourser: 'Rembourser',
@@ -2383,9 +2453,9 @@ export const GESTE = {
   pourquoi: {
     annulation: 'La cliente demande l’annulation de sa commande.',
     adresse: 'La cliente demande à changer l’adresse de livraison.',
-    renvoi: 'Futurlog reconnaît une erreur : le service prépare un renvoi gratuit.',
+    renvoi: 'Un renvoi gratuit est préparé pour cette commande.',
     tva: 'La cliente donne son numéro de TVA pour la facture : seul ce numéro est ajouté à la commande.',
-    retour: 'La cliente veut annuler, mais le colis est déjà parti : le service demande son retour à Futurlog.',
+    retour: 'La cliente veut annuler, mais le colis est déjà prêt ou parti : Futurlog ne peut plus l’arrêter, seulement le faire revenir.',
   },
   // État Futurlog lu à la préparation (la voie en vient), avec son heure : jamais présenté comme lu à l'instant.
   situation: {
@@ -2393,14 +2463,14 @@ export const GESTE = {
     ticket_f7: (le: string) => `À la préparation, ${le}, la commande n’était pas encore en préparation chez Futurlog.`,
     ordercreate: (_le: string) => 'Le renvoi part à la même adresse que la commande d’origine.',
     orderupdate: (_le: string) => 'La commande n’a pas encore de numéro de TVA dans Shopify.',
-    ticket_f9: (le: string) => `À la préparation, ${le}, le colis était déjà parti de chez Futurlog : il ne peut plus être arrêté, seulement revenir.`,
+    ticket_f9: (le: string) => `À la préparation, ${le}, le colis était déjà prêt ou parti chez Futurlog : il ne peut plus être arrêté, seulement revenir.`,
   },
   ceQueJeVaisFaire: 'Ce que je vais faire',
   etapes: {
     ticket_f6: ['Demander à Futurlog d’arrêter la commande.', 'Envoyer à la cliente la réponse prête ci-dessous.', 'Relire chez Futurlog à chaque créneau si la commande est arrêtée.',
       'Faire annuler la commande dans Shopify, sans la rembourser.', 'Le remboursement a sa propre fiche.'],
     ticket_f7: ['Vous changez l’adresse dans Shopify.', 'Je relis l’adresse dans Shopify, puis je demande le changement à Futurlog.', 'Quand Futurlog répond, vous me dites ce qu’il a fait.'],
-    ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les mêmes articles.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
+    ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les articles ci-dessous.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
     orderupdate: ['Relire la commande dans Shopify : si elle porte déjà un autre numéro de TVA, rien n’est changé et la demande vous revient.', 'Ajouter le numéro de TVA écrit par la cliente à la commande, sans toucher à l’adresse, au nom ni au montant.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois l’ajout confirmé.'],
     ticket_f9: ['Relire la commande chez Futurlog et dans Shopify : si un retour est déjà annoncé, rien n’est redemandé.', 'Demander à Futurlog le retour du colis à l’entrepôt, une seule fois.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois la demande faite.', 'Vous prévenir quand le colis est revenu : le remboursement reste à vous.'],
   },
@@ -2468,15 +2538,9 @@ export const GESTE = {
   },
   // H13, fin : renvoi (constat sur la page d'une demande, n° d'un renvoi créé à la main, envoi en retard chez Futurlog).
   renvoi: {
-    titre: 'Renvoyer des articles',
-    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le-moi ici avec les articles à renvoyer.',
-    ensuite: { confirme: 'Je prépare le renvoi ; il attend ensuite votre clic sur « Créer le renvoi ».', auto: 'Je prépare le renvoi ; il peut ensuite partir seul, selon Réglages.' },
-    autres: 'Ajouter d’autres articles',
-    constat: { futurlog_reconnait_erreur: 'Futurlog reconnaît l’erreur de préparation', perte_confirmee: 'Futurlog confirme la perte du colis' },
-    reference: (i: number) => `Référence de l’article ${i}`,
-    quantite: (i: number) => `Quantité de l’article ${i}`,
-    confirme: 'Je confirme ce que Futurlog a dit et les articles à renvoyer',
-    bouton: 'Préparer le renvoi',
+    // Le formulaire : lib/vocabulaire-renvoi.ts (RENVOI-ARTICLES-1228).
+    ensuite: { confirme: 'Je prépare le renvoi ; il attend ensuite votre clic sur « Créer le renvoi ».', auto: 'Je prépare le renvoi ; il attend votre clic sur « Créer le renvoi », ou part seul selon Réglages si Futurlog a reconnu l’erreur ou la perte.' },
+    adresse: 'Il partira à cette adresse',
     articles: 'Articles à renvoyer',
     article: (sku: string, quantite: number) => `${sku} : ${quantite}`,
     numero: 'Numéro du renvoi créé dans Shopify',
@@ -2547,6 +2611,7 @@ export const GESTE = {
     essai: { texte: 'Cette action est un essai : aucun clic n’est possible.', erreur: true },
     introuvable: { texte: 'Cette action n’existe plus.', erreur: true },
     confirmation_requise: { texte: 'Cochez la confirmation avant de cliquer.', erreur: true },
+    renvoi_a_verifier: { texte: 'Rien n’est parti : un brouillon existe déjà, ou la commande est celle d’une autre adresse e-mail. Vérifiez, cochez la case sur la fiche, puis recommencez.', erreur: true },
     motif_invalide: { texte: 'Écrivez pourquoi vous refusez, en 3 à 500 caractères.', erreur: true },
     constat_inconnu: { texte: 'Je n’ai pas compris ce que Futurlog a fait. Rechargez la page.', erreur: true },
     position_coupee: { texte: 'Cette action est coupée dans Réglages : rien n’est fait.', erreur: true },
@@ -2562,9 +2627,13 @@ export const GESTE = {
     renvoi_sans_commande: { texte: 'Je ne sais pas encore quelle commande renvoyer : rien n’est préparé.', erreur: true },
     renvoi_perte_non_reglee: { texte: 'Le renvoi après une perte n’est pas ouvert dans Réglages : rien n’est préparé.', erreur: true },
     renvoi_sans_lignes: { texte: 'Donnez au moins un article à renvoyer.', erreur: true },
-    renvoi_lignes_invalides: { texte: 'Chaque article demande une référence différente et une quantité de 1 à 20, cinq articles au plus.', erreur: true },
+    renvoi_lignes_invalides: { texte: 'Chaque article demande une référence différente et une quantité de 1 à 20, vingt articles au plus.', erreur: true },
     renvoi_deja_ouvert: { texte: 'Un renvoi ou une autre action est déjà ouvert pour cette commande : rien n’est préparé.', erreur: true },
-    renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et il n’y en a qu’un par commande : rien n’est préparé.', erreur: true },
+    renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et le service n’en crée qu’un par commande : rien n’est préparé. S’il faut encore renvoyer, préparez un brouillon dans Shopify.', erreur: true },
+    renvoi_commande_inconnue: { texte: 'Cette commande n’est pas celle de la demande : rien n’est préparé.', erreur: true },
+    renvoi_conversation_reprise: { texte: 'L’équipe a pris cette conversation en main : le service n’y crée pas de renvoi. Préparez un brouillon dans Shopify, ou cliquez d’abord sur « Le service peut reprendre ».', erreur: true },
+    renvoi_deja_renvoyee: { texte: 'Futurlog a déjà renvoyé cette commande : rien n’est préparé. S’il faut un autre colis, préparez un brouillon dans Shopify.', erreur: true },
+    renvoi_brouillon_existe: { texte: 'Un brouillon Shopify existe déjà pour cette commande : rien n’est préparé.', erreur: true },
     renvoi_dossier_introuvable: { texte: 'Cette demande n’existe plus.', erreur: true },
     renvoi_note: { texte: 'C’est noté. Je relis le renvoi dans Shopify dans les minutes qui suivent.', erreur: false },
     renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h ou à 19 h 30, du dimanche au vendredi.', erreur: false },

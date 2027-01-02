@@ -48,9 +48,9 @@ const ECRITES: Record<string, Explication> = {
     VOULU,
   ),
   spam_ancien: e(
-    'Ce message d’une cliente était dans les spams depuis plusieurs jours. Le service l’en a sorti, mais n’y répond pas seul avec un tel retard : elle a pu vous réécrire ailleurs depuis.',
+    'Ce message d’une cliente était dans les spams depuis plus de deux semaines. Le service l’en a sorti, mais n’y répond pas seul avec un tel retard : elle a pu vous réécrire ailleurs depuis.',
     'Savoir si sa demande est encore en attente.',
-    'Relire la réponse préparée, puis l’envoyer si la demande attend toujours. Les messages de moins de trois jours sont traités seuls.',
+    'Relire la réponse préparée, puis l’envoyer si la demande attend toujours. Les messages plus récents sont traités seuls, avec une phrase d’excuse.',
   ),
   fil_clos_rouvert: e(
     'Ce fil était clos et la cliente vient d’y réécrire.',
@@ -689,6 +689,11 @@ const TABLE: Record<string, Explication> = {
     'Le dommage n’est pas affirmé clairement : nié, posé en question, lié à l’usage, ou le message contient un mot hors liste. Le service ne demande pas de photo.',
     'Un dommage décrit clairement, avec des mots que le service connaît.',
     'Demander des photos pour ces cas, ou élargir la liste de mots après mesure.',
+  ),
+  livree_apres_message: e(
+    'La cliente a écrit qu’elle n’avait rien reçu avant la livraison du colis : une attestation de non-réception n’a plus de raison d’être.',
+    'Un message écrit après la livraison, ou qui dit que le suivi indique « livré ».',
+    'Rien à changer : la réponse donne l’état du colis d’aujourd’hui et invite la cliente à écrire si elle ne l’a pas.',
   ),
   a_verifier_colis_multiples_ou_code_inconnu: e(
     'Colis livré mais non reçu : tous les colis ne sont pas livrés, ou le transporteur n’est pas connu avec certitude.',

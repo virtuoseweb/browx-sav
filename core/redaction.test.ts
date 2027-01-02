@@ -9,10 +9,10 @@ import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
 import { admissibles, budgetMoteurNeuf, deciderMoteur, PASSER_EQUIPE } from './moteur.ts';
 import { PRICES } from './prix-claude.ts';
-import {
+import { sansRefusNonDemande,
   APPRIS_PAR_INTENTION_MAX, apprenable, controlerRedaction, deciderNaissance, empreinteGabarit, estCodeAppris, exclusionRedaction, faitsDisponibles, ficheApprise,
   francais, jaccard, MODELE_JUGE_REDACTION, MODELE_REDACTION, rediger, socleDe, verdictDuJuge, compteurRedaction, traiterRedaction, PLAFOND_REDACTION_PASSAGE,
-  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION,
+  EXEMPLES_DE_TON, normaliserRedaction, SYSTEME_JUGE, SYSTEME_REDACTION, attenteRepetee, equipeDitRevenu, remplacable, EN_TETE_MEME_DEMANDE, GABARIT_COMPLEMENT, PREFIXE_LIVRAISON, GABARIT_JUSTIFICATIFS,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
 import type { ControleRedaction, DemandeRedaction, DepotRedaction, FaitRedaction, ModeleConnu } from './redaction.ts';
@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { EN_TETE_AILLEURS, etatsDuRetourDits, filsRelusDe, suffixeFilsRelus, PIECE_A_REGARDER, remboursementAnnonce, FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, appelSouhaite, relaisAChoisir, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { EN_TETE_AILLEURS, motifDeReprise, etatsDuRetourDits, filsRelusDe, suffixeFilsRelus, PIECE_A_REGARDER, remboursementAnnonce, FAITS_REDACTION, photoDuProduitRecue, redemandeDuDejaDonne, annonceUneSuite, casseADocumenter, etatDesRetours, remboursementChoisi, appelSouhaite, relaisAChoisir, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { MENTION_PIECE } from './anonymize.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
@@ -172,6 +172,16 @@ describe('gardes ouvertes (VOIEC-GARDES-REF7), chacune comptée ; santé et piè
       assert.ok(l.includes(levee), `${nom} ${JSON.stringify(l)}`);
     });
   }
+  it('LECTURE-PAR-LES-FAITS-1230 (979) : lecture changée par l\'état de la commande : tentée ; même écart sans la trace du routeur, ou dans l\'autre sens : fermé', () => {
+    const texte = 'Bonjour, je me suis trompée d\'article, est-ce possible d\'annuler ou de faire un échange ?';
+    const faits = (intention: 'annulation' | 'retractation', concordance?: string[]): Sortie => { const s = avec(reprise(FORMATION).sortie, { intention }); return { ...s, diagnostic: { ...s.diagnostic, ...(concordance === undefined ? {} : { concordance }) } }; };
+    const lu = (intention: 'annulation' | 'retractation') => entreeReprise(texte, { intention });
+    const ouvert = jouer(faits('annulation', ['annulation_par_les_faits']), lu('retractation'), texte);
+    assert.deepEqual([ouvert.r, ouvert.l.includes('lecture_par_les_faits')], [null, true]);
+    assert.equal(jouer(faits('retractation', ['retractation_par_les_faits']), lu('annulation'), texte).r, null);
+    assert.equal(jouer(faits('annulation'), lu('retractation'), texte).r, 'divergence_ab');
+    assert.equal(jouer(faits('annulation', ['retractation_par_les_faits']), lu('retractation'), texte).r, 'divergence_ab');
+  });
   it('langue : un seul classifieur qui lit l\'anglais sur un message français (mot étranger isolé) : tentée sans compteur de langue étrangère (avant : `langue`)', () => {
     const texte = 'Hello, je voudrais savoir si vous proposez des formations pour le rehaussement de cils ?';
     const { r, l } = jouer(reprise(FORMATION).sortie, entreeReprise(texte, { b: { langue: 'en' } }), texte);
@@ -820,6 +830,23 @@ describe('ATTENTE-IA-1222 : un texte qui annonce une vérification ou un geste l
   });
 });
 
+describe('SUITE-NOUVELLE-DEMANDE-1227 (909) : une nouvelle demande après un envoi du service est une reprise', () => {
+  const s = (motif: string, type?: string, route = 'exception') => ({ motif, route, diagnostic: type === undefined ? {} : { suite: { type, source: 'ia', issue: 'levee' } } }) as never;
+  it('nouvelle demande ou relance, quel que soit le motif de la chaîne ordinaire ; jamais sans envoi du service, ni pour un autre type', () => {
+    for (const type of ['nouvelle_demande', 'relance']) assert.equal(motifDeReprise(s('divergence_ab', type), { messagesSortants: 1 }), true, type);
+    assert.equal(motifDeReprise(s('divergence_ab', 'nouvelle_demande'), { messagesSortants: 0 }), false);
+    assert.equal(motifDeReprise(s('reponse', 'nouvelle_demande', 'reponse'), { messagesSortants: 1 }), false, 'un modèle répond : la base et le modèle gardent leur chemin');
+    assert.equal(motifDeReprise(s('divergence_ab', 'remerciement'), { messagesSortants: 1 }), false);
+    assert.equal(motifDeReprise(s('divergence_ab'), { messagesSortants: 1 }), false);
+  });
+  it('DEMANDE-RECUE-1227 : « bien reçu votre demande de remboursement » laisse la demande à l\'équipe ; un message reçu, non', () => {
+    const t = (gabarit: string) => annonceUneSuite({ gabarit, faitsCites: [] });
+    for (const x of ['Nous avons bien reçu votre demande de remboursement.', 'Nous avons bien compris votre demande d’annulation.']) assert.equal(t(x), true, x);
+    for (const x of ['Nous avons bien reçu votre message.', 'Nous avons bien reçu votre demande. Nos formations sont présentées sur notre site.']) assert.equal(t(x), false, x);
+  });
+  it('DATE-DE-LA-CLIENTE-1227 : la réécriture sait ne pas recopier la date de la cliente', () => { assert.match(SYSTEME_SECONDE, /code date_delai : [^;]*même ceux que la cliente a écrits/); });
+});
+
 describe('AVIS-ENTENDU-1224 : un avis pris en compte ne promet rien (894)', () => {
   const t = (gabarit: string) => annonceUneSuite({ gabarit, faitsCites: [] });
   it('remarque, avis, suggestion ou ressenti pris en compte : la réponse est complète', () => {
@@ -916,6 +943,17 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     }
   });
 
+  it('COLIS-REVENU-1231 (1002) : le colis revenu se dit, avec son fait ; tu, ou « nous vérifions la livraison », est refusé', () => {
+    const revenu = 'Votre colis est revenu à notre entrepôt sans vous avoir été remis.', etude = 'Nous étudions votre demande de remboursement.';
+    assert.deepEqual(dire(`${revenu} ${etude}`, 'colis_revenu'), { issue: 'ok', regles: [], gabarit: `Bonjour {prenom},\n\n${revenu} ${etude}` });
+    assert.equal(dire(`${revenu} ${etude}`, null).issue, 'etat_non_etaye', 'sans le fait');
+    for (const x of [etude, `Nous vérifions la situation de votre commande. ${etude}`, `${revenu} Nous vérifions la localisation de votre colis.`, `${revenu} Nous vérifions l'avancement de votre commande.`]) {
+      assert.deepEqual(dire(x, 'colis_revenu').regles, ['colis_revenu_non_dit'], x);
+    }
+    for (const x of ['Vous serez remboursée dès demain.', 'Votre commande a été livrée.']) assert.notEqual(dire(`${revenu} ${x}`, 'colis_revenu').issue, 'ok', x);
+    assert.equal(annonceUneSuite({ gabarit: `Bonjour {prenom},\n\n${revenu}`, faitsCites: ['colis_revenu'] }), true, 'une personne décide de la suite');
+  });
+
   it('retour en route : la condition se dit avec son fait, et n\'excuse pas un état affirmé dans la même phrase', () => {
     assert.equal(dire('Votre retour est bien enregistré. Nous contrôlerons les produits dès que votre colis de retour est réceptionné à notre entrepôt.', 'retour_en_route').issue, 'ok');
     assert.equal(dire('Dès que nous le pouvons, nous vous écrivons : votre colis de retour est arrivé à notre entrepôt.', 'retour_en_route').issue, 'etat_non_etaye');
@@ -989,6 +1027,11 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     assert.equal(annonceUneSuite({ gabarit: demande, faitsCites: ['casse_a_documenter'] }), false);
   });
 
+  it('périmé : le texte rapporte ce que dit la cliente, il ne le confirme ni ne le nie (941)', () => {
+    for (const t of ['Nous sommes désolés que votre produit soit périmé.', 'Votre produit n’est pas périmé.', 'Les deux flacons étaient déjà périmés.', 'Nous sommes désolés que votre flacon soit arrivé avec une date de péremption dépassée.', 'Votre commande contient un flacon dont la date de péremption est dépassée.', 'Le produit reçu a une date dépassée.']) assert.deepEqual(redemandeDuDejaDonne(t, new Set()), ['perime_affirme'], t);
+    for (const t of ['Nous sommes désolés, vous nous signalez une date de péremption dépassée.', 'Vous nous indiquez que votre produit est périmé.', 'Pourriez-vous nous envoyer une photo où la date se lit ?', 'Nous sommes désolés de lire que vous nous signalez une date de péremption dépassée sur votre flacon.']) assert.deepEqual(redemandeDuDejaDonne(t, new Set()), [], t);
+  });
+
   it('casse : une photo déjà reçue ou un problème déjà décrit ne se redemandent pas (825, 834)', () => {
     const dispo = (f: string) => new Set([f]);
     const photo = 'Merci pour la photo du produit. Pourriez-vous nous transmettre une photo du produit où le défaut est visible ?';
@@ -1043,5 +1086,91 @@ describe('FAITS-RETOUR-1223, CASSE-PROCEDURE-1223, REMBOURSEMENT-CHOISI-1223 : c
     assert.equal(remboursementChoisi('Équipe : Nous ne pouvons pas procéder au remboursement, seulement à un échange. Que souhaitez-vous ?', 'Je souhaite le remboursement'), false, 'remboursement refusé');
     for (const x of ['toujours aucun remboursement reçu', 'j\'attends le remboursement', 'je n\'ai rien reçu du remboursement']) assert.equal(remboursementChoisi(q, x), false, x);
     assert.equal(dire('Merci pour votre réponse. Nous prenons bien en compte votre choix du remboursement.', 'remboursement_choisi').issue, 'ok');
+  });
+
+  // CHOIX-SANS-QUESTION-1229 (demande 954) : l'équipe demande le choix sans point d'interrogation, les solutions en liste.
+  it('remboursement choisi : choix demandé sans point d\'interrogation, solutions en liste', () => {
+    const offre = (liste: string, fin = 'Nous vous remercions de bien vouloir nous communiquer l\'option que vous préférez afin que nous puissions procéder au remboursement ou à la suite.') =>
+      `Cliente : Où est ma commande ?\n\nÉquipe : Bonjour, nous vous avons déjà envoyé un e-mail. Le produit *Flacon A* ne pouvait pas être expédié. Nous vous avions demandé de nous indiquer la solution que vous souhaitiez :\n\n${liste}\n\n${fin}`;
+    const deux = '- *Échange* contre d\'autres produits (par exemple, notre gamme B).\n- *Remboursement intégral* des articles concernés.';
+    const choix = 'Bonjour, Je souhaite opter pour le remboursement intégral des articles concernés (Flacon A et Flacon B). Je vous remercie pour votre aide.';
+    assert.equal(remboursementChoisi(offre(deux), choix), true);
+    assert.equal(remboursementChoisi(offre(deux), `${choix} Bien cordialement, Prénom Nom Institut Exemple Am 29.12.26 um 02:04 schrieb Brow.X Professionnel`), true, 'un reste de citation, une signature');
+    assert.equal(remboursementChoisi(offre(deux), `${choix} ${'mot '.repeat(60)}`), false, 'long message : une personne lit');
+    assert.equal(remboursementChoisi('Équipe : Merci de nous indiquer votre choix : • un échange • un remboursement.', choix), true);
+    assert.equal(attenteRepetee({ gabarit: 'Nous prenons bien en compte votre choix du remboursement.', faitsCites: ['remboursement_choisi'] }, offre(deux)), false, 'la réponse part');
+    assert.equal(annonceUneSuite({ gabarit: 'Nous prenons bien en compte votre choix du remboursement.', faitsCites: ['remboursement_choisi'] }), true, 'une personne rembourse');
+    for (const x of ['Je préfère l\'échange', 'Un échange ou le remboursement', 'Pas de remboursement', 'Le remboursement, c\'est possible ?']) assert.equal(remboursementChoisi(offre(deux), x), false, x);
+    for (const [e, raison] of [
+      [offre('- *Échange* contre d\'autres produits.\n- Le remboursement n\'est pas possible.'), 'remboursement refusé'],
+      [offre('- *Remboursement intégral* des articles concernés.'), 'une seule solution'],
+      ['Équipe : Votre échange est parti. Le remboursement du reste est à l\'étude. Merci de nous indiquer votre adresse.', 'aucun choix proposé'],
+      ['Équipe : Nous avons bien noté que vous préférez un remboursement à un échange.', 'aucune demande'],
+    ] as const) assert.equal(remboursementChoisi(e, choix), false, raison);
+  });
+});
+
+describe('UNE-REPONSE-PAR-DEMANDE-1229 : une seule réponse par demande, bien informée (demande 934)', () => {
+  const DITE = 'Notre logisticien nous indique que votre commande est colisée et qu\'il demande le retour du colis. Nous vérifions la suite à donner à votre demande.';
+  const SANS_RETOUR = 'Notre logisticien nous indique que votre commande est colisée. Nous étudions votre demande.';
+  const VAGUE = 'Nous étudions votre demande de remboursement.';
+  const suite = { versionOmbre: 'reprise-futurlog-p114150-1', gabarit: DITE, faitsCites: [], intention: 'autre_sav' };
+  const neuve = (gabarit: string | null) => ({ gabarit, faitsCites: [], intention: 'retractation' });
+  it('la nouvelle de Futurlog en attente ne cède qu\'à un texte qui la dit, retour compris, et qui annonce encore la suite', () => {
+    assert.equal(remplacable(suite, neuve(DITE)), true);
+    assert.equal(remplacable(suite, neuve(SANS_RETOUR)), false);
+    assert.equal(remplacable(suite, neuve(VAGUE)), false);
+    assert.equal(remplacable(suite, neuve(null)), false);
+    assert.equal(remplacable({ ...suite, gabarit: SANS_RETOUR }, neuve(SANS_RETOUR)), true);
+    assert.equal(remplacable(suite, neuve(DITE.replace(/ Nous vérifions.*$/, ''))), false, 'la suite annoncée serait oubliée');
+  });
+  it('une réponse à une question de la cliente ne cède jamais', () => {
+    for (const versionOmbre of ['passage-1', 'reprise-passage-1', `${PREFIXE_LIVRAISON}12`]) for (const gabarit of [VAGUE, DITE, GABARIT_JUSTIFICATIFS]) assert.equal(remplacable({ ...suite, versionOmbre, gabarit }, neuve(DITE)), false, versionOmbre);
+  });
+  it('dire la nouvelle n\'est pas une attente répétée ; sans elle, si', () => {
+    const echanges = `${EN_TETE_MEME_DEMANDE}\n\nCliente : Annulez ma commande.\n\nService : Nous étudions votre demande d'annulation.\n\nLogisticien : Commande colisée, je demande le retour.`;
+    assert.equal(attenteRepetee({ gabarit: DITE, faitsCites: [] }, echanges), false);
+    assert.equal(attenteRepetee({ gabarit: VAGUE, faitsCites: [] }, echanges), true);
+  });
+  it('contrôle : l\'état se dit rapporté au logisticien ; annoncer une démarche reste refusé sans ticket', () => {
+    const c = (corps: string, rapport: boolean) => controlerRedaction({ corps, acte: 'information', faitsCites: [], disponibles: ['commande_identifiee'], noms: [], ...(rapport ? { rapport: true } : {}) }).issue;
+    const rapporte = 'Notre logisticien nous indique que votre colis est de nouveau expédié vers vous.';
+    assert.equal(c(rapporte, true), 'ok');
+    assert.equal(c(rapporte, false), 'etat_non_etaye');
+    assert.notEqual(c('Nous demandons à notre logisticien le retour de votre colis.', true), 'ok');
+  });
+});
+
+describe('CHOIX-REEXPEDITION-1229 : l\'équipe a dit le colis revenu', () => {
+  it('dit revenu : le relevé en retard ne la contredit pas ; attendu, ou dit par le service : rien', () => {
+    for (const t of ['Votre commande nous a bien été retournée à l\'entrepôt.', 'Votre colis est arrivé à notre entrepôt ce matin.', 'Notre entrepôt a bien reçu votre colis.']) assert.equal(equipeDitRevenu(`Équipe : Bonjour, ${t}`), true, t);
+    for (const e of [undefined, 'Équipe : Nous vous rembourserons une fois le colis arrivé à notre entrepôt.', 'Équipe : Dès que votre colis sera retourné à l\'entrepôt, nous vous écrirons.', 'Équipe : Votre colis n\'est pas encore arrivé à notre entrepôt.', 'Cliente : le colis est arrivé à votre entrepôt', 'Service : Votre colis est arrivé à notre entrepôt.']) assert.equal(equipeDitRevenu(e), false, e);
+  });
+});
+
+describe('REFUS-NON-DEMANDE-1230 : « nous ne pouvons plus la modifier » que personne n\'a demandé', () => {
+  const REPONSE = 'Nous comprenons que les quantités vous semblent incohérentes avec votre colis. Nous reprenons la composition de votre commande.';
+  const REFUS = 'Votre commande a déjà été expédiée, nous ne pouvons donc plus la modifier.';
+  const demande = 'Je ne comprends pas votre réponse, il me manque un exemplaire de chaque. Merci de m\'expliquer.';
+  it('826 : la phrase est retirée, le reste gardé', () => {
+    assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, demande), REPONSE);
+    assert.equal(sansRefusNonDemande(`${REPONSE}\n\nVotre commande est expédiée : nous ne pouvons plus la modifier.`, demande), REPONSE);
+    assert.equal(sansRefusNonDemande(`${REPONSE} Votre commande ne peut plus être annulée.`, demande), REPONSE);
+    assert.equal(sansRefusNonDemande(`${REPONSE} Il n\'est donc plus possible de la modifier.`, demande), REPONSE);
+  });
+  it('gardée dès qu\'elle parle de changer, d\'annuler ou de livrer ailleurs, ici ou plus haut', () => {
+    for (const x of ['Puis-je modifier ma commande ?', 'Je voudrais annuler.', 'Je me suis trompée d\'adresse.', 'Un autre point relais est-il possible ?', 'Pouvez-vous ajouter un article ?', '¿Puedo cambiar la dirección?', 'Can I cancel it?']) {
+      assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, x), `${REPONSE} ${REFUS}`, x);
+    }
+    assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, 'Alors, des nouvelles ?', 'Cliente : je voudrais échanger la teinte'), `${REPONSE} ${REFUS}`);
+    assert.equal(sansRefusNonDemande(`${REPONSE} ${REFUS}`, demande, 'Cliente : une partie est à une autre adresse'), REPONSE, 'une adresse citée plus haut ne suffit pas');
+  });
+  it('rien n\'est retiré si la suite s\'y appuie ou si le reste ne dit plus rien', () => {
+    const suite = `${REPONSE} ${REFUS} Vous pouvez passer une nouvelle commande.`;
+    assert.equal(sansRefusNonDemande(suite, demande), suite);
+    assert.equal(sansRefusNonDemande(REFUS, demande), REFUS);
+  });
+  it('une phrase qui dit autre chose reste', () => {
+    for (const x of ['Votre commande n\'est pas encore expédiée, nous pouvons encore la modifier.', 'Votre commande n\'est pas encore partie et nous pouvons encore la modifier.', 'Nous ne pouvons pas vous donner de date.']) assert.equal(sansRefusNonDemande(`${REPONSE} ${x}`, demande), `${REPONSE} ${x}`);
   });
 });

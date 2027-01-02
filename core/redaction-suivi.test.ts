@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { commandeReprise, NUMERO } from './banc-reprise.ts';
 import { reprise } from './banc-redaction.ts';
-import { ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, elaguerPhrases, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementDesEnvoi, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
+import { EN_TETE_AILLEURS, commercialLu, suiviSansReponse, ancrerCommandeEcrite, commandeConnue, commandeDeLaConversation, controlerRedaction, elaguerPhrases, faitsDisponibles, numeroDemande, paragrapheSuivi, promisDesExpedition, redemandeDuDejaDonne, remboursementAnnonce, remboursementAuRetour, remboursementDesEnvoi, remboursementPrevu, remboursementSoumisAUneEtape, sansEtatDuColis, suiviJoignable } from './redaction.ts';
 import type { AutreCommande, CommandeLue, Entree, FaitsReprise } from './route/types.ts';
 
 const LIEN = 'https://www.laposte.fr/outils/suivre-vos-envois?code=6A12345678901';
@@ -15,6 +15,51 @@ const faits = (p: Partial<FaitsReprise> = {}): FaitsReprise => ({
 });
 const entreeAvec = (c: Partial<CommandeLue> = {}): Entree => ({ ...base.entree, commandes: { [NUMERO]: commandeReprise({ colisSuivi, ...c }) } });
 
+describe('SUIVI-CONTREDIT-1230 : un état de colis qui ne répond pas', () => {
+  const c = (p: Partial<CommandeLue> = {}): CommandeLue => commandeReprise({ colisSuivi, etat: 60, etatsColis: [60], ...p });
+  it('980 : en route chez Futurlog, échec, retard ou tentative manquée chez le transporteur : aucun état', () => {
+    const lu = (etape: 'inconnu' | 'tentative_echouee' | 'en_transit') => ({ source: 'shopify' as const, etape, dernierEvenementLe: '2026-12-28T15:39:05Z', livreLe: null });
+    for (const etape of ['inconnu', 'tentative_echouee'] as const) assert.equal(suiviSansReponse(c({ suiviTransporteur: lu(etape) }), 'Où est mon colis ?', []), 'transporteur', etape);
+    assert.equal(suiviSansReponse(c({ suiviTransporteur: lu('en_transit') }), 'Où est mon colis ?', []), null);
+    assert.equal(suiviSansReponse(c({ etat: 70, etatsColis: [70], suiviTransporteur: lu('inconnu') }), 'Où est mon colis ?', []), null, 'au point relais : l\'événement ne le contredit pas');
+  });
+  it('980 : la cliente dit que son colis repart chez l\'expéditeur, dans les cinq langues', () => {
+    for (const t of ['Me han devuelto el paquete al remitente sin ningún motivo.', 'Mon colis a été renvoyé à l\'expéditeur.', 'Il est en retour à l’expéditeur depuis lundi', 'My parcel was returned to the sender', 'Il pacco è tornato al mittente', 'Das Paket ging zurück an den Absender'])
+      assert.equal(suiviSansReponse(c(), t, []), 'reparti', t);
+    for (const t of ['Bonjour, où est mon colis ?', 'Je n\'ai toujours rien reçu, est-il expédié ?', 'Can I return the product?', '¿Dónde está mi paquete?']) assert.equal(suiviSansReponse(c(), t, []), null, t);
+    assert.equal(suiviSansReponse(c(), 'Des nouvelles ?', ['Cliente : UPS dit que le colis est renvoyé à l\'expéditeur.']), 'reparti', 'dit plus haut');
+  });
+  const EQUIPE = 'Équipe : Bonjour, afin de procéder au renvoi de votre colis via Mondial Relay, nous vous invitons à sélectionner le point de livraison qui vous convient.';
+  it('908 : l\'équipe a parlé d\'un renvoi : l\'ancien colis n\'a plus d\'état à dire, même après une réponse du service ; le renvoi lu, si', () => {
+    const ech = `Cliente : Ce colis est parti dans une autre ville.\n\n${EQUIPE}\n\nCliente : Voici le point relais choisi.\n\nService : Bonjour, votre colis est disponible.`;
+    assert.equal(suiviSansReponse(c({ etat: 70, etatsColis: [70] }), 'Envoyez-le où je vous ai dit !', [ech]), 'renvoi');
+    assert.equal(suiviSansReponse(c({ renvoi: true }), 'Où est-il ?', [ech]), null);
+    assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', ['Équipe : Bonjour, votre commande est bien partie.']), null);
+  });
+  it('RELAIS-CONTESTE-1230 : elle refuse le lieu, dans les cinq langues ; une question sur le relais garde l\'état', () => {
+    const au = c({ etat: 70, etatsColis: [70] });
+    for (const t of ['Je n\'ai jamais indiqué cette adresse.', 'Le colis est dans une autre ville, que faire ?', 'Vous l\'avez envoyé au mauvais point relais.', 'Je ne peux pas m\'y rendre, c\'est à 40 km.',
+      'Lo han dejado en un punto al que no puedo ir.', 'No he indicado esa dirección en ningún momento.', 'It was sent to the wrong address.', 'I never selected this pick-up point.', 'Non ho mai scelto questo punto di ritiro', 'Das Paket liegt im falschen Paketshop.'])
+      assert.equal(suiviSansReponse(au, t, []), 'conteste', t);
+    for (const t of ['Bonjour, mon colis est-il arrivé au point relais ?', 'Jusqu\'à quand puis-je le retirer au point relais ?', '¿En qué punto de recogida está mi paquete?', 'Is my parcel at the pick-up point?', 'J\'ai choisi le point relais de la gare, est-il arrivé ?', 'Je n\'ai pas reçu le code du locker.'])
+      assert.equal(suiviSansReponse(au, t, []), null, t);
+  });
+  it('la même phrase ne se répète pas ; un état qui a changé se dit', () => {
+    const dit = 'Service : Bonjour,\n\nVotre colis est en cours d\'acheminement. Vous pouvez suivre son évolution ici : https://exemple.test';
+    assert.equal(suiviSansReponse(c(), 'Toujours rien !', [dit]), 'deja_dit');
+    assert.equal(suiviSansReponse(c({ etat: 90, etatsColis: [90] }), 'Toujours rien !', [dit]), null);
+    assert.equal(suiviSansReponse(c(), 'Toujours rien !', ['Cliente : votre colis est en cours d\'acheminement, me dites-vous']), null, 'elle le cite');
+  });
+  it('980 : « renvoyé à l\'expéditeur » se dit ; un renvoi ou un retour promis reste refusé', () => {
+    for (const t of ['Nous sommes désolés que votre colis ait été renvoyé à l\'expéditeur.', 'Votre colis est en retour à l’expéditeur, nous vérifions pourquoi.', 'Nous vérifions pourquoi il a été retourné à l\'expéditeur.']) assert.equal(commercialLu(t), false, t);
+    for (const t of ['Votre colis vous sera renvoyé.', 'Nous vous renvoyons votre colis.', 'Votre colis a été renvoyé à votre adresse.', 'Votre colis renvoyé à l\'expéditeur vous sera échangé.', 'Le retour est gratuit.']) assert.equal(commercialLu(t), true, t);
+  });
+  it('une autre conversation ne compte que si elle cite cette commande', () => {
+    assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', [`${EN_TETE_AILLEURS}\n\n${EQUIPE}`]), null);
+    assert.equal(suiviSansReponse(c(), 'Où est mon colis ?', [`${EN_TETE_AILLEURS}\n\nCliente : ma commande ${NUMERO}\n\n${EQUIPE}`]), 'renvoi');
+  });
+});
+
 describe('suiviJoignable', () => {
   it('suivi_colis et point_relais, commande ancrée, lien conforme : vrai', () => {
     for (const intention of ['suivi_colis', 'point_relais'] as const) assert.equal(suiviJoignable(entreeAvec(), faits({ intention })), true, intention);
@@ -22,6 +67,11 @@ describe('suiviJoignable', () => {
   it('en seconde demande aussi ; autre intention sans seconde demande de suivi : faux', () => {
     for (const d of ['suivi_colis', 'point_relais']) assert.equal(suiviJoignable(entreeAvec(), faits({ intention: 'facture' }), d), true, d);
     assert.equal(suiviJoignable(entreeAvec(), faits({ intention: 'facture' })), false);
+    // LIVREE-APRES-1225 : « je n'ai rien reçu » écrit avant la livraison : l'état d'aujourd'hui ; après, c'est l'attestation qui répond.
+    const avant = (livreeConnueLe: string | null) => { const e = entreeAvec({ etat: 90, etatsColis: [90], livreeConnueLe }); return { ...e, messages: [{ ...e.messages[0]!, texte: 'Je n’ai rien reçu.', recuLe: '2026-12-15T07:00:00Z' }] }; };
+    assert.equal(suiviJoignable(avant('2026-12-17T10:00:00Z'), faits({ intention: 'livre_non_recu' })), true);
+    assert.equal(suiviJoignable(avant('2026-12-14T10:00:00Z'), faits({ intention: 'livre_non_recu' })), false);
+    assert.equal(suiviJoignable(avant(null), faits({ intention: 'livre_non_recu' })), false);
     assert.equal(suiviJoignable(entreeAvec(), faits({ intention: 'facture' }), 'autre_sav'), false);
   });
   it('sans lien conforme : faux (aucun colis suivi, lien absent, hôte hors liste)', () => {
@@ -115,6 +165,18 @@ describe('commandeConnue', () => {
   });
 });
 
+// PREPAREE-PUIS-PARTIE-1228 (909).
+describe('commande partie, dite préparée', () => {
+  const lire = (corps: string, fait: 'commande_expediee' | 'commande_en_preparation' = 'commande_expediee') => controlerRedaction({ corps, acte: 'information', faitsCites: [fait], disponibles: [fait], noms: [] }).issue;
+  it('« préparée » passe quand le texte dit aussi, à raison, que la commande est partie', () => {
+    assert.equal(lire('Votre commande est déjà préparée et ne peut plus être modifiée, car elle a été expédiée.'), 'ok');
+  });
+  it('« préparée » sans dire qu\'elle est partie, « en préparation », « pas encore préparée » ou un départ non prouvé : refusé', () => {
+    for (const t of ['Votre commande est déjà préparée et fermée, nous ne pouvons plus la modifier.', 'Votre commande a été expédiée, elle est en préparation.', 'Votre commande a été expédiée, elle n\'est pas encore préparée.', 'Votre commande est préparée mais pas encore expédiée.']) assert.equal(lire(t), 'etat_non_etaye', t);
+    assert.equal(lire('Votre commande est préparée et elle a été expédiée.', 'commande_en_preparation'), 'etat_non_etaye');
+  });
+});
+
 describe('remboursementAnnonce', () => {
   const equipe = (t: string): string => `Équipe : ${t}`;
   const cliente = (t: string): string => `Cliente : ${t}`;
@@ -151,6 +213,12 @@ describe('remboursementPrevu', () => {
     for (const t of [PROMESSE, 'Dès réception de votre réponse, nous procéderons au remboursement des produits non désirés.', 'Une fois le colis arrivé, vous serez intégralement remboursée.',
       'Le remboursement de votre commande sera effectué après réception des produits.', 'Lorsque le retour sera enregistré, nous vous rembourserons.']) assert.equal(remboursementPrevu(equipe(t)), true, t);
     assert.equal(remboursementPrevu(`${equipe(PROMESSE)}\n\nCliente : J'ai tout renvoyé hier.`), true);
+    // REMBOURSEE-DES-QUE-1228 (909)
+    assert.equal(remboursementPrevu(equipe('Vous pourrez être remboursée dès que le colis sera revenu dans nos locaux.')), true);
+    assert.equal(remboursementDesEnvoi(equipe('Vous pourrez être remboursée dès que le colis sera revenu dans nos locaux.')), false);
+    assert.equal(remboursementAuRetour(equipe('Vous pourrez être remboursée dès que le colis sera revenu dans nos locaux.')), true);
+    for (const t of ['Une fois votre colis renvoyé et revenu chez nous, vous serez remboursée.', 'Dès réception de votre retour, nous procéderons au remboursement.', 'Si le colis revient, nous procéderons au remboursement après contrôle.']) assert.equal(remboursementAuRetour(equipe(t)), false, t);
+    for (const t of ['Vous pourrez être remboursée.', 'Vous ne pourrez être remboursée qu\'après accord.', 'Si le colis revient, vous pourrez être remboursée après contrôle.', 'Vous pourriez être remboursée une fois le colis revenu.', 'Nous pourrons vous rembourser dès que le colis sera revenu.', 'Vous pourrez être partiellement remboursée après contrôle.']) assert.equal(remboursementPrevu(equipe(t)), false, t);
   });
   it('ni étape, ni promesse, ni équipe : faux', () => {
     for (const t of ['Nous procédons au remboursement de votre commande.', 'Si le colis revient, nous procéderons au remboursement après contrôle.', 'Nous ne procéderons pas au remboursement après ouverture.',
@@ -166,7 +234,7 @@ describe('remboursementPrevu', () => {
     for (const t of ['Nous vérifions votre envoi pour donner suite au remboursement prévu.', 'Nous vérifions la réception de votre colis.', 'Nous revenons vers vous dès que le remboursement est effectué.', 'Nous vérifions votre envoi. Nous procédons au remboursement dès que cette vérification est faite.', 'Vous avez expédié vos produits : le remboursement prévu suit.']) assert.equal(remboursementSoumisAUneEtape(t), false, t);
   });
   it('remettre à l\'étude un remboursement promis est refusé ; vérifier l\'envoi passe', () => {
-    for (const fait of ['remboursement_prevu', 'remboursement_des_envoi'] as const) {
+    for (const fait of ['remboursement_prevu', 'remboursement_au_retour', 'remboursement_des_envoi'] as const) {
       for (const t of ['Nous vérifions votre retour et nous étudions votre demande de remboursement.', 'Votre remboursement est à l\'étude.', 'Nous examinons votre demande de remboursement.']) {
         assert.deepEqual(redemandeDuDejaDonne(t, new Set([fait])), ['remboursement_deja_prevu'], t);
         assert.deepEqual(redemandeDuDejaDonne(t, new Set()), [], t);

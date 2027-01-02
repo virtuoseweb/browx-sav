@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
-import { garderTraduction, lireTraductions, purgerTraductions } from './traductions.ts';
+import { garderTraduction, lireTraductions, nosReponsesEnFrancais, purgerTraductions } from './traductions.ts';
 import { traduireMessages } from '../jobs/traduction-messages.ts';
 import { cleMessageEnFrancais } from '../application/lib/traduction.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
+import { cleEnvoiTraduit } from '../core/langue-envoi.ts';
 import { MODELE_TRADUCTION } from '../core/traduction.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 
@@ -45,6 +46,29 @@ describe('traductions sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DA
     assert.equal(await garderTraduction(base.db, 'message:abc:fr', { langueSource: 'es', vers: 'fr', texte: 'x' }), false);
     await assert.rejects(base.sql`insert into traductions (cle, langue_source, vers, traduction) values ('autre:1', 'es', 'fr', 'x')`);
   });
+
+  it('LANGUE-CLIENTE-1230 : notre réponse partie traduite, retrouvée par son identifiant Gmail, reprend le français écrit par le service, sans appel d\'IA', async () => {
+    await base.sql`truncate traductions`;
+    await base.sql`truncate envois, decisions, passages, dossiers restart identity cascade`;
+    const interdit: ClientEnquete = { messages: { create: async () => { throw new Error('aucun appel attendu'); } } };
+    const parti = 'Nuestros cursos se presentan en la página de nuestra web, también para principiantes.';
+    const origine = { langueSource: 'es', vers: 'fr', texte: 'Nos formations sont présentées sur notre site, débutantes comprises.' };
+    await base.sql`insert into passages (mode, statut) values ('envoi', 'reussi')`;
+    await base.sql`insert into fils (id, etat) values ('fil9', 'NOUVEAU') on conflict do nothing`;
+    const [d] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, motif, regle, actions, urgente) values (1, 'fil9', 'c1', 'v', 'exception', 'exception', 'x', 'x', '[]'::jsonb, false) returning id`;
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, gmail_message_id, statut, au_plus_tot) values (1, ${d!.id}, 'fil9', 'c1', 'T7', 'x', '<choisi@exemple.test>', 'n1', 'envoye', now())`;
+    await garderTraduction(base.db, cleEnvoiTraduit('<choisi@exemple.test>'), origine);
+    // Gmail a remplacé notre Message-ID : seul l'identifiant du message relie les deux.
+    const fil: FilGmail = { id: 'fil9', messages: [{ ...message('n1', parti), labelIds: ['SENT'], entetes: { 'message-id': '<remplace@mail.gmail.com>' } }] };
+    assert.equal((await nosReponsesEnFrancais(base.db, fil)).messages[0]!.texte, origine.texte);
+    assert.deepEqual(await traduireMessages(base.db, interdit, [fil]), { traduits: 0, echecs: 0 });
+    const cle = cleMessageEnFrancais(parti);
+    assert.deepEqual((await lireTraductions(base.db, [cle])).get(cle), origine);
+    // Partie en français après un essai traduit : son texte est lu tel quel, l'ancien gardé ne le remplace pas.
+    const enFrancais: FilGmail = { ...fil, messages: [{ ...fil.messages[0]!, texte: 'Bonjour, votre colis est parti ce matin, nous vous remercions pour votre patience.' }] };
+    assert.equal(await nosReponsesEnFrancais(base.db, enFrancais), enFrancais);
+  });
+
 
   it('un n° changé par le modèle : rien gardé, échec compté', async () => {
     await base.sql`truncate traductions`;

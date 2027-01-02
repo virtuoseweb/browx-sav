@@ -3,10 +3,12 @@
 // T7 et T4 joignent (aucune T4 ni T7 partie depuis le lancement du 2026-12-20). Le CODE choisit le document d'après les faits lus (Futurlog, tickets, échanges) ;
 // l'IA ne le choisit pas et ne l'écrit pas. Le paragraphe est ajouté sous son texte à l'envoi, comme le suivi du colis, avec les fichiers. L'envoi pose ensuite la
 // même attente que T7 ou T4 (`codeDuDocument`) : la réponse de la cliente est lue comme la pièce demandée. Module pur, sans I/O ni client d'IA.
+import { colisEntreSesMains } from './ticket-service.ts';
 import { stripQuoted } from './anonymize.ts';
-import { ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
+import { ecritAvantLivraison } from './livraison.ts';
+import { ATTESTATIONS_MANQUANT, ATTESTATIONS_T4, attestationLivreNonRecu, pieceAttestation } from './modeles.ts';
 import type { PieceJointe } from './modeles.ts';
-import { articleManquantLu, documentSeulementAccompagne, formulaireAttendu, pieceContraire } from './route/pieces.ts';
+import { DELAI_RECLAMATION_JOURS, articleManquant, articleManquantLu, delaiPasse, documentSeulementAccompagne, formulaireAttendu, pieceContraire } from './route/pieces.ts';
 import type { CodesPiece, PhotoRecue } from './route/pieces.ts';
 import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
 
@@ -19,6 +21,10 @@ export const NUMERO_CONNU = 'sans_demande_numero'; // une seule commande connue 
 export const PHOTO_DEJA_LA = 'sans_photo_produit';
 export const ETIQUETTE_DEJA_LA = 'sans_photo_etiquette';
 // Document demandé, revenu incomplet : une seule nouvelle demande, qui nomme ce qui manque, avec le formulaire vierge ; ensuite l'équipe.
+// PRODUIT-MANQUANT-1228 (Brow.X, 2026-12-28) : un article manque : l'attestation de non-détention seule ; livrée depuis plus de sept jours, le délai de réclamation n'est pas
+// écrit (il serait déjà passé) et la réponse type, qui le donne, ne part pas à la place de celle de l'IA.
+export const FAIT_MANQUANT = 'article_manquant';
+export const FAIT_DELAI_PASSE = 'delai_reclamation_passe';
 export const FAIT_COMPLEMENT = 'attestation_a_completer';
 export const MANQUES = ['manque_champs', 'manque_date', 'manque_signature', 'manque_attestation', 'manque_lisibilite', 'manque_format'] as const;
 export type Manque = (typeof MANQUES)[number];
@@ -29,7 +35,7 @@ export interface DocumentAJoindre { code: CodeDocument; faits: string[] }
 // Règle de la décision F3 née de l'attestation lue conforme (core/route.ts suiteDuDossier, même texte : core/documents-ia.test.ts) : seule elle ouvre un ticket sans clic.
 export const REGLE_F3_PIECES_LUES = 'R2.2, flux 4 étape 7 (pièces lues conformes, 2026-11-22)';
 
-// Au-delà, la réclamation n'est plus un cas courant (T4 : « dans un délai de 2 semaines après la réception ») : l'équipe décide.
+// Au-delà, la réclamation n'est plus un cas courant (politique de Brow.X : 7 jours) : l'équipe décide.
 export const DOCUMENT_JOURS_MAX = 30;
 const MODELES_DE_DEMANDE: readonly string[] = ['T4', 'T7', 'T24', 'T49', 'T73', 'T183'];
 // La cliente parle déjà de l'attestation (dossier 759 : « l'attestation sur l'honneur dûment complétée et signée ») : la redemander l'ignorerait.
@@ -58,14 +64,20 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
   if (numero === null || c === undefined) return non('commande_inconnue');
   // Livrée à l'instant de la lecture, tous les colis, et rien de déjà fait par l'équipe.
   if (!c.etatRelu) return non('etat_non_relu');
-  if (c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
-  if (c.renvoi === true || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return non('commande_traitee');
+  // RECU-AVANT-LE-RELEVE-1225 (demande 826) : elle décrit ce qu'elle a reçu ; Futurlog peut dire « en route » longtemps après. L'attestation de non-réception, elle, exige « livré ».
+  if (erreur ? !colisEntreSesMains(c) : c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90)) return non('pas_livree');
+  // PRODUIT-MANQUANT-1228 (926, #19451) : une erreur dans un colis déjà renvoyé se documente comme une autre ; demander n'ouvre ni ticket ni renvoi. Seulement quand ce colis est
+  // livré : encore en route, son message parle du premier, et le renvoi est la solution.
+  if (erreur && c.renvoi === true && (c.etat !== 90 || !c.etatsColis.every((x) => x === 90))) return non('commande_traitee');
+  if ((nonRecu && c.renvoi === true) || c.annulee || c.remboursement || c.retourExistant || c.articleRembourse) return non('commande_traitee');
+  if (nonRecu && ecritAvantLivraison(e, c)) return non('livree_apres_message');
   const age = c.livreeIlYaJours ?? c.expedieeIlYaJours;
   if (age === null || age > DOCUMENT_JOURS_MAX) return non('livraison_ancienne');
   // Aucune réclamation en cours ni récente, tickets de l'équipe compris ; relevé illisible : on ne sait pas, donc non.
   const tickets = e.contexte.ticketsFuturlog?.[numero];
   if (tickets === undefined || tickets === 'inconnu') return non('tickets_non_relus');
-  if (tickets !== 'aucun' || e.fil.dossierDejaTicket || e.contexte.reclamations?.[numero] !== undefined) return non('ticket_futurlog');
+  // Un ticket sur la commande d'avant le renvoi parle du premier colis : il n'empêche pas de documenter le second.
+  if ((tickets !== 'aucun' && !(erreur && c.renvoi === true)) || e.fil.dossierDejaTicket || e.contexte.reclamations?.[numero] !== undefined) return non('ticket_futurlog');
   if (dejaDemande(e)) return non('deja_demande');
   if (typeof pieces === 'string') return non(pieces);
   if (nonRecu) {
@@ -74,7 +86,8 @@ export function documentAJoindre(e: Readonly<Entree>, f: FaitsLus, numero: strin
     if (c.etatsColis.length !== 1) return non('plusieurs_colis'); // la réclamation doit nommer le colis (F3 : un seul n° de suivi)
     return { code: 'T7', faits: [FAIT_ATTESTATION] };
   }
-  return { code: 'T4', faits: [FAIT_JUSTIFICATIFS, ...photosLues(pieces)] };
+  const passe = delaiPasse(c);
+  return { code: 'T4', faits: [FAIT_JUSTIFICATIFS, ...(articleManquant(e, e.messages.map((m) => stripQuoted(m.texte)).join('\n')) ? [FAIT_MANQUANT] : []), ...(passe ? [FAIT_DELAI_PASSE] : []), ...photosLues(pieces)] };
 }
 
 const dejaDemande = (e: Readonly<Entree>): boolean =>
@@ -102,7 +115,7 @@ function sansNumero(e: Readonly<Entree>, pieces: ReturnType<typeof piecesDejaLa>
   const age = (a: (typeof connues)[number]): number | null => a.livreeIlYaJours ?? a.expedieeIlYaJours;
   if (connues.length > 0 && !connues.some((a) => a.etat === 90 && (age(a) ?? Infinity) <= DOCUMENT_JOURS_MAX)) return non('pas_livree');
   if (typeof pieces === 'string') return non(pieces);
-  return { code: 'T183', faits: [FAIT_SANS_NUMERO, ...(connues.length === 1 ? [NUMERO_CONNU] : []), ...photosLues(pieces)] };
+  return { code: 'T183', faits: [FAIT_SANS_NUMERO, FAIT_MANQUANT, ...(connues.length === 1 ? [NUMERO_CONNU] : []), ...photosLues(pieces)] };
 }
 
 // Attestation de non-réception attendue (flux 4), pièces reçues lues et refusées : ce que la nouvelle demande nomme, d'après les seuls codes de la lecture. null : rien
@@ -150,6 +163,7 @@ export const codeDuDocument = (faits: readonly string[] | null | undefined): Cod
 const enumerer = (x: readonly string[]): string => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} et ${x.at(-1)}`);
 
 // Photos reçues avant la demande de justificatifs, d'après les codes gardés avec la rédaction : le contrôle au retour ne les exige pas une seconde fois.
+export const FAITS_PHOTO: readonly string[] = [PHOTO_DEJA_LA, ETIQUETTE_DEJA_LA];
 export const photosDejaRecues = (faits: readonly string[] | null | undefined): PhotoRecue[] =>
   [...(faits?.includes(PHOTO_DEJA_LA) === true ? ['photo_produit' as const] : []), ...(faits?.includes(ETIQUETTE_DEJA_LA) === true ? ['photo_etiquette' as const] : [])];
 
@@ -178,19 +192,53 @@ export function paragrapheDocument(faits: readonly string[]): string | null {
   if (code === 'T4' || code === 'T183') {
     const demandes = [
       ...(code === 'T183' && !faits.includes(NUMERO_CONNU) ? ['le numéro de votre commande'] : []),
-      ...(faits.includes(PHOTO_DEJA_LA) ? [] : ['une photo complète des articles reçus, avec leur emballage et le carton d’origine']),
-      ...(faits.includes(ETIQUETTE_DEJA_LA) ? [] : ['une photo de l’étiquette d’expédition présente sur le carton']),
-      'les deux attestations sur l’honneur jointes, complétées et signées (non-détention des produits et non-conformité de la commande)',
+      ...(faits.includes(PHOTO_DEJA_LA) ? [] : ['une photo de l’ensemble des articles reçus, dans le colis d’origine']),
+      ...(faits.includes(ETIQUETTE_DEJA_LA) ? [] : ['une photo de l’étiquette d’expédition présente sur le colis']),
+      faits.includes(FAIT_MANQUANT) ? 'une photo ou un scan de l’attestation sur l’honneur de non-détention du produit, complétée et signée (document en pièce jointe)'
+        : 'les deux attestations sur l’honneur jointes, complétées et signées (non-détention des produits et non-conformité de la commande)',
     ];
     return [
-      `Pour faire les vérifications auprès de notre prestataire logistique, merci de nous transmettre, en réponse à cet e-mail :\n${demandes.map((d, i) => `• ${d}${i === demandes.length - 1 ? '.' : ' ;'}`).join('\n')}`,
-      'Ces éléments sont à envoyer dans les 2 semaines qui suivent la réception du colis.',
+      `Afin de nous permettre d’ouvrir une réclamation et de trouver une solution dans les meilleurs délais, merci de nous transmettre, en réponse à cet e-mail :\n${demandes.map((d, i) => `• ${d}${i === demandes.length - 1 ? '.' : ' ;'}`).join('\n')}`,
+      ...(faits.includes(FAIT_DELAI_PASSE) ? [] : [`Ces pièces justificatives doivent nous être envoyées dans un délai de ${DELAI_RECLAMATION_JOURS} jours à compter de la date de livraison de votre commande.`]),
+      'Dès réception de ces documents, nous procéderons aux vérifications nécessaires et reviendrons vers vous pour vous apporter une solution adaptée.',
     ].join('\n\n');
   }
   return null;
 }
 
+// PRODUIT-MANQUANT-1228 (Simon, 2026-12-28 : « la bonne réponse a été enregistrée […] mais elle n'en tient pas compte ») : quand la demande ne contient que cette erreur, la réponse
+// est la réponse type de l'équipe, mot pour mot (T200, T4 ou T183, version active), et non un texte de l'IA. Pas si elle redemanderait ce que la cliente a déjà donné (T200 seule
+// sait retirer une ligne).
+export function reponseTypeDuDocument(faits: readonly string[]): 'T200' | 'T4' | 'T183' | null {
+  const code = codeDuDocument(faits);
+  if (code !== 'T4' && code !== 'T183') return null;
+  if (code === 'T4' && faits.includes(FAIT_MANQUANT)) return 'T200';
+  return [NUMERO_CONNU, PHOTO_DEJA_LA, ETIQUETTE_DEJA_LA].some((x) => faits.includes(x)) ? null : code;
+}
+// Le message ne parle-t-il QUE de cette erreur ? Liste fermée, au moindre doute l'IA répond et le juge relit (relecture du 2026-12-28 : « combien de temps se conserve la teinture ? »,
+// « annulez l'autre commande », « remboursée sinon je dépose plainte » partaient avec la seule réponse type). `levees` : ce que la préparation a déjà vu (core/redaction.ts).
+const AUTRE_DEMANDE = /annul|modif|rembours|[ée]chang|factur|adresse|plainte|avocat|litige|juridi|tribunal|justice|arnaque|escro|honte|inadmissible|inacceptable|paypal|banque|avis (?:n[ée]gatif|google|trust)|promo|r[ée]duction|remise|formation|revend|partenari|conserv|utilis|allerg|br[uû]l|irrit|gonfl|naus[ée]e|douleur|autre commande|prochaine commande|(?:deux|2|mes) commandes|relance|sans r[ée]ponse|toujours pas|d[ée]j[àa] (?:[ée]crit|contact|demand|signal)|t[ée]l[ée]phon|\bappel(?:er|ez)?\b|whatsapp|cass[ée]|d[ée]fectu|(?:fonctionn|march)\p{L}* (?:pas|plus|mal)|p[ée]rim[ée]|fuite|protocole|mode d[’' ]?emploi|\bguide\b/iu;
+const QUESTION_PERMISE = /renvo[iy]|envo[iy]|exp[ée]di|\bfaire\b|proc[ée]d|solution|manqu|possible/iu;
+const QUESTION_AUTRE = /combien|quand|d[ée]lai|pourquoi|(?:^|\s)o[uù]\s/iu;
+const LEVEES_AUTRE: readonly string[] = ['urgence', 'mixte', 'remboursement', 'paiement', 'paiement_facture', 'plainte', 'litige', 'menace', 'langue_etrangere', 'langue_discordante', 'divergence_relue', 'divergence_reprise', 'identite'];
+const SEULE_DEMANDE_MAX = 600;
+export function seulementCetteErreur(texte: string, levees: readonly string[]): boolean {
+  if (levees.some((l) => LEVEES_AUTRE.includes(l))) return false;
+  // Formulaire du site : ses étiquettes (« Quel est le sujet de votre demande ? : … ») et le sujet choisi ne sont pas des phrases de la cliente.
+  const net = texte.replace(/quel est le sujet de votre demande\s*\?\s*:?[^\n]*?(?=produit manquant ou erreur de commande|livraison \/ suivi de colis|\n|$)/giu, ' ')
+    .replace(/produit manquant ou erreur de commande|livraison \/ suivi de colis/giu, ' ');
+  if (net.trim().length > SEULE_DEMANDE_MAX || AUTRE_DEMANDE.test(net)) return false;
+  return (net.match(/[^.!?\n]*\?/gu) ?? []).every((q) => QUESTION_PERMISE.test(q) && !QUESTION_AUTRE.test(q));
+}
+// Lignes de T200 déjà satisfaites, retirées, et phrase du délai s'il est passé ; un texte modifié où elles ne se reconnaissent pas reste entier.
+const PHRASE_DELAI = /\bd[ée]lai de \d+ (?:jours?|semaines?)\b/iu;
+export function sansDejaRecu(corps: string, faits: readonly string[]): string {
+  const deja = [...(faits.includes(PHOTO_DEJA_LA) ? [/articles reçus|produits? reçus?/i] : []), ...(faits.includes(ETIQUETTE_DEJA_LA) ? [/étiquette/i] : [])];
+  return corps.split('\n').filter((l) => !(l.startsWith('•') && !/attestation/i.test(l) && deja.some((r) => r.test(l))) && !(faits.includes(FAIT_DELAI_PASSE) && PHRASE_DELAI.test(l)))
+    .join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
 // Fichiers vierges à joindre (empreintes contrôlées à la lecture, core/modeles.ts lirePiece). Transporteur inconnu : ErreurModele, rien n'est envoyé.
-export function piecesDuDocument(code: CodeDocument, transporteur: string | null, colis: number): PieceJointe[] {
-  return code === 'T7' ? [attestationLivreNonRecu(transporteur, colis)] : ATTESTATIONS_T4.map((n) => pieceAttestation(n));
+export function piecesDuDocument(code: CodeDocument, transporteur: string | null, colis: number, faits: readonly string[] = []): PieceJointe[] {
+  return code === 'T7' ? [attestationLivreNonRecu(transporteur, colis)] : (faits.includes(FAIT_MANQUANT) ? ATTESTATIONS_MANQUANT : ATTESTATIONS_T4).map((n) => pieceAttestation(n));
 }

@@ -16,7 +16,7 @@ export const LIGNES_MAX = 3;
 const { etats, actions } = ENQUETE_EQUIPE;
 const ETATS_TUS = new Set<string>([etats.indetermine, etats.en_attente_client]);
 // Faits qui changent la suite de la demande ; les autres (transporteur, n° de suivi…) restent au panneau.
-const FAITS_UTILES = new Set(['shopify_commande', 'shopify_annulee', 'shopify_remboursement', 'shopify_rattachement', 'futurlog_expedie_depuis', 'mail_futurlog_dernier']
+const FAITS_UTILES = new Set(['shopify_commande', 'shopify_annulee', 'shopify_remboursement', 'shopify_rattachement', 'futurlog_expedie_depuis', 'futurlog_retour', 'mail_futurlog_dernier']
   .flatMap((cle) => Object.values(ENQUETE_FAITS_EQUIPE[cle] ?? {})).filter((mot): mot is string => mot !== null));
 const ACTIONS_DU_GROUPE: Partial<Record<GroupeDemandes, readonly ActionEnquete[]>> = {
   aVous: ['repondre_client', 'ouvrir_ticket_futurlog', 'relancer_futurlog', 'verifier_commande', 'reprise_equipe'],

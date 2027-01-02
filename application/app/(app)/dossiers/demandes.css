@@ -333,12 +333,19 @@
 .dm-fiche-pieces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2); }
 .dm-fiche-case { display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); }
 .dm-fiche-case input { width: 18px; height: 18px; flex: none; }
-/* « Renvoyer des articles » : constats l'un sous l'autre, un article visible, les quatre autres repliés. */
+/* « Renvoyer des articles » (RENVOI-ARTICLES-1228) : une ligne par article (nom, quantité, retirer), le motif d'un refus sous sa ligne. */
 .dm-renvoi-constats { display: grid; justify-items: start; }
-.dm-renvoi-ligne { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 160px); gap: var(--e-2); }
+.dm-renvoi-liste, .dm-renvoi-trouves, .dm-renvoi-brouillons { list-style: none; margin: 0; padding: 0; display: grid; }
+.dm-renvoi-brouillons { gap: var(--e-2); margin-bottom: var(--e-3); }
+.dm-renvoi-ligne { display: grid; grid-template-columns: minmax(0, 1fr) 96px max-content; align-items: center; gap: var(--e-1) var(--e-3); padding-block: var(--e-2); border-bottom: 1px solid var(--hairline); }
+.dm-renvoi-ligne:not([data-garde]) .dm-renvoi-nom { color: var(--body); }
+.dm-renvoi-nom { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .dm-renvoi-ligne .champ { width: 100%; }
-.dm-renvoi-autres > summary { cursor: pointer; width: fit-content; color: var(--body); }
-.dm-renvoi-autres[open] > summary { margin-bottom: var(--e-2); }
+.dm-renvoi-erreur { grid-column: 1 / -1; }
+.dm-renvoi-recherche { flex: 1 1 220px; min-width: 0; }
+.dm-renvoi-trouves li { display: flex; align-items: center; justify-content: space-between; gap: var(--e-2); padding-block: var(--e-1); }
+.dm-renvoi-trouves li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.dm-renvoi-adresse { font-style: normal; white-space: pre-line; }
 
 /* Réclamation Futurlog ouverte (vue-equipe.tsx ReclamationsAReglerEquipe) : la case et le bouton « Réclamation réglée », pour toute l'équipe. */
 .dm-reclamation { display: grid; gap: var(--e-2); min-width: 0; }
@@ -377,14 +384,17 @@
 .lm-texte { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .lm-actions { position: sticky; bottom: 0; background: var(--canvas); padding-top: var(--e-2); align-items: center; gap: var(--e-3); flex-wrap: wrap; }
 .lm-choix[aria-pressed='true'] { background: var(--canvas-soft-2); box-shadow: inset 2px 0 0 var(--ink); }
-.lm-defile { max-height: min(60vh, 520px); overflow-y: auto; display: grid; gap: var(--e-3); }
+.lm-defile { max-height: min(60vh, 520px); overflow-y: auto; display: grid; align-content: start; gap: var(--e-3); }
 .lm-rubrique { display: grid; gap: var(--e-1); }
 .lm-rubrique-titre { position: sticky; top: 0; background: var(--canvas); padding: var(--e-1) 0; }
 .lm-liste { list-style: none; margin: 0; padding: 0; display: grid; }
 .lm-choix { display: grid; gap: 2px; width: 100%; text-align: left; padding: var(--e-2); border: 0; border-radius: var(--r-sm, 6px); background: none; cursor: pointer; font: inherit; color: inherit; }
 .lm-choix:hover, .lm-choix:focus-visible { background: var(--canvas-soft-2); }
 .lm-titre { display: inline-flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
+.lm-trouve { background: var(--warning-soft); color: inherit; border-radius: 2px; } /* mot trouvé par la recherche */
 .lm-apercu { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Écran moins large que la liste ouverte : elle débordait à droite et cachait le texte et « Insérer ce texte » (RECHERCHE-REPONSES-1228) ; posée au milieu de la fenêtre. */
+@media (max-width: 1440px) { .lm-panneau { position: fixed; left: var(--e-4); right: var(--e-4); top: 8vh; width: auto; max-width: 980px; margin-inline: auto; } }
 @media (max-width: 760px) { .lm-corps { grid-template-columns: minmax(0, 1fr); } .lm-defile { max-height: 35vh; } .lm-vue { padding-left: 0; border-left: 0; border-top: 1px solid var(--hairline); padding-top: var(--e-3); max-height: 40vh; } }
 @media (max-width: 640px) { .lm-choix { min-height: var(--cible-tactile); } .lm-panneau { position: fixed; left: var(--e-2); right: var(--e-2); top: 8vh; width: auto; } .lm-bouton { width: 100%; justify-content: center; } }
 
@@ -399,6 +409,12 @@
 .dm-documents-liste li { justify-content: space-between; flex-wrap: nowrap; }
 .dm-documents-liste .dm-document-case { min-width: 0; }
 .dm-documents-liste li .bouton { flex: none; } /* « Voir » : même largeur partout, le libellé passe à la ligne à côté */
+/* DOCUMENTS-EQUIPE-1228 : choix d'un fichier ; le champ natif est masqué, son focus se voit sur le bouton. */
+.dm-documents-corps > .dm-etiquette:not(:first-child) { margin-top: var(--e-2); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.dm-fichiers { display: grid; gap: var(--e-2); }
+.dm-fichier-choisir { position: relative; justify-self: start; cursor: pointer; }
+.dm-fichier-choisir:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
+.dm-fichier-nom { min-width: 0; overflow-wrap: anywhere; }
 .dm-documents-correction { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 /* --- États des demandes (réunion du 17/12) : pastille de couleur des onglets et légende repliable. Couleurs : familles de lib/demandes-etat.ts,
    jetons de app/globals.css (aucun jeton redéfini ici). --- */
@@ -525,3 +541,38 @@
 .ac-repondre > summary::-webkit-details-marker { display: none; }
 .ac-repondre[open] { flex-basis: 100%; order: 1; }
 .ac-repondre[open] > summary { margin-bottom: var(--e-3); }
+/* CARTE-LISIBLE-1225 : la carte se lit de haut en bas. Décision (display-sm), qui et depuis quand, faits en étiquettes, puis les paroles sur une grille à deux colonnes : qui parle
+   toujours à la même place, le texte à côté (dessous au téléphone). */
+.ac-groupes { display: grid; gap: var(--e-6); min-width: 0; }
+.ac-groupe { display: grid; gap: var(--e-3); min-width: 0; scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.ac-saut { gap: var(--e-2); background: var(--canvas); box-shadow: var(--o-1); }
+.ac-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-4); min-width: 0; }
+.ac-liste > li { min-width: 0; }
+.ac-carte { gap: var(--e-3); min-width: 0; }
+.ac-tete { display: grid; gap: var(--e-1); min-width: 0; }
+.ac-qui { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-2); }
+.ac-commande { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ac-faits { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-2); }
+.ac-faits > li { padding: var(--e-1) var(--e-2); border-radius: var(--r-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ac-faits > li:not(.etat-attention) { background: var(--canvas-soft); }
+.ac-paroles { display: grid; gap: var(--e-2); margin: 0; padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.ac-parole { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--e-1) var(--e-4); }
+.ac-parole dt { display: grid; align-content: start; }
+.ac-parole dd { margin: 0; min-width: 0; max-width: 88ch; }
+.ac-parole p { margin: 0; overflow-wrap: anywhere; }
+/* « Lire en entier » suit le texte sur sa ligne ; ouvert, le texte complet remplace l'extrait. */
+.ac-extrait > p, .ac-entier:not([open]) { display: inline; }
+.ac-entier:not([open]) { margin-left: var(--e-2); }
+.ac-extrait:has(> .ac-entier[open]) > p { display: none; }
+.ac-entier > summary { display: inline-flex; align-items: center; width: fit-content; cursor: pointer; color: var(--link-deep); }
+.ac-entier[open] .ac-ferme, .ac-entier:not([open]) .ac-ouvert { display: none; }
+.ac-gestes > .ac-repondre[open]:first-child { order: 0; } /* l'action principale s'ouvre sur place */
+.ac-ouvrir { padding: 0 var(--e-2); }
+@media (max-width: 600px) {
+  .ac-parole { grid-template-columns: minmax(0, 1fr); }
+  .ac-parole dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--e-2); }
+  .ac-entier:not([open]) { display: block; margin-left: 0; }
+  .ac-entier > summary, .ac-ouvrir { min-height: var(--cible-tactile); }
+  .ac-ouvrir { display: inline-flex; align-items: center; }
+  .ac-ouvrir { padding: 0; }
+}

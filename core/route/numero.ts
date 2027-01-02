@@ -39,7 +39,15 @@ function reparerAncres(replie: string): string {
 // N° fort ou faible porté après une ancre ou un « # » : « 15 873 » se lit 15873 (espace ordinaire, insécable, fine).
 // S'y ajoute le n° annoncé par une formule (numerosAnnonces) ; `contexte` : le message entier (objet et corps), lu par la garde d'autre commande
 // de l'annonce (par défaut, le texte lui-même).
-export function numerosStricts(texte: string, contexte: string = texte): string[] {
+// ETAT-SANS-NUMERO-1225 : « Voici où en est votre commande #19545 » est écrit par nous, d'après la seule adresse : dans nos messages comme dans une citation, ce n'est jamais un n°
+// donné par la cliente (il ancrerait la commande au tour suivant).
+export const NOTRE_ETAT = /Voici[\s>]+où[\s>]+en[\s>]+est[\s>]+votre[\s>]+commande/iu;
+const NOTRE_ETAT_ET_NUMERO = new RegExp(`${NOTRE_ETAT.source}[\\s>]+#?\\d{4,7}`, 'giu');
+export const sansNotreEtat = (texte: string): string => texte.replace(NOTRE_ETAT_ET_NUMERO, ' ');
+
+export function numerosStricts(brut: string, contexteBrut: string = brut): string[] {
+  const texte = sansNotreEtat(brut);
+  const contexte = sansNotreEtat(contexteBrut);
   const replie = reparerAncres(plier(texte));
   const trouves: string[] = [];
   const ancre = `(?:${ANCRES.join('|')})`;
@@ -205,7 +213,8 @@ export function codesPostaux(brut: string): string[] {
 }
 
 // Extracteur large : tout groupe de 5 chiffres, ou « 12 345 », hors code postal, SIRET et téléphone.
-export function numerosLarges(brut: string): string[] {
+export function numerosLarges(texte: string): string[] {
+  const brut = sansNotreEtat(texte);
   const out: string[] = [];
   const re = /(?<!\d)(\d{2} \d{3}|\d{5})(?!\d)/g;
   for (const m of brut.matchAll(re)) {

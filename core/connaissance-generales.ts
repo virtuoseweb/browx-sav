@@ -33,6 +33,9 @@ const lienSimon = (url: string, titre: string) => ({ type: 'equipe', url, titre,
 // Lot REPONSES-BROWX-1215 : réponses types validées par Brow.X le 2026-12-15 (document « Réponses SAV proposées », rejeu ref29, hors dépôt). Les montants
 // et délais de ce document vont dans les modèles (templates/), jamais ici.
 const BROWX_1215 = { type: 'equipe', url: null, titre: 'Réponses validées par Brow.X, 2026-12-15', lu_le: '2026-12-15' } as const;
+// REVENDEURS-1228 : conditions de redistribution redites par Brow.X le 2026-12-28 (« on revend que PURE K et Brow.X et panier supérieur à 1000 € »). Seul montant admis hors page publique.
+const BROWX_1228 = { type: 'equipe', url: null, titre: 'Conditions de redistribution, Brow.X, 2026-12-28', lu_le: '2026-12-28' } as const;
+const GUIDE_PURE_K = { type: 'equipe', url: null, titre: 'Guide PURE K des clientes, Brow.X, reçu le 2026-12-28', lu_le: '2026-12-28' } as const; // GUIDE-PURE-K-1228 : sans les temps de pose (aucun chiffre dans une fiche) : le guide se joint
 // Lot REPONSES-MANQUANTES-1221 (Brow.X, 2026-12-21 : « écrire toi-même tout ce qu'il manque […] toutes les connaissances et infos ») : sept réponses
 // manquantes relevées sur les demandes laissées du 14 au 21 décembre 2026, tirées des conditions générales de vente du 17 décembre 2026 (lues le
 // 2026-12-21), du bandeau du site et des règles déjà données par Brow.X ; une valeur que rien ne donne reste un marqueur « à personnaliser ».
@@ -191,8 +194,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Professionnel, tarifs',
     question: 'Avez-vous des tarifs professionnels pour les esthéticiennes ?',
-    reponse: 'Les prix affichés sur le site sont déjà des tarifs professionnels, et la commande se fait directement sur le site. Pour la redistribution des gammes Brow.X Pro et PURE K, des tarifs grossistes existent à partir d’un minimum de commande, avec un numéro de SIREN actif et un numéro de TVA.',
-    sources: [PRATIQUES, BROWX_1215],
+    reponse: 'Les prix affichés sur le site sont déjà des tarifs professionnels, et la commande se fait directement sur le site. Pour la redistribution des gammes Brow.X Professionnel et PURE K, les seules ouvertes, le minimum de commande est de 1 000 €, avec un numéro de SIREN actif et un numéro de TVA.',
+    sources: [PRATIQUES, BROWX_1215, BROWX_1228],
   },
   {
     sujet: 'Professionnel, commande importante',
@@ -203,8 +206,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Professionnel, revente',
     question: 'Peut-on revendre vos produits ou faire du dropshipping ?',
-    reponse: 'La revente est possible pour les seules marques Brow.X et Pure K ; Brow.X ne pratique pas le dropshipping. La collection « À la revente » du site réunit les produits destinés à la revente en salon.',
-    sources: [PRATIQUES, BROWX_1215],
+    reponse: 'La revente est possible pour les seules marques Brow.X Professionnel et PURE K, avec un minimum de commande de 1 000 € ; Brow.X ne pratique pas le dropshipping. La collection « À la revente » du site réunit les produits destinés à la revente en salon.',
+    sources: [PRATIQUES, BROWX_1215, BROWX_1228],
   },
   {
     sujet: 'Partenariat, ambassadrice',
@@ -406,6 +409,36 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
     sources: [PRATIQUES_1126],
   },
   {
+    sujet: 'Protocole PURE K, ordre des étapes',
+    question: 'Dans quel ordre utiliser les produits PURE K ?',
+    reponse: 'Sur des cils propres et dégraissés, posez les Pure K Pads sous les yeux, puis les pads de rehaussement sur la paupière. Appliquez ensuite la lotion Lift, le Reset, le baume, la lotion Fix, de nouveau le Reset, puis l’Élixir. La teinture vient à la fin, en option. La lotion Fix ne s’applique jamais juste après la lotion Lift, et le Reset se passe toujours deux fois.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'Protocole PURE K, sourcils',
+    question: 'Le protocole PURE K s’applique-t-il aux sourcils (brow lamination) ?',
+    reponse: 'Oui. Le même enchaînement s’applique aux sourcils, sans pads : Lift, Reset, Balm, Fix, Reset, puis Élixir.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'PURE K, poudre',
+    question: 'Faut-il ajouter de la poudre aux lotions PURE K ?',
+    reponse: 'Non. La poudre est déjà intégrée aux formules PURE K : il n’y a rien à ajouter ni à mélanger.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'Kits PURE K, contenu',
+    question: 'Que contiennent les kits PURE K Découverte, Intermédiaire et Experte ?',
+    reponse: 'Le kit découverte contient les lotions et le baume ; le reset et l’élixir n’y sont pas et se commandent séparément. Le kit intermédiaire ajoute le reset, l’élixir, les pads de rehaussement et le pinceau. Le kit experte ajoute encore les pads à poser sous les yeux et le certificat digital.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
+    sujet: 'Accessoires PURE K, entretien',
+    question: 'Comment nettoyer les pads et le pinceau PURE K ?',
+    reponse: 'Les pads de rehaussement se nettoient et se désinfectent après chaque cliente. Les Pure K Pads se nettoient après chaque utilisation et retrouvent leur adhérence. Le Pinceau se nettoie soigneusement après chaque prestation.',
+    sources: [GUIDE_PURE_K],
+  },
+  {
     sujet: 'Guide PURE K, où le trouver',
     question: 'Je n’ai pas reçu le guide ou le protocole d’utilisation PURE K, où les trouver ?',
     reponse: 'Le guide PURE K est ajouté automatiquement au panier avec les produits PURE K, et envoyé par e-mail sous forme de lien de téléchargement d’un PDF. S’il n’apparaît pas dans la boîte de réception, le courrier peut se trouver dans les indésirables. Le protocole d’utilisation et l’e-book sont aussi disponibles en version numérique sur le site.',
@@ -605,8 +638,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Distribution, gammes ouvertes',
     question: 'Pour quelles gammes la distribution est-elle ouverte ?',
-    reponse: 'Pour étudier une demande de distribution, l’équipe demande le compte Instagram et l’adresse du site internet. La distribution est ouverte dans tous les pays, pour tous les produits de la marque Brow.X Professionnel et pour l’ensemble de la gamme PURE K.',
-    sources: [BROWX_1215, { type: 'equipe', url: null, titre: 'Réponse de l’équipe Brow.X relevée par Simon le 2026-12-02', lu_le: '2026-12-02' }],
+    reponse: 'Pour étudier une demande de distribution, l’équipe demande le compte Instagram et l’adresse du site internet. La distribution est ouverte dans tous les pays, pour tous les produits de la marque Brow.X Professionnel et pour l’ensemble de la gamme PURE K seulement, avec un minimum de commande de 1 000 €.',
+    sources: [BROWX_1228, BROWX_1215, { type: 'equipe', url: null, titre: 'Réponse de l’équipe Brow.X relevée par Simon le 2026-12-02', lu_le: '2026-12-02' }],
   },
   {
     sujet: 'Produits pH, neutralisation',

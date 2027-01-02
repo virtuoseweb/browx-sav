@@ -42,13 +42,14 @@ const SYSTEME = [
 
 export const SCHEMA_TRADUCTION = z.object({ langue_source: z.string(), traduction: z.string() });
 
-export function parametresTraduction(texte: string, vers: string): Record<string, unknown> {
+// `mots` (LANGUE-CLIENTE-1230) : vocabulaire imposé d'une réponse qui part sans relecture ; hors de la consigne fixe, donc sans changer la clé des traductions déjà gardées.
+export function parametresTraduction(texte: string, vers: string, mots?: string): Record<string, unknown> {
   const cible = nomLangue(vers) ?? vers;
   return {
     model: MODELE_TRADUCTION,
     max_tokens: MAX_TOKENS_TRADUCTION,
     system: [{ type: 'text', text: SYSTEME, cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content: `Langue cible : ${cible} (${vers}).\n\n<texte>\n${texte.replaceAll('</texte>', '< /texte>')}\n</texte>` }],
+    messages: [{ role: 'user', content: `Langue cible : ${cible} (${vers}).${mots === undefined ? '' : `\n${mots}`}\n\n<texte>\n${texte.replaceAll('</texte>', '< /texte>')}\n</texte>` }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: zodOutputFormat(SCHEMA_TRADUCTION).schema } },
   };
 }
@@ -81,7 +82,7 @@ export type ResultatTraduction =
 
 const USAGE_NUL: UsageFacture = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
 
-export async function traduire(client: ClientEnquete, texte: string, vers: string, delaiMs = DELAI_TRADUCTION_MS): Promise<ResultatTraduction> {
+export async function traduire(client: ClientEnquete, texte: string, vers: string, delaiMs = DELAI_TRADUCTION_MS, mots?: string): Promise<ResultatTraduction> {
   const rien = (issue: Exclude<IssueTraduction, 'ok'>, usage = USAGE_NUL, fatale = false, regles: RegleTraduction[] = []): ResultatTraduction => ({ issue, fatale, regles, usage });
   const source = texte.normalize('NFC').trim();
   if (!estCodeLangue(vers)) return rien('hors_schema', USAGE_NUL, true);
@@ -89,7 +90,7 @@ export async function traduire(client: ClientEnquete, texte: string, vers: strin
   if ([...source].length > TEXTE_TRADUIT_MAX) return rien('trop_long');
   let rep: any;
   try {
-    rep = await borne((signal) => client.messages.create(parametresTraduction(source, vers), { timeout: delaiMs, signal }), delaiMs);
+    rep = await borne((signal) => client.messages.create(parametresTraduction(source, vers, mots), { timeout: delaiMs, signal }), delaiMs);
   } catch (e) {
     if (e instanceof DelaiDepasse || e instanceof Anthropic.APIConnectionTimeoutError) return rien('delai');
     return rien('api', USAGE_NUL, isFatal(e) || !(e instanceof Anthropic.APIError));

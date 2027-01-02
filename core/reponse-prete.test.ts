@@ -248,6 +248,24 @@ describe('orchestration du passage', () => {
     assert.equal(c.reponse_prete_ecrite, 1);
     assert.equal(f.appels[0].system.length, 1);
   });
+  it('FICHES-DU-PRODUIT-0102 : la fiche du produit nommé, hors du bloc stable, va dans le message ; complétée, elle refait le brouillon', async () => {
+    const fiche = (id: number, produitTitre: string | null, reponse: string) => ({ id, sujet: 'Produit', produitTitre, question: `Que contient et à quoi sert ${produitTitre} ?`, reponse });
+    const grosse = 'mot '.repeat(29_950); // remplit le bloc stable : les fiches produits n'y tiennent plus
+    const base = (pose: string) => [fiche(1, null, grosse), fiche(2, 'Zelia Lift – Step 1 Korean System', pose), fiche(3, 'Morane Lift – Step 1 Korean System', 'Poser douze minutes, selon la notice de cette gamme, puis rincer.')];
+    const messages = [{ auteur: 'cliente' as const, date: 1, objet: 'Zelia', texte: 'Combien de temps laisser le Zelia Lift step 1 ?' }, { auteur: 'equipe' as const, date: 2, objet: 'Zelia', texte: 'Nous vérifions.' }, { auteur: 'cliente' as const, date: 3, objet: 'Zelia', texte: 'Merci, j’attends vos précisions.' }];
+    const f = fauxClaude();
+    const { d } = depot([D(1)], { conversation: messages });
+    d.base = async () => base('Poser quatre minutes, puis rincer et sécher avant la suite.');
+    const c = await executerReponsesPretes(d, { client: f.client as never });
+    assert.equal(c.reponse_prete_avec_fiches_produit, 1);
+    const contenu = String(f.appels[0].messages[0].content);
+    assert.match(contenu, /<fiches_produits>\n\[F2\][^]*quatre minutes[^]*<\/fiches_produits>/);
+    assert.ok(contenu.indexOf('[F2]') < (contenu.indexOf('[F3]') === -1 ? Infinity : contenu.indexOf('[F3]')), 'la gamme nommée d’abord');
+    assert.doesNotMatch(JSON.stringify(f.appels[0].system), /quatre minutes/);
+    const p = (r: string) => empreinteReponsePrete('f', 'm', null, null, [], [{ id: 2, reponse: r }]);
+    assert.notEqual(p('a'), p('b'));
+    assert.equal(empreinteReponsePrete('f', 'm', null, null, [], []), empreinteReponsePrete('f', 'm', null));
+  });
   it('sans conversation gardée : aucun appel', async () => {
     const f = fauxClaude();
     const c = await executerReponsesPretes(depot([D(1)], { conversation: null }).d, { client: f.client as never });
@@ -443,6 +461,12 @@ describe('ETAT-COMMANDE-1219 : état de la commande dans le brouillon', () => {
       ['non_expediee', 'expediee', 'livree', 'expediee', 'annulee']);
     assert.deepEqual([e('shopify_expedition:unfulfilled', 'futurlog_etat:inconnu'), e('shopify_expedition:fulfilled'), e('shopify_commande:sans_numero'), e()], ['non_expediee', 'expediee', 'inconnu', 'inconnu']);
     assert.deepEqual([e('shopify_annulee:oui', 'futurlog_etat:25'), e('shopify_remboursement:total', 'futurlog_etat:90'), e('shopify_remboursement:partiel', 'futurlog_etat:90')], ['annulee', 'remboursee', 'livree']);
+  });
+  it('COLIS-REVENU-1231 (1002) : colis revenu à l\'entrepôt, jamais « livrée », même si l\'enquête d\'avant ne porte que l\'état 90', () => {
+    const e = (...f: string[]) => etatCommandeDesFaits(f);
+    assert.equal(e('futurlog_etat:90', 'futurlog_colis:90', 'futurlog_retour:revenu_non_remis'), 'revenue_entrepot');
+    assert.equal(e('shopify_remboursement:total', 'futurlog_retour:revenu_non_remis'), 'remboursee');
+    assert.match(systemeReponsePrete(), /revenue_entrepot : [^\n]*jamais[^\n]*voisins/);
   });
   it('même code pour les réponses passées de l\'équipe (contexte du cas)', () => {
     const c = (commande: string) => etatCommandeDuContexte(`commande=${commande};expedition=-;transporteur=-;immobile=-;livree=-;message=premier;familles=-`);

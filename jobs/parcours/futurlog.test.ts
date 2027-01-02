@@ -396,8 +396,8 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
   // Dernier bloc : sa ligne du portail ne touche aucun autre monde. F1 ouvert le mardi 1er novembre 2033 (colis immobile, aucune réponse de Futurlog),
   // portail relevé pour ce seul n° (relevé daté après le passage, détail à jour) ; les F1 des blocs d'avant n'ont aucune ligne : source illisible, jamais relancés.
   // Comptes relevés : trop tôt et envoyées seulement (les F1 réglés ou levés des autres blocs comptent « reglee »). Mercredi, vendredi 11 h et 19 h 30 : trop tôt ; samedi : aucun créneau ; dimanche 19 h 30 : relance F8 réservée puis envoyée ; lundi : trop tôt ;
-  // jeudi (4 jours après dimanche, calendrier de Paris) : la deuxième.
-  describe('A : relance de Futurlog tous les 4 jours par le vrai passage', () => {
+  // vendredi (5 jours après dimanche, calendrier de Paris) : la deuxième.
+  describe('A : relance de Futurlog tous les 5 jours par le vrai passage', () => {
     let p: Phase;
     let c: Cas;
     const comptes: Record<string, number>[] = [];
@@ -430,8 +430,8 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       await lire(await p.passer(19)); // vendredi 19 h
       await lire(await p.passer(19)); // samedi sans créneau : dimanche 19 h
       await lire(await p.passer(11)); // lundi 11 h
-      await h.horloge.aller(new Date('2033-11-10T06:00:00Z'));
-      await lire(await p.passer(11)); // jeudi 11 h
+      await h.horloge.aller(new Date('2033-11-11T06:00:00Z'));
+      await lire(await p.passer(11)); // vendredi 11 h
     });
     it('I : invariants de chaque passage ; deux relances F8 sur le n° du ticket, chacune réservée avant l\'appel', async () => {
       assert.deepEqual(p.manquements, []);

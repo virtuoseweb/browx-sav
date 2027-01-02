@@ -106,6 +106,7 @@ export interface PieceJointe {
 }
 
 export interface Rendu {
+  documents?: { nom: string; type: string; contenu: Uint8Array }[]; // fabriqués à l'envoi (facture), en mémoire seulement
   code: CodeModele;
   fichier: string; // nom du fichier du code, même pour une version en base
   empreinteModele: string; // empreinte du contenu rendu (fichier ou version en base)
@@ -127,6 +128,8 @@ const EMPREINTES: Record<string, string> = {
   'attestation-non-reception-dpd.pdf': 'fa3065b64b3459369f1b34d034ded8448b97cda5bb925abda2cea6afe0131481',
   'attestation-non-reception-generique.pdf': 'a202a554c47080918f4c24caabb79649e9c859c84f99246d86d24ec7d93df38e',
   'attestation-non-reception-gls.pdf': 'd986f1656b69dc83fd4b9005089f5580ed10743b7c8fd5a4267190d247eb9682',
+  // DOCUMENTS-EQUIPE-1228 : guide du produit, joint par l'équipe seulement (application/lib/attestations.ts), jamais par un modèle du service.
+  'guide-pure-k.pdf': '456f302547158010ae339276156ddb8b86c0d0254a2e0e7b83b18206adb4bcfc',
 };
 
 // T4 joint DEUX attestations (réunion Brow.X du 2026-11-30, confirmé par Simon : « les deux ») : (1) l'« Attestation sur l'honneur de non détention des
@@ -137,6 +140,8 @@ const EMPREINTES: Record<string, string> = {
 export const ATTESTATION_T4 = 'attestation-non-detention-produits.pdf';
 export const ATTESTATION_T4_CONFORMITE = 'attestation-non-conformite-commande.pdf';
 export const ATTESTATIONS_T4: readonly string[] = [ATTESTATION_T4, ATTESTATION_T4_CONFORMITE];
+// PRODUIT-MANQUANT-1228 (Brow.X, 2026-12-28) : un article manque, rien de faux n'a été reçu : l'attestation de non-détention seule, et le texte de Brow.X (T200).
+export const ATTESTATIONS_MANQUANT: readonly string[] = [ATTESTATION_T4];
 
 const piece = (nom: string, dossier: URL): PieceJointe => ({ nom, chemin: new URL(`pieces-jointes/${nom}`, dossier), type: 'application/pdf' });
 
@@ -145,6 +150,11 @@ export function pieceAttestation(nom: string, dossier: URL = DOSSIER_MODELES): P
   if (!Object.hasOwn(EMPREINTES, nom)) throw new ErreurModele('piece_refusee', [nom]);
   return piece(nom, dossier);
 }
+
+// ATTESTATION-EQUIPE-1228 : pièce relue dans un brouillon de l'équipe : une de nos attestations vierges, octet pour octet.
+export const estAttestationVierge = (nom: string, octets: Uint8Array): boolean =>
+  Object.hasOwn(EMPREINTES, nom) && createHash('sha256').update(octets).digest('hex') === EMPREINTES[nom];
+export const nomDAttestation = (nom: string): boolean => Object.hasOwn(EMPREINTES, nom);
 
 // Table de docs/flux-livre-non-recu.md §5 (réunion Brow.X du 2026-11-30) : GLS son formulaire, DPD le sien (confirmé), Mondial Relay et les autres
 // transporteurs connus l'attestation générique (« tous les transporteurs, exception GLS / DPD »). Plusieurs colis : permis seulement si `transporteur`
@@ -389,7 +399,7 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
   const brut = objetDuModele(md);
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], vars, apercu);
   const pieces = code === 'T7' ? [attestationLivreNonRecu(v.transporteur ?? null, v.colis ?? 0, dossier)]
-    : code === 'T4' || code === 'T183' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : [];
+    : code === 'T4' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : code === 'T183' ? ATTESTATIONS_MANQUANT.map((n) => piece(n, dossier)) : [];
   return { code, fichier, empreinteModele: empreinteModele(md), objet, corps, pieces, ...aRenseignerDe(apercu, [gabarit, brut ?? '']) };
 }
 // T66 : interlocuteurs selon le ticket de la réclamation (templates/client-delai-reclamation.fr.md, section Variables).
@@ -457,6 +467,10 @@ function rendreNouveauInterne(code: CodeNouveau, md: string, vars: Variables, ap
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], { ...vars, lien_portail: LIEN_PORTAIL }, apercu);
   return borner({ code, fichier, empreinteModele: empreinteModele(md), objet, corps: corps!, pieces: [], ...aRenseignerDe(apercu, [gabarit, brut ?? '']) });
 }
+
+// T200 rendu avec son attestation : la réponse type de l'équipe, mot pour mot, à la place de T4 ou d'une réponse de l'IA.
+export const rendreArticleManquant = (md: string, prenom: string | null, dossier: URL = DOSSIER_MODELES): Rendu =>
+  ({ ...rendreNouveauDe('T200', md, { prenom }), pieces: ATTESTATIONS_MANQUANT.map((n) => piece(n, dossier)) });
 
 // --- Validation d'un contenu avant enregistrement (application, page /modeles) ---
 

@@ -928,7 +928,7 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const lu = async (entree: unknown) => (await o.lire(5000, entree)) as any;
     const trente = await lu({ jours: null });
     assert.deepEqual([trente.donnees.jours, trente.donnees.total], [30, 5]);
-    assert.deepEqual(trente.donnees.par_etat, { 'Retour annoncé': 1, 'Retour livré à l’entrepôt': 1, 'Remis en stock': 2, 'Autre état': 1 });
+    assert.deepEqual(trente.donnees.par_etat, { 'Retour annoncé': 1, 'Retour en cours de livraison': 0, 'Retour livré à l’entrepôt': 1, 'Remis en stock': 2, 'Autre état': 1 });
     assert.equal(trente.luLe.toISOString(), '2026-11-12T09:00:00.000Z');
     assert.equal(Object.values(trente.donnees.par_transporteur).reduce((a: number, b) => a + (b as number), 0), 5);
     assert.equal(((await lu({ jours: 90 })) as any).donnees.total, 7, 'le retour de 120 jours est hors période');

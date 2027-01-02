@@ -19,11 +19,9 @@ Une photo complète des articles reçus, avec le carton d’origine ;
 
 Une photo de l’étiquette d’expédition présente sur le carton ;
 
-Une photo du produit reçu et de son emballage ;
+Une photo ou un scan de l’attestation sur l’honneur de non-détention du produit, complétée et signée (document en pièce jointe)
 
-Une photo ou un scan des deux attestations sur l'honneur, complétées et signées : l'attestation de non-détention des produits et l'attestation de non-conformité de la commande (documents disponibles en pièces jointes)
-
-À noter : ces réclamations doivent être faites dans un délai de 2 semaines après la réception du colis.
+⏱ Ces pièces justificatives doivent nous être envoyées dans un délai de 7 jours à compter de la date de livraison de votre commande.
 
 Dès réception de ces informations, nous reviendrons vers vous dans les meilleurs délais afin de vous proposer une solution adaptée.
 

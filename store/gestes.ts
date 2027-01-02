@@ -13,11 +13,14 @@ import type { MOTIFS_ATTENTE } from '../core/gestes.ts';
 type MotifAttente = (typeof MOTIFS_ATTENTE)[number];
 import type { Db } from './db.ts';
 import { gestes } from './schema-gestes.ts';
-import { decisions, dossiers, intentionsAction, tickets } from './schema.ts';
-import { leverReclamation } from './conversations.ts';
+import { decisions, dossiers, fils, intentionsAction, tickets } from './schema.ts';
+import { leverReclamation, lireConversation } from './conversations.ts';
 import type { DetailLevee } from './conversations.ts';
 import { etatFilVerrouille, requeteParametre, requeteReserverTicket } from './db.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
+import { brouillonDeLaCommande } from './brouillons-renvoi.ts';
+import { commandeCiteeParLaDemande } from './commande-citee.ts';
+import { etatsFuturlogDe } from './etats-futurlog.ts';
 
 type Lecteur = Pick<Db, 'select'>;
 type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
@@ -278,10 +281,11 @@ export async function gestesAExecuter(db: Lecteur): Promise<GesteAExecuter[]> {
 // gestes_traces refuse). Commencé = étape différente de la première, ticket réservé, constat posé ou intention d'appel écrite (intentions_action
 // `geste:<id>:…`) : il ne revient jamais en arrière. Rend vrai si la ligne a changé.
 // H13, fin : `motif` (facultatif) dit pourquoi une fiche automatique attend un clic (plafond vide, atteint, valeur inconnue).
-export async function rendreGesteAConfirmer(db: Pick<Db, 'update'>, id: number, etapeInitiale: EtapeGeste, motif?: MotifAttente): Promise<boolean> {
+// `sansClic` : seulement une fiche que personne n'a cliquée (un clic donné entre-temps n'est jamais effacé).
+export async function rendreGesteAConfirmer(db: Pick<Db, 'update'>, id: number, etapeInitiale: EtapeGeste, motif?: MotifAttente, sansClic = false): Promise<boolean> {
   const r = await db.update(gestes).set({ etat: 'a_confirmer', confirmePar: null, confirmeLe: null, ...(motif === undefined ? {} : { motifAttente: motif }) })
     .where(and(eq(gestes.id, id), eq(gestes.etat, 'confirme'), eq(gestes.simule, false), eq(gestes.etape, etapeInitiale), isNull(gestes.ticketId),
-      isNull(gestes.constat), sql`not exists (select 1 from intentions_action i where i.type like ${`geste:${id}:%`})`))
+      isNull(gestes.constat), ...(sansClic ? [isNull(gestes.confirmePar)] : []), sql`not exists (select 1 from intentions_action i where i.type like ${`geste:${id}:%`})`))
     .returning({ id: gestes.id });
   return r.length > 0;
 }
@@ -433,13 +437,17 @@ export async function resultatIntention(db: Lecteur, gesteId: number, appel: 'or
 // sur la même commande est refusé (`deja_ouvert`), comme une autre fiche ouverte sur la commande ou le dossier ; renvoi déjà clos : `deja_traite`.
 export type RefusRenvoi =
   | 'auteur' | 'dossier_introuvable' | 'position_coupee' | 'reglage_illisible' | 'sans_commande' | 'perte_non_reglee' | 'sans_lignes' | 'lignes_invalides' | 'deja_ouvert'
-  | 'deja_traite';
-export type IssuePreparationRenvoi = { ok: true; id: number; position: 'confirme' | 'auto' } | { ok: false; code: RefusRenvoi; id?: number };
+  | 'deja_traite' | 'commande_inconnue' | 'conversation_reprise' | 'deja_renvoyee' | 'brouillon_existe';
+export type IssuePreparationRenvoi = { ok: true; id: number; position: 'confirme' | 'auto' } | { ok: false; code: RefusRenvoi; id?: number; brouillonShopify?: string | null };
 const EXECUTEUR_DECISION = new RegExp(`^(${PREFIXES_EXECUTEUR.join('|')}):`);
 const NUMERO_COMMANDE = /^#[0-9]{4,7}$/;
 
 export async function preparerRenvoiReel(
-  db: Pick<Db, 'transaction'>, d: { dossierId: number; auteur: string; constat: ConstatRenvoi; lignes: readonly LigneRenvoi[] }, maintenant: Date,
+  // `commande` : écrite dans la demande, quand le dernier message (« le renvoi, merci ») ne la porte pas.
+  // `formulaire` (RENVOI-ARTICLES-1228) : « Renvoyer des articles » d'une demande. La commande que la personne voit et choisit fait foi, si la demande la cite ;
+  // `malgreBrouillon` : elle a vu qu'un brouillon Shopify existe pour cette commande et ne s'en servira pas.
+  db: Pick<Db, 'transaction'>, d: { dossierId: number; auteur: string; constat: ConstatRenvoi; lignes: readonly LigneRenvoi[]; commande?: string;
+    formulaire?: { commande: string | null; malgreBrouillon: boolean } }, maintenant: Date,
 ): Promise<IssuePreparationRenvoi> {
   if (!auteurValide(d.auteur)) return { ok: false, code: 'auteur' };
   return db.transaction(async (tx) => {
@@ -459,13 +467,26 @@ export async function preparerRenvoiReel(
       id: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, demandeurHache: decisions.demandeurHache, numeroRetenu: decisions.numeroRetenu,
     }).from(decisions).where(eq(decisions.dossierId, d.dossierId)).orderBy(desc(decisions.id)).limit(20);
     const decision = lignesDecision.find((l) => !EXECUTEUR_DECISION.test(l.messageGmail));
-    if (decision === undefined || decision.demandeurHache === null || decision.numeroRetenu === null || !NUMERO_COMMANDE.test(decision.numeroRetenu)) {
+    const choisie = d.formulaire?.commande ?? null;
+    if (choisie !== null && !(await commandeCiteeParLaDemande(tx, d.dossierId, choisie))) return { ok: false, code: 'commande_inconnue' } as const;
+    const commande = choisie ?? decision?.numeroRetenu ?? d.commande ?? null;
+    if (decision === undefined || decision.demandeurHache === null || commande === null || !NUMERO_COMMANDE.test(commande) || (d.commande !== undefined && commande !== d.commande)) {
       return { ok: false, code: 'sans_commande' } as const;
     }
     const c = conclureRenvoi({ constat: d.constat, renvoiApresPerte: apresPerte, lignes: d.lignes });
     if ('aucun' in c) return { ok: false, code: c.aucun } as const;
+    if (d.formulaire !== undefined) {
+      // Ce que l'exécuteur refuserait de toute façon après le clic (core/gestes.ts gestePermis) se dit avant : une fiche close garde la place de la commande.
+      const [fil] = await tx.select({ etat: fils.etat }).from(fils).where(eq(fils.id, decision.filId));
+      if (fil?.etat === 'HUMAIN' || (await lireConversation(tx, d.dossierId))?.etat.gelee === true) return { ok: false, code: 'conversation_reprise' } as const;
+      if ((await etatsFuturlogDe(tx, [commande])).lignes.some((l) => l.renvoi !== undefined)) return { ok: false, code: 'deja_renvoyee' } as const;
+      const brouillon = d.formulaire.malgreBrouillon ? null : await brouillonDeLaCommande(tx, commande);
+      if (brouillon !== null) return { ok: false, code: 'brouillon_existe', brouillonShopify: brouillon.brouillonShopify } as const;
+    }
+    // Décision de l'équipe (RENVOI-ARTICLES-1228) : jamais automatique, le clic « Créer le renvoi » reste exigé quel que soit le réglage.
+    if (d.constat === 'decision_equipe') position = 'confirme';
     const g = await creerGeste(tx, {
-      dossierId: d.dossierId, decisionId: decision.id, filId: decision.filId, messageGmail: decision.messageGmail, commande: decision.numeroRetenu,
+      dossierId: d.dossierId, decisionId: decision.id, filId: decision.filId, messageGmail: decision.messageGmail, commande,
       type: 'renvoi', voie: 'ordercreate', position, lignes: c.lignes, prepare: { par: d.auteur, le: maintenant },
     });
     if (g.issue === 'existe') {

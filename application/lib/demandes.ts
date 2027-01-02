@@ -4,7 +4,7 @@
 // lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
 import {
   DEMANDE, DEMANDES, EN_BREF, REPONSE_GMAIL, ETATS_DEMANDE, ETAT_UNE_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
-  JOURNAL_BROUILLON_SERVICE, JOURNAL_ENVOI_SERVICE, SIMULE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
+  JOURNAL_BROUILLON_SERVICE, JOURNAL_ENVOI_SERVICE, SERVICE_A_REPONDU, SIMULE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
 import { minusculeInitiale } from './libelles.ts';
@@ -38,7 +38,7 @@ export const GROUPE_DE_VUE: Record<VueGroupe, GroupeDemandes> = { 'a-vous': 'aVo
 export const VUE_DE_GROUPE: Record<GroupeDemandes, VueGroupe> = { aVous: 'a-vous', aConfirmer: 'a-confirmer', futurlog: 'futurlog', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autre: 'autres' };
 export const VUE_PAR_DEFAUT: Vue = 'a-vous';
 export const estVueGroupe = (v: Vue): v is VueGroupe => v !== VUE_SIMULE;
-export const libelleVue = (v: Vue): string => (estVueGroupe(v) ? GROUPES_DEMANDES[GROUPE_DE_VUE[v]] : SIMULE.libelle);
+export const libelleVue = (v: Vue): string => (v === 'traitees' ? SERVICE_A_REPONDU.libelle : estVueGroupe(v) ? GROUPES_DEMANDES[GROUPE_DE_VUE[v]] : SIMULE.libelle);
 const ANCIENNES_VUES: Readonly<Record<string, Vue>> = { service: 'traitees' };
 
 export function lireVue(r: Recherche): Vue {

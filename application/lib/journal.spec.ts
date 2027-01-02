@@ -129,7 +129,7 @@ describe('journal du jour : rendu', () => {
     assert.doesNotMatch(texteVisible(html), /n°\s*\d/, 'jamais le numéro de la demande (principe 1)');
     assert.match(html, /<a data-demande="40" href="\/dossiers\/40">/, 'attente de Futurlog avec son lien');
     assert.match(html, /Aurait ouvert une réclamation Futurlog \(colis immobile\) : 1\./);
-    assert.match(html, /À Futurlog de répondre : 1, la plus ancienne depuis 5 jours\. Sans réponse, le service relance Futurlog tous les 4 jours\./);
+    assert.match(html, /À Futurlog de répondre : 1, la plus ancienne depuis 5 jours\. Sans réponse, le service relance Futurlog tous les 5 jours\./);
     assert.match(html, /rel="prev" href="\/journal\?jour=2026-11-16"/);
     assert.doesNotMatch(html, /rel="next"/);
     assert.doesNotMatch(html, /data-attente="ailleurs"/);

@@ -53,9 +53,9 @@ export const CARTE = {
   variableInconnue: 'information du message',
   modeleIllisible: 'Le texte de ce modèle n’a pas pu être lu.',
   // Étapes qu'on ne simule pas : dites, jamais inventées (lot L3).
-  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : sans réponse de Futurlog, le service relance la réclamation tous les 4 jours (délai réglable),
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : sans réponse de Futurlog, le service relance la réclamation tous les 5 jours (délai réglable),
   // autant de fois que nécessaire jusqu'au plafond ; aucune date n'est promise à la cliente, aucun bouton ne relance (core/relance-futurlog.ts).
-  relance: 'Relance de Futurlog par le service : tant que Futurlog ne répond pas, la réclamation est relancée tous les 4 jours (délai réglé par l’administration). Après le nombre de relances fixé, elle revient à l’équipe.',
+  relance: 'Relance de Futurlog par le service : tant que Futurlog ne répond pas, la réclamation est relancée tous les 5 jours (délai réglable). Après le nombre de relances fixé, elle revient à l’équipe.',
   nonSimuleFuturlog: 'Non simulé : la réponse de Futurlog.',
   nonSimuleSolution: 'Non simulé : la solution finale (remboursement, échange ou renvoi). Elle est décidée par votre équipe.',
   // Ce qui manque pour que le service réponde seul (carte d'une demande qu'il vous aurait laissée) et sa réponse écrite à la demande.
@@ -274,7 +274,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   annulation_trop_tard_retour: 'Annulation demandée trop tard : la réponse type annonce la demande de retour et le remboursement à réception.',
   colis_non_retire_revenu: 'Colis non retiré, revenu à l’entrepôt : la réponse type propose la réexpédition et demande le mode choisi.',
   erreur_enseigne: 'Le numéro donné n’est pas une commande Brow.X : la réponse type parle d’une autre enseigne.',
-  article_manquant_sans_numero: 'Un article manque et aucun numéro de commande n’est connu : un seul message demande le numéro, les photos et les deux attestations.',
+  article_manquant_sans_numero: 'Un article manque et aucun numéro de commande n’est connu : un seul message demande le numéro, les photos et l’attestation de non-détention.',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : stock lu, ombre seule.
   produit_en_rupture_lu: 'Le produit demandé est en rupture de stock d’après le stock lu : la réponse type propose l’alerte de retour en stock sur sa fiche.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',

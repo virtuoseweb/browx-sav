@@ -69,7 +69,8 @@ export async function creerFicheEquipe(
       .where(and(eq(t.commande, f.commande), eq(t.simulee, false), inArray(t.etat, [...ETATS_TENANT_LA_COMMANDE]))).for('update');
     if (ouverte !== undefined) {
       if (ouverte.regle !== 'sans_regle' || ouverte.etat !== 'a_valider' || ouverte.detail !== null) return { issue: 'fiche_ouverte', id: ouverte.id } as const;
-      await tx.update(t).set(valeurs).where(and(eq(t.id, ouverte.id), eq(t.etat, 'a_valider'), eq(t.regle, 'sans_regle')));
+      // Fiche née d'une autre demande de la même commande : elle suit la demande d'où la personne rembourse, sinon l'e-mail serait refusé (conversation d'un autre dossier).
+      await tx.update(t).set({ ...valeurs, dossierId: f.dossierId }).where(and(eq(t.id, ouverte.id), eq(t.etat, 'a_valider'), eq(t.regle, 'sans_regle')));
       return { issue: 'requalifiee', id: ouverte.id } as const;
     }
     const [n] = await tx.insert(t).values({ dossierId: f.dossierId, commande: f.commande, simulee: false, ...valeurs }).returning({ id: t.id });

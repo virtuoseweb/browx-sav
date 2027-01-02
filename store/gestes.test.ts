@@ -456,7 +456,7 @@ describe('renvoi (H13, fin) sur base jetable', { skip: URL_BASE ? false : 'SAV_T
     assert.deepEqual(await preparer((await dossier('#15434', { numero: null })).dossierId), { ok: false, code: 'sans_commande' });
     assert.deepEqual(await preparer(d.dossierId + 999), { ok: false, code: 'dossier_introuvable' });
     assert.deepEqual(await preparer(d.dossierId, { lignes: [] }), { ok: false, code: 'sans_lignes' });
-    assert.deepEqual(await preparer(d.dossierId, { lignes: [{ sku: 'BX KIT', quantite: 1 }] }), { ok: false, code: 'lignes_invalides' });
+    assert.deepEqual(await preparer(d.dossierId, { lignes: [{ sku: 'BX <KIT>', quantite: 1 }] }), { ok: false, code: 'lignes_invalides' });
     assert.equal((await base.sql`select count(*)::int as n from gestes`)[0]!.n, 0);
     const r = await preparer(d.dossierId);
     assert.equal(r.ok, true);
@@ -467,6 +467,22 @@ describe('renvoi (H13, fin) sur base jetable', { skip: URL_BASE ? false : 'SAV_T
     // Revue de H13, fin : renvoi déjà clos (refusé, fait, sans objet) sur la commande : code distinct, jamais « déjà ouvert ».
     assert.equal((await refuserGeste(base.db, g.id, MYRIAM, 'La cliente a trouvé le produit.')).ok, true);
     assert.deepEqual(await preparer(d.dossierId), { ok: false, code: 'deja_traite', id: g.id }, 'un renvoi déjà traité pour cette commande');
+  });
+
+  it('RENVOI-ARTICLES-1228, demande 449 : n° retenu absent, la commande choisie sert si la demande la cite ; elle prime sur le n° du routeur ; citée ailleurs : refusée ; ligne nettoyée', async () => {
+    await regler('geste_renvoi', 'auto');
+    const formulaire = (dossierId: number, commande: string | null) => preparerRenvoiReel(base.db, { dossierId, auteur: MYRIAM, constat: 'decision_equipe', lignes: [{ sku: ' bx kit 01', quantite: 1 }], formulaire: { commande, malgreBrouillon: false } }, MAINTENANT);
+    const d = await dossier('#17754', { numero: null });
+    assert.deepEqual(await formulaire(d.dossierId, '#17755'), { ok: false, code: 'commande_inconnue' });
+    assert.deepEqual(await formulaire(d.dossierId, null), { ok: false, code: 'sans_commande' });
+    const r = await formulaire(d.dossierId, '#17754');
+    assert.deepEqual([r.ok, (r as { position: string }).position], [true, 'confirme'], 'jamais automatique');
+    const g = (await lireGeste(base.db, (r as { id: number }).id))!;
+    assert.deepEqual([g.commande, g.etat, g.lignes], ['#17754', 'a_confirmer', [{ sku: 'BXKIT01', quantite: 1 }]]);
+    const deux = await dossier('#17760');
+    await base.sql`update decisions set numero_retenu = '#17761' where id = ${deux.decisionId}`;
+    const r2 = await formulaire(deux.dossierId, '#17760');
+    assert.equal((await lireGeste(base.db, (r2 as { id: number }).id))!.commande, '#17760', 'la commande vue et choisie, jamais une autre en silence');
   });
 
   it('perte : refusée tant que `renvoi_apres_perte` n\'est pas `oui` ; automatique : fiche née confirmée sans clic', async () => {

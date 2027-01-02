@@ -90,6 +90,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'marketing_attribution_jours',
       // TRADUCTION-1215 : réponse posée dans la langue de la cliente (au clic seulement).
       'reponses_langue_cliente',
+      // LANGUE-CLIENTE-1230 : réponse automatique traduite avant l'envoi (absent = coupé).
+      'envoi_langue_cliente',
       // REPONSES-EXEMPLE-IA-1219 : les réponses de l'équipe comme exemples de ton de la réponse préparée (absent = ouvert).
       'reponses_exemples_ia',
       // FACTURES-1219 : mode des factures (simple ou pro).
@@ -288,14 +290,15 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
     await assert.rejects(changerReglage(baseFactice('10').base, { ...d, role: 'equipe', cle: 'marketing_quota_jour', valeur: '20' }), refus('reserve_admin'));
   });
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) : 1 à 30 jours, 1 à 30 relances, oui ou non ; administration dans les deux sens.
-  it('relances Futurlog : valeurs exactes ; l’équipe ne coupe ni ne change rien, l’administration oui (journalisé)', async () => {
+  it('relances Futurlog : valeurs exactes ; l’équipe règle le délai seul, l’administration le reste (journalisé)', async () => {
     for (const [cle, v] of [['relance_futurlog_active', 'oui'], ['relance_futurlog_active', 'non'], ['delai_relance_futurlog_jours', '1'], ['delai_relance_futurlog_jours', '30'], ['relance_futurlog_max', '10']]) {
       assert.equal(validerReglage(cle!, v!), v, `${cle}=${v}`);
     }
     for (const [cle, v] of [['relance_futurlog_active', 'Oui'], ['delai_relance_futurlog_jours', '0'], ['delai_relance_futurlog_jours', '31'], ['delai_relance_futurlog_jours', '04'], ['relance_futurlog_max', '']]) {
       assert.throws(() => validerReglage(cle!, v!), refus('valeur_invalide'), `${cle}=${v}`);
     }
-    for (const [cle, avant, v] of [['relance_futurlog_active', null, 'non'], ['delai_relance_futurlog_jours', '4', '10'], ['relance_futurlog_max', '10', '3']] as const) {
+    assert.equal((await changerReglage(baseFactice('5').base, { ...d, role: 'equipe', cle: 'delai_relance_futurlog_jours', valeur: '3' })).issue, 'change', 'le délai : toute l\'équipe');
+    for (const [cle, avant, v] of [['relance_futurlog_active', null, 'non'], ['relance_futurlog_max', '10', '3']] as const) {
       await assert.rejects(changerReglage(baseFactice(avant).base, { ...d, role: 'equipe', cle, valeur: v }), refus('reserve_admin'), cle);
       const f = baseFactice(avant);
       assert.equal((await changerReglage(f.base, { ...d, role: 'admin', cle, valeur: v })).issue, 'change', cle);
@@ -414,7 +417,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['portail_futurlog_actif', null, 'oui', 'depart'], ['portail_futurlog_actif', 'oui', 'non', 'arret'],
       // Relances Futurlog (2026-11-30) : elles écrivent chez Futurlog ; administration dans les deux sens, couper compris.
       ['relance_futurlog_active', null, 'non', 'depart'], ['relance_futurlog_active', 'non', 'oui', 'depart'],
-      ['delai_relance_futurlog_jours', null, '10', 'depart'], ['delai_relance_futurlog_jours', '10', '2', 'depart'],
+      ['delai_relance_futurlog_jours', null, '10', 'arret'], ['delai_relance_futurlog_jours', '10', '2', 'arret'],
       ['relance_futurlog_max', null, '3', 'depart'], ['relance_futurlog_max', '3', '20', 'depart'],
       // Simon, 2026-11-22 : couper un flux, rendre la suite des pièces à la fiche, exiger la validation des textes = arrêt (toute l'équipe) ; l'inverse = départ.
       ...FLUX.flatMap((f): [string, string | null, string, 'arret' | 'depart'][] => [[`marche_${f}`, null, 'arret', 'arret'], [`marche_${f}`, 'arret', 'marche', 'depart']]),
@@ -448,6 +451,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
       ['marketing_attribution_jours', null, '3', 'depart'], ['marketing_attribution_jours', '7', '30', 'depart'],
       ['reponses_langue_cliente', null, 'oui', 'depart'], ['reponses_langue_cliente', 'oui', 'non', 'arret'],
+      ['envoi_langue_cliente', null, 'oui', 'depart'], ['envoi_langue_cliente', 'oui', 'non', 'arret'],
       ['reponses_exemples_ia', null, 'oui', 'depart'], ['reponses_exemples_ia', 'oui', 'non', 'arret'], ['reponses_exemples_ia', null, 'non', 'arret'],
       ['factures_mode', null, 'pro', 'depart'], ['factures_mode', 'pro', 'simple', 'arret'],
       // ETIQUETTES-1215 : toute l'équipe, dans les trois sens (décision de Simon du 2026-12-15, 12 h 33).

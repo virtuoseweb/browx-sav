@@ -218,6 +218,12 @@ export const merciEnDernierEnBase = sql.raw(`exists (select 1 from "decisions" "
 // Une réponse du service (hors réponse d'attente) partie ou prévue sur la demande, à toute date : après un merci, la demande dit « Traitée par le service ».
 export const serviceARepondu = sql.raw(`exists (select 1 from "envois" "sr" where "sr"."dossier_id" = "dossiers"."id" and "sr"."statut" not in ('annule', 'echec', 'ambigu') and ${horsAttenteSql('sr')})`) as SQL<boolean>;
 
+// SERVICE-A-REPONDU-1225 (Simon, 2026-12-25 : « plein de conversations qui ont eu un message automatique ne sont pas catégorisées comme traitées par le service ») : le groupe
+// dit ce qu'il RESTE à faire, un seul par demande ; l'onglet `traitees` dit QUI a répondu et s'ajoute aux autres : toute demande où un e-mail du service est parti (réponse
+// d'attente comprise), même s'il reste un geste, une réponse de Futurlog ou de la cliente à attendre.
+export const serviceAEcritEnBase = sql.raw(`exists (select 1 from "envois" "sae" where "sae"."dossier_id" = "dossiers"."id" and "sae"."statut" = 'envoye')`).mapWith(Boolean) as SQL<boolean>;
+const dansOnglet = (groupe: GroupeDemandes, lu: SQL): SQL => (groupe === 'traitees' ? sql`(${lu} = 'traitees' or ${serviceAEcritEnBase})` : sql`${lu} = ${groupe}`);
+
 // Lot L0 : « la cliente a écrit en dernier », la définition que partagent la liste (groupe « À vous de répondre ») et la page d'une demande. Un fil de la demande dont
 // `dernier_auteur` est la cliente (`fils.dernier_auteur`, relevé par le passage, comme repondueDansGmailEnBase) et aucune réponse de l'équipe depuis : ni tapée dans Gmail
 // (repondueDansGmailEnBase), ni partie ou prévue (reponseDepuisEnBase). `humain` : ce fil est HUMAIN (l'équipe a répondu dans Gmail avant, le service ne reprend pas) :
@@ -245,7 +251,8 @@ export const reponsePrevueEnAttenteEnBase = sql.raw(`exists (select 1 from "deci
 export const derniereDecisionAttenteEnBase = sql.raw(`exists (select 1 from "decisions" "da" where "da"."id" = ${derniereDecisionRouteurSql}
   and "da"."code_message" in (${CODES_ATTENTE_SQL}))`) as SQL<boolean>;
 
-// Lot « Demandes justes » : le service a traité la demande, ou l'aurait traitée seul. Quatre faits, un par source :
+// Lot « Demandes justes » : le service a traité la demande. TRAITEES-JUSTES-1225 (Simon : « certains dossiers sont placés dans traité par le service alors que non ») :
+// seulement ce qu'il a FAIT. `ombreTraite` (ce qu'il aurait fait avant l'ouverture des envois) ne classe plus rien : 440, 445 et 528 avaient été répondues par l'équipe.
 //   - `ombreTraite` : la ligne d'ombre de la dernière décision du routeur de la demande dit une réponse type ou une réclamation ;
 //   - `serviceEnvoiDepuis` : une réponse du SERVICE (table envois, ni annulée, ni en échec, ni d'issue inconnue) partie ou prévue depuis la dernière
 //     décision du routeur ; une réponse de l'équipe (application, Gmail) n'en est pas une ;
@@ -300,7 +307,7 @@ export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
   if (f.futurlogARepondu === true) return 'aConfirmer'; // c'est Futurlog qui attend une réponse, pas la cliente
   if ((f.prise || f.reponsePrevueEnAttente) && !(agi || f.reponseDepuis || merci)) return 'aVous';
   if (f.attendFuturlog === true || f.futurlogDepuis === true) return 'futurlog';
-  if ((f.reponsePrevueEnAttente && !f.derniereAttente) || f.ombreTraite || f.serviceEnvoiDepuis || f.ticketService || (merci && f.serviceARepondu === true)) return 'traitees';
+  if (f.serviceEnvoiDepuis || f.ticketService || (merci && f.serviceARepondu === true)) return 'traitees';
   if (f.reponseDepuis || repondue || merci) return 'attente';
   return 'autre';
 }
@@ -309,7 +316,7 @@ export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) 
 // Groupe d'une demande ouverte où rien n'attend l'équipe (les trois dernières règles), partagé avec la réouverture des demandes closes en bloc (lib/rouvrir-en-attente.ts).
 export const groupeSuiteEnBase = (futurlog = true): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case${futurlog ? sql`
   when ${attendFuturlogEnBase} or ${futurlogDepuisEnBase} then 'futurlog'` : sql``}
-  when (${reponsePrevueEnAttenteEnBase} and not ${derniereDecisionAttenteEnBase}) or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} or (${merciEnDernierEnBase} and ${serviceARepondu}) then 'traitees'
+  when ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} or (${merciEnDernierEnBase} and ${serviceARepondu}) then 'traitees'
   when ${reponseDepuisEnBase} or ${repondueDansGmailEnBase} or ${repondueAvantLectureEnBase} or ${merciEnDernierEnBase} then 'attente'
   else 'autre' end)`;
 
@@ -430,6 +437,7 @@ export interface LigneDemande {
   prise: boolean; // une conversation prise par « Je m'en occupe »
   urgente?: boolean; // une décision du routeur l'a marquée urgente (urgenteEnBase) ; absent : non lu
   futurlog?: boolean; // une réclamation ou un ticket du portail encore chez Futurlog (attendFuturlogEnBase) ; absent : non lu
+  serviceAEcrit?: boolean; // un e-mail du service est parti sur cette demande (serviceAEcritEnBase) ; absent : non lu
   nonLu?: boolean; // réunion du 21/12 : un message non lu dans Gmail (nonLuEnBase) ; absent : inconnu
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
   repondueLe?: Date | null; // onglet « À la cliente de répondre » (groupe attente) seulement : la date de notre dernière réponse (repondueLeEnBase) ; null ou absent : date de la ligne inchangée
@@ -480,7 +488,7 @@ export const urgenteEnBase = sql.raw(`(exists (select 1 from "decisions" "dxu" w
 export const attendFuturlogEnBase = sql<boolean>`(${reclamationOuverteDe(DOSSIER)} or exists (select 1 from "tickets_portail" "tpf" where "tpf"."statut" in (${sql.raw(STATUTS_PORTAIL_CHEZ_FUTURLOG.map((x) => `'${x}'`).join(', '))}) and ("tpf"."dossier_id" = "dossiers"."id" or ("tpf"."commande" is not null and "tpf"."commande" = "dossiers"."commande"))))`;
 export const conditionFuturlog = (f: FiltresDemandes): SQL | undefined => (f.futurlog === true ? attendFuturlogEnBase : undefined);
 const segmentEtat = (groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null, f: FiltresDemandes = {}): SQL | undefined =>
-  and(sql`"etx"."groupe" = ${groupe}`, conditionSujet(sujet), seuil === null ? undefined : conditionNonReglees(seuil), conditionFuturlog(f));
+  and(dansOnglet(groupe, sql`"etx"."groupe"`), conditionSujet(sujet), seuil === null ? undefined : conditionNonReglees(seuil), conditionFuturlog(f));
 
 // Bilan de plusieurs clientes (clés cleClienteEnBase), sur toutes leurs demandes non ignorées : jamais déduit des lignes lues en mémoire.
 export function requeteEtatClientes(db: Pick<Db, 'select'>, cles: readonly string[], maintenant: Date) {
@@ -511,11 +519,11 @@ export async function etatsParEmpreintes(db: Pick<Db, 'select'>, empreintes: rea
 // Segment de la liste (groupe, sujet), hors e-mails ignorés : la même condition pour la liste, les comptes et l'affichage par cliente. Avec le
 // filtre « Demandes non réglées », la même chose lue sur la jointure "etx" (segmentEtat).
 export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, maintenant: Date, f: FiltresDemandes = {}): SQL | undefined =>
-  and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet), conditionFuturlog(f));
+  and(not(exclueEnBase), dansOnglet(groupe, groupeEnBase(maintenant)), conditionSujet(sujet), conditionFuturlog(f));
 
 const colonnesDemande = (maintenant: Date, avecReponse = false) => ({
   id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, etat: dossiers.etat,
-  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase, urgente: urgenteEnBase, nonLu: nonLuEnBase,
+  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase, urgente: urgenteEnBase, nonLu: nonLuEnBase, serviceAEcrit: serviceAEcritEnBase,
   // Lue seulement pour l'onglet « En attente de la cliente » (jamais pour les autres, ni pour l'historique).
   repondueLe: (avecReponse ? repondueLeEnBase.mapWith(enDateOuNull) : sql<null>`null`) as SQL<Date | null>,
 });
@@ -607,14 +615,14 @@ export function clientesDesDossiers(db: Pick<Db, 'select'>, ids: readonly number
 export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date, filtres: FiltresDemandes = {}) {
   const seuil = seuilDe(filtres);
   if (seuil !== null) {
-    return db.select({ groupe: sql<GroupeDemandes>`"etx"."groupe"`, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
+    return db.select({ groupe: sql<GroupeDemandes>`"etx"."groupe"`, n: sql<number>`count(*)`.mapWith(Number), ecrits: sql<number>`count(*) filter (where ${serviceAEcritEnBase})`.mapWith(Number) }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
       .where(and(conditionSujet(sujet), conditionNonReglees(seuil), conditionFuturlog(filtres))).groupBy(sql`1`);
   }
   // Le groupe est calculé une fois par demande dans la sous-requête (`offset 0` : jamais recopié) ; écrit dans le `group by`, il était compilé en double et le
   // compte prenait 7 s sur un Postgres où la compilation (jit) est active.
-  const c = db.select({ groupe: sql<GroupeDemandes>`${groupeEnBase(maintenant)}`.as('groupe') }).from(dossiers)
+  const c = db.select({ groupe: sql<GroupeDemandes>`${groupeEnBase(maintenant)}`.as('groupe'), ecrit: sql<boolean>`${serviceAEcritEnBase}`.as('ecrit') }).from(dossiers)
     .where(sql`${and(not(exclueEnBase), conditionSujet(sujet), conditionFuturlog(filtres))} offset 0`).as('c');
-  return db.select({ groupe: c.groupe, n: sql<number>`count(*)`.mapWith(Number) }).from(c).groupBy(c.groupe);
+  return db.select({ groupe: c.groupe, n: sql<number>`count(*)`.mapWith(Number), ecrits: sql<number>`count(*) filter (where ${c.ecrit})`.mapWith(Number) }).from(c).groupBy(c.groupe);
 }
 
 // Numéros de commande cités par les décisions des demandes (pour retrouver le nom de la cliente dans Shopify, lib/noms-clients.ts).
@@ -633,7 +641,10 @@ export async function lireDemandes(db: Pick<Db, 'select' | 'selectDistinctOn'>, 
 
 export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date, filtres: FiltresDemandes = {}): Promise<Record<GroupeDemandes, number>> {
   const comptes: Record<GroupeDemandes, number> = { aVous: 0, aConfirmer: 0, futurlog: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 };
-  for (const l of await requeteComptesDemandes(db, sujet, maintenant, filtres)) comptes[l.groupe as GroupeDemandes] = l.n;
+  for (const l of await requeteComptesDemandes(db, sujet, maintenant, filtres)) {
+    if (l.groupe === 'traitees') comptes.traitees += l.n;
+    else { comptes[l.groupe as GroupeDemandes] = l.n; comptes.traitees += l.ecrits; } // l'onglet du service s'ajoute aux autres (dansOnglet)
+  }
   return comptes;
 }
 

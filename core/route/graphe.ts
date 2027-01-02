@@ -85,7 +85,7 @@ export const GRAPHE: readonly Etape[] = [
     noeuds: [
       { id: 'adresse-brow-x', condition: 'Message d\'une adresse Brow.X', sorties: [x('adresse_brow_x_reprise_humaine', 'R11 b')] },
       { id: 'merci-apres-reponse', condition: 'Un simple merci après la réponse de l\'équipe', sorties: [rien('remerciement_apres_reponse', 'R11 a, R2.3')], aussi: 'route du jour réglée : cloture_sur_remerciement à auto' },
-      { id: 'spam-ancien', condition: 'Message sorti du Spam plus de trois jours après son arrivée', sorties: [x('spam_ancien', 'R11 a, SPAM-REMONTE-1223')] },
+      { id: 'spam-ancien', condition: 'Message sorti du Spam, plus vieux que la fenêtre lue (14 jours)', sorties: [x('spam_ancien', 'R11 a, SPAM-REMONTE-1223')] },
       { id: 'fil-humain', condition: 'Fil repris par un humain', sorties: [x('fil_humain', 'R11 a')] },
       { id: 'relance-dossier-suivi', condition: 'Relance dans un fil neuf d\'un dossier que l\'équipe suit ailleurs', sorties: [x('relance_dossier_suivi', 'R11 a')] },
       { id: 'fil-clos', condition: 'Fil clos qui se rouvre', sorties: [x('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain')] },
@@ -645,6 +645,7 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [x('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90')],
         branche: 'livre_non_recu',
       },
+      { id: 'lnr-livree-apres', condition: 'Livré non reçu : message écrit avant la livraison', sorties: [x('livree_apres_message', '§3.1 livré non reçu 90, message antérieur à la livraison (LIVREE-APRES-1225)')], gardeFou: 'preuve', branche: 'livre_non_recu' },
       { id: 'lnr-t7', condition: 'Livré non reçu : T7 (transporteur connu, tous colis livrés)', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_verifications', '§3.1 livré non reçu 90, T7')], branche: 'livre_non_recu' },
       // SUIVI-COLIS-1202, suite (décision 27) : divergence livré non reçu départagée par la livraison lue chez le transporteur, Futurlog en retard (ombre seule).
       { id: 'lnr-t7-suivi-lu', condition: 'Livré non reçu, livré selon le transporteur, Futurlog en transit : T7 (ombre)', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_suivi_lu', '§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)')], branche: 'livre_non_recu' },

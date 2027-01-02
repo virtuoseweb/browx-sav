@@ -118,9 +118,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const flux = estCodeTicket(code) ? null : FLUX_DU_CODE[code] ?? null;
   const objet = objetDe(actif);
   const valide = seule(r.valide);
-  // Retour : au fichier, à une version (revenu=1), enregistrement ; un texte du catalogue ne part pas encore (jamais « les prochaines réponses »).
+  // Retour : au fichier, à une version (revenu=1), enregistrement ; un texte du catalogue ne part pas seul (jamais « les prochaines réponses »), sauf T200 (PRODUIT-MANQUANT-1228).
   const retour = fait !== undefined ? (fait === 'fichier' ? REPONSES_TYPES.revenu : seule(r.revenu) !== undefined ? VALEURS_EQUIPE.revenu
-    : estCodeNouveau(code) ? CATALOGUE_EQUIPE.enregistre : REPONSES_TYPES.enregistre) : seule(r.inchange) !== undefined ? REPONSES_TYPES.identique
+    : estCodeNouveau(code) && code !== 'T200' ? CATALOGUE_EQUIPE.enregistre : REPONSES_TYPES.enregistre) : seule(r.inchange) !== undefined ? REPONSES_TYPES.identique
     : valide !== undefined ? VALEURS_EQUIPE.valide : null;
   // Texte d'origine validé tel quel (copie identique au fichier) : jamais « Modifié ».
   const origine = active !== null && actif === lireMd(fichierDuModele(code), DOSSIER_MODELES_APP);

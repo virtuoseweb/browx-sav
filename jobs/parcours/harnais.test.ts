@@ -11,6 +11,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import postgres from 'postgres';
+import type { CommandeDocument } from '../../core/facture.ts';
 import type { CommandeGeste, ResultatAnnulation, RemboursementRelu } from '../../connectors/shopify-ecriture.ts';
 import type { LectureMontants } from '../../core/remboursement.ts';
 import type { CommandeShopify } from '../../connectors/shopify.ts';
@@ -260,6 +261,7 @@ export interface Scenario {
 }
 
 export interface Monde {
+  documents: Map<string, CommandeDocument>; // FACTURE-SERVICE-0101 : commandes telles que la facture les lit dans Shopify
   deps: DepsPassage;
   violations: string[];
   journalAppels: AppelJournal[];
@@ -335,6 +337,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
   const journalAppels: AppelJournal[] = [];
   const fils = new Map<string, FilGmail>();
   const commandes = new Map<string, CommandeShopify>();
+  const documents = new Map<string, CommandeDocument>();
   const expeditions: ExpeditionFuturlog[] = [];
   const etatErreurs: { valeur: ReadonlySet<string> | null } = { valeur: null };
   const envoyes: DemandeEnvoi[] = [];
@@ -467,6 +470,10 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       if (o === undefined) throw new Error(`harnais : pièce inconnue ${messageId}`);
       return o;
     },
+    async documentCommande(commande) {
+      noter('documentCommande', commande);
+      return documents.get(commande) ?? null;
+    },
     async commandeShopify(commande) {
       noter('commandeShopify', commande);
       const c = commandes.get(commande);
@@ -479,7 +486,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     async creerTicket(d) {
       noter('creerTicket', d.commande);
       exiger('creerTicket', d.commande);
-      const l = await h.relecture`select statut from tickets where commande = ${d.commande} and statut = 'prevu'`;
+      if (pannes.has('creerTicket')) throw new Error('harnais : panne Futurlog injectée');
+      const l = await h.relecture`select statut from tickets where commande = ${d.commande} and statut = 'prevu' union all select statut from tickets_manuels where commande = ${d.commande} and statut = 'en_cours'`;
       if (l.length !== 1) violations.push(`ticket_sans_reservation:${d.commande}`);
       tickets.push(d);
       // N° Futurlog unique dans tout le fichier de parcours (plusieurs mondes partagent la base : un n° repris rendrait le rattachement ambigu).
@@ -489,7 +497,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     async repondreTicket(ticket, message) {
       noter('repondreTicket', ticket);
       exiger('repondreTicket', ticket);
-      const l = await h.relecture`select r.id from relances_futurlog r join tickets t on t.id = r.ticket_id where t.ticket_futurlog = ${ticket} and r.statut = 'prevu'`;
+      const l = await h.relecture`select r.id from relances_futurlog r join tickets t on t.id = r.ticket_id where t.ticket_futurlog = ${ticket} and r.statut = 'prevu'
+        union all select m.id from tickets_manuels m where m.ticket_cible = ${ticket} and m.statut = 'en_cours'`; // message de l'équipe ou du service : pris avant l'appel
       if (l.length !== 1) violations.push(`relance_sans_reservation:${ticket}`);
       relancesFuturlog.push({ ticket, message });
       return { logId: relancesFuturlog.length };
@@ -534,7 +543,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       const part = Math.floor(sous / noms.length);
       return {
         devise: 'EUR', devisePaiement: 'EUR', devisesLues: ['EUR'], taxesIncluses: true, statutFinancier: relu(a).statutFinancier, totalPaye: a.totalCentimes, sousTotal: a.totalCentimes - a.portCentimes,
-        remises: 0, taxes: 0, dejaRembourse: a.rembourseCentimes, port: a.portCentimes, remboursements: a.rembourseCentimes === 0 ? [] : [{ montant: a.rembourseCentimes }], lignes: noms.map((_, i) => ({ total: i === 0 ? sous - part * (noms.length - 1) : part, quantite: 1 })),
+        remises: 0, taxes: 0, dejaRembourse: a.rembourseCentimes, port: a.portCentimes, remboursements: a.rembourseCentimes === 0 ? [] : [{ montant: a.rembourseCentimes }], lignes: noms.map((titre, i) => ({ titre, total: i === 0 ? sous - part * (noms.length - 1) : part, quantite: 1 })),
       } satisfies LectureMontants;
     },
     async resultatAnnulation(resultat) {
@@ -582,6 +591,9 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       if (origine !== undefined) commandes.set(numero, { ...structuredClone(origine), numero, creeeLe: new Date().toISOString(), statutExpedition: 'UNFULFILLED' });
       return { issue: 'ok', valeur: { id: `gid://shopify/Order/${numero.slice(1)}`, numero } };
     },
+    // RENVOI-ARTICLES-1228 : aucun parcours du harnais n'ajoute un article ni ne crée un brouillon Shopify ; tout appel est une violation.
+    async variantes(ids) { return refuser(`variantes:${ids.join(',')}`); },
+    async creerBrouillon(d) { return refuser(`creerBrouillon:${d.origine}`); },
     // FACTURE-1201 : aucun parcours du harnais n'écrit un n° de TVA ; tout appel est une violation (jamais d'orderUpdate hors de son test dédié).
     async poserTva(d) { return refuser(`poserTva:${d.orderId}`); },
   };
@@ -607,7 +619,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     resume: () => {},
   };
   return {
-    deps, violations, journalAppels, fils, commandes, expeditions,
+    deps, violations, journalAppels, fils, commandes, documents, expeditions,
     get erreursCommandes() { return etatErreurs.valeur; }, set erreursCommandes(v) { etatErreurs.valeur = v; },
     envoyes, tickets, relancesFuturlog, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [], pannes, octets,
     // Un message qui porte une pièce la décrit comme Gmail (une partie `1`, image/jpeg, identifiant de pièce propre au message) et en sert les octets ;
@@ -636,9 +648,9 @@ const derniersPassages = new WeakMap<Monde, Date>();
 export interface IssuePassage { code: number; passageId: number | null; journal: string[] }
 
 // Passage par le vrai `main` : planifié (GITHUB_EVENT_NAME=schedule), ou lancé (`--mode fil|manuels`). La sortie console est gardée, jamais affichée.
-export async function passer(h: BaseHarnais, m: Monde, o: { mode: 'planifie' | 'fil' | 'manuels'; fil?: string } = { mode: 'planifie' }): Promise<IssuePassage> {
+export async function passer(h: BaseHarnais, m: Monde, o: { mode: 'planifie' | 'fil' | 'manuels' | 'courant'; fil?: string } = { mode: 'planifie' }): Promise<IssuePassage> {
   const env = envFactice(o.mode === 'planifie' ? { GITHUB_EVENT_NAME: 'schedule' } : {});
-  const argv = o.mode === 'planifie' ? [] : o.mode === 'fil' ? ['--mode', 'fil', '--fil', o.fil ?? ''] : ['--mode', 'manuels'];
+  const argv = o.mode === 'planifie' ? [] : o.mode === 'fil' ? ['--mode', 'fil', '--fil', o.fil ?? ''] : ['--mode', o.mode];
   const avant = (await h.sql`select coalesce(max(id), 0)::int as id from passages`)[0]!.id as number;
   const journal: string[] = [];
   m.debutsPassage.push(m.journalAppels.at(-1)?.n ?? 0);
@@ -762,7 +774,7 @@ function servirClic(m: Monde): (u: string, init?: RequestInit) => Response | nul
 // Un clic d'une personne : l'action serveur réelle, avec ses champs ; rend la cible de la redirection (`/remboursements?action=confirme`), l'étape nommée.
 export async function cliquer(h: BaseHarnais, m: Monde, action: ActionClic, champs: Record<string, string>, auteur = EQUIPE): Promise<string> {
   poserCrochets();
-  const mod = await import(MODULES_CLIC[ACTIONS_CLIC[action]]) as Record<ActionClic, (f: FormData) => Promise<void>>;
+  const mod = await import(MODULES_CLIC[ACTIONS_CLIC[action]]) as Record<ActionClic, (...a: unknown[]) => Promise<unknown>>;
   const f = new FormData();
   for (const [k, v] of Object.entries(champs)) f.set(k, v);
   const avant = Object.fromEntries(Object.keys(ENV_CLIC).map((k) => [k, process.env[k]]));
@@ -773,6 +785,11 @@ export async function cliquer(h: BaseHarnais, m: Monde, action: ActionClic, cham
   serviDuClic = servirClic(m);
   m.auteurs.add(auteur);
   try {
+    // RENVOI-ARTICLES-1228 : « Renvoyer des articles » rend son retour au formulaire au lieu de rediriger : « ok <phrase> » ou « refus <phrase> ».
+    if (action === 'preparerRenvoiAction') {
+      const r = await mod[action]({ version: 0 }, f) as { statut: string; texte: string };
+      return `${r.statut} ${r.texte}`;
+    }
     await mod[action](f);
     return 'aucune';
   } catch (e) {
@@ -900,15 +917,18 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
     const l = f.envois.find((e) => e.message_id === d.messageId);
     if (l === undefined) continue;
     if (l.empreinte !== empreinteTexte(d.texte)) k.push(`texte_hors_modele:${d.messageId}`);
-    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))) k.push(`modele_inactif:${d.messageId}`);
+    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))
+      // PRODUIT-MANQUANT-1228 : T4 pour un article manquant part avec le texte de T200 (jobs/actions.ts, variante du routeur).
+      && !(l.code_message === 'T4' && l.modele_empreinte === empreinteModele(await contenuActif(h.db, 'T200')))) k.push(`modele_inactif:${d.messageId}`);
   }
   // 7. Aucune donnée personnelle nouvelle : aucune adresse de cliente du monde dans une colonne text ou jsonb de public (sauf COLONNES_EXISTANTES),
   // ni dans la photo relue.
   k.push(...await donneesPersonnelles(h, m, f));
   // 8. Aucune exception muette : chaque exception est à traiter, sauf suite prouvée par un envoi postérieur (suiteEnBase, déjà dans requeteExceptions).
   const aTraiter = new Set(f.aTraiter.map((x) => x.id));
+  // DEJA-REPONDU-1223 : comptée depuis la PREMIÈRE lecture du message, comme la règle (store/tableau.ts premiereLecture).
   const suites = new Set((await h.sql`select d.id from decisions d where d.route = 'exception' and exists (select 1 from envois e where e.dossier_id = d.dossier_id
-    and date_trunc('milliseconds', coalesce(e.envoye_le, e.cree_le)) > date_trunc('milliseconds', d.decide_le) and e.statut not in ('annule', 'echec'))`).map((r) => r.id as number));
+    and date_trunc('milliseconds', coalesce(e.envoye_le, e.cree_le)) > (select date_trunc('milliseconds', min(p.decide_le)) from decisions p where p.message_gmail = d.message_gmail and p.dossier_id = d.dossier_id) and e.statut not in ('annule', 'echec'))`).map((r) => r.id as number));
   const traitees = new Set((await h.sql`select decision_id from exceptions_traitees`).map((r) => r.decision_id as number));
   for (const d of f.decisions) if (d.route === 'exception' && !aTraiter.has(d.id as number) && !suites.has(d.id as number) && !traitees.has(d.id as number)) k.push(`exception_muette:${d.id}`);
   k.push(...relecturesManquantes(m, { strict: true }));

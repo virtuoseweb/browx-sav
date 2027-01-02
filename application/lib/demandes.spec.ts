@@ -28,7 +28,7 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
     assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'À confirmer', 'À Futurlog de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service'] /* réunion du 17/12 : « En attente de la cliente » devient « À la cliente de répondre » */);
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'À confirmer', 'À Futurlog de répondre', 'À la cliente de répondre', 'Le service a répondu', 'Réglées', 'Autres demandes', 'Suivi du service'] /* réunion du 17/12 : « En attente de la cliente » devient « À la cliente de répondre » */);
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {
@@ -423,11 +423,13 @@ describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => 
   });
   it('lot R1 : une réponse prévue sans suite attend l’équipe ; envoyée ou prévue, tapée dans Gmail ou close, elle n’attend plus', () => {
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true }), 'aVous');
-    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true }), 'traitees');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true }), 'attente', 'TRAITEES-JUSTES-1225 : l’équipe a répondu, pas le service');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true, serviceEnvoiDepuis: true }), 'traitees');
+    assert.equal(groupeDemande({ ...rien, repondueDansGmail: true, ombreTraite: true }), 'attente', 'ce qu’il aurait fait ne compte pas (440, 445, 528)');
     // Revue du lot 5 : une réponse d'attente (T15) suivie d'une réponse n'est pas « traitées » ; sans réponse, elle reste « À vous ».
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereAttente: true, reponseDepuis: true }), 'attente');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereAttente: true }), 'aVous');
-    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, repondueDansGmail: true }), 'traitees');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, repondueDansGmail: true }), 'attente');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, close: true }), 'reglees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereMarquee: true }), 'reglees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, envoiIncertain: true, reponseDepuis: true }), 'aVous');

@@ -38,17 +38,22 @@ export async function garderFils(db: Pick<Db, 'insert'>, fils: readonly FilGmail
   }
 }
 
-export interface FilGarde { fil: FilGmail; luLe: Date }
+// `depasse` (ENVOI-VISIBLE-1228) : une réponse est partie de l'application ou du service depuis cette lecture ; la copie gardée ne la montre pas.
+export interface FilGarde { fil: FilGmail; luLe: Date; depasse?: true }
+
+// Écrit en SQL nu : dans un select à une table, Drizzle ôte le nom de la table des colonnes, et la comparaison porterait sur la sous-requête.
+const DEPASSE = sql<boolean>`(exists (select 1 from "envois_manuels" "m" where "m"."fil_id" = "fils_gardes"."fil_id" and "m"."envoye_le" >= "fils_gardes"."lu_le")
+  or exists (select 1 from "envois" "e" where "e"."fil_id" = "fils_gardes"."fil_id" and "e"."envoye_le" >= "fils_gardes"."lu_le"))`;
 
 // Fils gardés, par id ; un fil absent ou mal formé n'est pas dans la carte (l'appelant relit Gmail).
 export async function lireFilsGardes(db: Pick<Db, 'select'>, ids: readonly string[]): Promise<Map<string, FilGarde>> {
   const r = new Map<string, FilGarde>();
   if (ids.length === 0) return r;
-  const lues = await db.select({ filId: filsGardes.filId, fil: filsGardes.fil, luLe: filsGardes.luLe }).from(filsGardes)
+  const lues = await db.select({ filId: filsGardes.filId, fil: filsGardes.fil, luLe: filsGardes.luLe, depasse: DEPASSE }).from(filsGardes)
     .where(inArray(filsGardes.filId, [...new Set(ids)]));
   for (const l of lues) {
     const fil = l.fil as FilGmail | null;
-    if (fil?.id === l.filId && Array.isArray(fil.messages)) r.set(l.filId, { fil, luLe: l.luLe });
+    if (fil?.id === l.filId && Array.isArray(fil.messages)) r.set(l.filId, { fil, luLe: l.luLe, ...(l.depasse ? { depasse: true as const } : {}) });
   }
   return r;
 }

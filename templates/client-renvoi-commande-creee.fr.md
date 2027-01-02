@@ -20,7 +20,7 @@ L’équipe Brow.X Professionnel ✨
 
 ## Variables
 
-{prenom} : sortie.prenom du routeur (R13 d) : prénom de la commande accepté seulement en voie 1 et s’il figure dans le message ou le nom affiché (core/route.ts:1620-1627) ; absent : « Bonjour, » (core/modeles.ts, repli de remplir) ; numero_commande_renvoi : nom de la commande créée par le service, relue dans Shopify ; articles_renvoyes : phrase fixe assemblée par le code selon le nombre de lignes (« l’article manquant », « les articles manquants », « le produit commandé », « les produits commandés »)
+{prenom} : sortie.prenom du routeur (R13 d) : prénom de la commande accepté seulement en voie 1 et s’il figure dans le message ou le nom affiché (core/route.ts:1620-1627) ; absent : « Bonjour, » (core/modeles.ts, repli de remplir) ; numero_commande_renvoi : nom de la commande créée par le service, relue dans Shopify ; articles_renvoyes : phrase fixe assemblée par le code selon le nombre de lignes (« votre produit », « vos produits »)
 
 ## Valeurs à renseigner (H10)
 

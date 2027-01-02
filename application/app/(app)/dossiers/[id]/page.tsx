@@ -9,6 +9,7 @@ import { lireFilsGardes } from '../../../../../store/fils-gardes.ts';
 import type { FilGarde } from '../../../../../store/fils-gardes.ts';
 import { notFound } from 'next/navigation';
 import { Suspense, cache } from 'react';
+import type { ReactNode } from 'react';
 import 'server-only';
 import { auth } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
@@ -75,6 +76,7 @@ import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
 import { Rembourser, RembourserIci } from './rembourser.tsx';
 import { avecAvis } from '../../../../lib/avis-des-fils.ts';
+import { etiquettesDesDemandes } from '../../../../lib/etiquettes.ts';
 import { reponsesDeRemboursement } from '../../../../lib/reponse-remboursement.ts';
 import type { ReponseDeFiche } from '../../../../lib/reponse-remboursement.ts';
 import { LitigeDemande } from './litige.tsx';
@@ -87,8 +89,15 @@ import { lireGestesAffiches, modesDesFiches, reglagesRenvoi, reponsesT53 } from 
 import type { ModeDeFiche } from '../../../../lib/gestes-page.ts';
 import type { ReponseRendue } from '../../../../lib/gestes-ecran.ts';
 import type { GesteAffiche } from '../../../../lib/gestes-page.ts';
-import { BlocGestesDemande, FicheGeste, PreparerRenvoi } from '../../../../components/fiche-geste.tsx';
-import { confirmerAction, constaterAction, noterRenvoiMainAction, preparerRenvoiAction, refuserAction, sansObjetAction } from '../../remboursements/commandes-geste.ts';
+import { BlocGestesDemande, FicheGeste } from '../../../../components/fiche-geste.tsx';
+import { AdresseRenvoi } from '../../../../components/adresse-renvoi.tsx';
+import { RenvoyerArticles } from '../../../../components/renvoyer-articles.tsx';
+import { brouillonsAffiches, commandesDuRenvoi } from '../../../../lib/renvoi-page.ts';
+import { RENVOI } from '../../../../lib/vocabulaire-renvoi.ts';
+import { GESTE } from '../../../../lib/vocabulaire-equipe.ts';
+import { CONSTATS_RENVOI, RENVOI_LIGNES_MAX, RENVOI_QUANTITE_MAX } from '../../../../../core/gestes.ts';
+import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
+import { chercherArticlesAction, confirmerAction, constaterAction, noterRenvoiMainAction, preparerRenvoiAction, refuserAction, sansObjetAction } from '../../remboursements/commandes-geste.ts';
 import { after } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -163,7 +172,7 @@ function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53
 
 // Actions préparées par le service pour cette demande (H12 b, lot F) : réelles avec leurs clics, d'essai sans clic. Lecture en échec : dite
 // (components/fiche-geste.tsx BlocGestesDemande). Même fiche et mêmes actions que la page « À confirmer ».
-function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: GesteAffiche[] | null; dossierId: number; retour: string | null; maintenant: Date; renvoi: Awaited<ReturnType<typeof reglagesRenvoi>> }) {
+function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: GesteAffiche[] | null; dossierId: number; retour: string | null; maintenant: Date; renvoi: ReactNode }) {
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   const parId = new Map((gestes ?? []).map((x) => [x.g.id, x]));
   return (
@@ -173,13 +182,26 @@ function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: Ge
       return (
         <li key={g.id}>
           <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lienCommandeShopify(handle, g.commande)} retour={`/dossiers/${dossierId}`}
-            quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction }} />
+            quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction }}
+            adresseRenvoi={g.type === 'renvoi' && !g.simule ? <Suspense fallback={<p className="secondaire marge-nulle" role="status">{RENVOI.lecture}</p>}><AdresseRenvoi fiche={g} /></Suspense> : null} />
         </li>
       );
     }} />
-    {renvoi !== null && <PreparerRenvoi dossierId={dossierId} position={renvoi.position} perte={renvoi.perte} action={preparerRenvoiAction} retour={gestes !== null && gestes.length === 0 ? retour : null} />}
+    {renvoi}
     </>
   );
+}
+
+// « Renvoyer des articles » (RENVOI-ARTICLES-1228) : commandes citées par la demande, lues dans Shopify sous Suspense ; dessiné seulement si le renvoi n'est pas
+// coupé. L'adresse n'est montrée que pour une commande de la cliente (même règle que « Livraison et suivi »).
+async function Renvoi({ dossierId, reglages, numeros, shopify, retrouvee, maintenant }: {
+  dossierId: number; reglages: { position: 'confirme' | 'auto'; perte: boolean }; numeros: string[]; shopify: DonneesDemande['shopify']; retrouvee: DonneesDemande['verifiees']['retrouvee']; maintenant: Date;
+}) {
+  const s = await shopify?.catch(() => null) ?? null;
+  const montrables = s?.etat === 'ok' ? numerosLivraisonAffichables(numeros, s.valeur.fiches, retrouvee) : null;
+  const [commandes, brouillons] = await Promise.all([commandesDuRenvoi(numeros, montrables), brouillonsAffiches(base().db, dossierId, (d) => quand(d, maintenant))]);
+  return <RenvoyerArticles dossierId={dossierId} constats={CONSTATS_RENVOI.filter((c) => c !== 'perte_confirmee' || reglages.perte)} suite={GESTE.renvoi.ensuite[reglages.position]}
+    bornes={{ lignes: RENVOI_LIGNES_MAX, quantite: RENVOI_QUANTITE_MAX }} commandes={commandes} brouillons={brouillons} action={preparerRenvoiAction} chercher={chercherArticlesAction} />;
 }
 
 const COMMANDES_RETROUVEES_AFFICHEES = 2; // commandes retrouvées lues pour « Ce que j'ai vérifié » (les plus récentes)
@@ -210,6 +232,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const pSousCategorie = lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>());
   const pTraitement = traitementsDesDemandes(db, [d.id]).catch(() => new Map());
   const pActions = db.select({ id: decisions.id, actions: decisions.actions }).from(decisions).where(eq(decisions.dossierId, d.id)).catch(() => []);
+  const pEtiquettes = etiquettesDesDemandes(db, [{ id: d.id, sujet: faits.sujet }], boiteSav(process.env));
   const pSession = lancee(auth());
   const pLues = lireCartes(db, fils).catch(() => []);
   const pEchantillon = lireCartesAVerifierGardees(db, new Date()).catch(() => []);
@@ -327,7 +350,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
     quand: (le) => quand(le, maintenant), valider, relancer: relancerValidation, annuler: annulerValidation,
   };
   const x: DonneesDemande = {
-    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, clienteAttend: faits.clienteAttend, clienteApresHumain: faits.clienteApresHumain, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, clienteAttend: faits.clienteAttend, clienteApresHumain: faits.clienteApresHumain, sujet: faits.sujet, etiquettes: (await pEtiquettes).get(d.id) ?? [], sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
@@ -340,6 +363,14 @@ export default async function Demande({ params, searchParams }: { params: Promis
       futurlog.lignes.map((l) => ({ commande: l.commande, codes: l.expeditions.map((e) => e.codeEtat), ...(l.renvoi === undefined ? {} : { renvoi: l.renvoi }) }))),
     recherche, maintenant,
   };
+  const { position: positionRenvoi, perte } = renvoi ?? { position: null, perte: false };
+  // La commande de la demande d'abord : c'est elle qui est choisie au départ.
+  const commandesRenvoi = [...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes])].filter((n) => /^#\d{4,7}$/.test(n)).slice(0, COMMANDES_MAX);
+  const blocRenvoi = positionRenvoi !== 'confirme' && positionRenvoi !== 'auto' ? null : (
+    <Suspense fallback={<section className="section"><h2 className="display-sm">{RENVOI.titre}</h2><p className="secondaire" role="status">{RENVOI.lecture}</p></section>}>
+      <Renvoi dossierId={d.id} reglages={{ position: positionRenvoi, perte }} numeros={commandesRenvoi} shopify={shopify} retrouvee={x.verifiees.retrouvee} maintenant={maintenant} />
+    </Suspense>
+  );
   return (
     <>
       <VueEquipe
@@ -348,7 +379,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         marketing={<MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
-        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><div className="dm-gestes-rares"><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><LitigeDemande dossierId={d.id} commandes={d.commandes} litiges={litigesNotes} retour={typeof recherche.litige === 'string' ? recherche.litige : null} /></div><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} reponses={reponses} modes={modes} /></>}
+        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={blocRenvoi} /><div className="dm-gestes-rares"><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><LitigeDemande dossierId={d.id} commandes={d.commandes} litiges={litigesNotes} retour={typeof recherche.litige === 'string' ? recherche.litige : null} /></div><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} reponses={reponses} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

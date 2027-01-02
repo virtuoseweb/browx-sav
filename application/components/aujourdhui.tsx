@@ -55,6 +55,8 @@ import { nombreDemandesAConfirmer } from '../lib/a-confirmer.ts';
 import { LienRemboursements } from './fiche-remboursement.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
 import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
+import { etiquettesDesDemandes } from '../lib/etiquettes.ts';
+import { SujetEtEtiquettes } from './etiquettes.tsx';
 import { filDejaLu, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import { derniereTournee, lireSynthese, lireValidations } from '../lib/synthese-base.ts';
 import { dateTournee } from '../lib/synthese.ts';
@@ -122,6 +124,7 @@ interface LigneDemande {
   fil: string;
   nombre: number;
   sujet: string;
+  cleSujet: string | null; etiquettes: readonly string[]; // lib/etiquettes.ts
   raison: string | null;
   urgente: boolean;
 }
@@ -158,6 +161,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     // Détail de « Autre » : ligne de sous_categories de la dernière décision du dossier qui en porte une (IA ou route d'ombre), sinon son motif.
     lireSousCategoriesDeDossiers(db, dossiersIds).catch(() => new Map<number, SousCategorieLue>()),
   ]);
+  const etiquettes = await etiquettesDesDemandes(db, dossiersIds.map((id) => ({ id, sujet: sujets.get(id) ?? null })), boiteSav(process.env));
   return demandes.flatMap((d) => {
     const l = d.derniere === null ? undefined : par.get(d.derniere);
     if (l === undefined) return [];
@@ -172,6 +176,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     return [{
       depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre, urgente: d.urgente === true,
       sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier), true),
+      cleSujet: cle, etiquettes: etiquettes.get(d.dossier) ?? [],
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
       raison: d.nombre === 0 || raison === null || raison === PHRASES.motifALire ? null : raison,
@@ -278,7 +283,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
               <p className="aj-qui">
                 {nom === null ? <span className="squelette aj-squelette-nom" aria-hidden="true" /> : <span className="fort aj-nom">{nom}</span>}
                 {l.urgente && <span className="aj-urgente"><MarqueurUrgente /></span>}
-                <span className="aj-sujet">{l.sujet}</span>
+                <span className="aj-sujet"><SujetEtEtiquettes sujet={l.cleSujet} libelle={l.sujet} cles={l.etiquettes} /></span>
                 {repondu
                   ? <span className="aj-raison"><Marqueur famille="etat-envoi">{AUJOURDHUI.reponduDansGmail}</Marqueur></span>
                   : l.raison !== null && <span className="aj-raison"><Marqueur famille="etat-attention">{l.raison}</Marqueur></span>}

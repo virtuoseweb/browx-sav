@@ -14,6 +14,9 @@ import * as s from '../../store/schema.ts';
 import { ajouterNote, notesDuDossier, retirerNote } from '../../store/notes-dossiers.ts';
 import { nombreAValider } from '../../store/remboursements.ts';
 import { attendLaCliente, fichesEnAttenteDeLaCliente } from './remboursements-attente.ts';
+import { garderFils } from '../../store/fils-gardes.ts';
+import { garderAvis } from '../../store/avis-pieces.ts';
+import { garderLecture } from '../../store/lectures-gardees.ts';
 import { ticketsManuels } from '../../store/schema-fils.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
@@ -329,7 +332,14 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     for (const g of ['aVous', 'aConfirmer', 'futurlog', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
     assert.ok(!toutes.includes(ids.spam!));
     const comptes = await compterDemandes(base.db, null, MAINTENANT);
-    assert.equal(comptes.aVous + comptes.aConfirmer + comptes.futurlog + comptes.attente + comptes.traitees + comptes.reglees + comptes.autre, Object.keys(ids).length - 1, 'chaque demande dans un seul onglet');
+    // SERVICE-A-REPONDU-1225 : un seul groupe par demande ; l'onglet du service s'ajoute aux autres, son compte est celui de sa liste, et toute demande où un e-mail est parti y est.
+    const unSeul = await base.db.select({ id: s.dossiers.id, g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
+    const { traitees, ...autres } = comptes;
+    assert.equal(Object.values(autres).reduce((a, n) => a + n, 0) + unSeul.filter((l) => l.g === 'traitees').length, unSeul.length, 'chaque demande dans un seul groupe');
+    const ecrites = (await base.db.selectDistinct({ id: s.envois.dossierId }).from(s.envois).where(sql`${s.envois.statut} = 'envoye'`)).map((l) => l.id!);
+    const listees = (await lireDemandes(base.db, 'traitees', null, MAINTENANT, 1)).lignes.map((l) => l.id);
+    assert.equal(traitees, listees.length);
+    for (const id of ecrites) assert.ok(listees.includes(id), `demande ${id} : le service y a écrit`);
     assert.deepEqual(await faitsDeLaDemande(base.db, ids.spam!, MAINTENANT).then((f) => f?.exclue), true);
   });
 
@@ -357,9 +367,9 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       reponseGmail: 'attente', reponseGmailAvant: 'attente', dernierService: 'aVous', incertainPuisGmail: 'aVous', priseGmail: 'attente',
       autreFilClienteApres: 'aVous', autreFilClienteAvant: 'attente', autreFilServiceApres: 'attente', reponseAutreFil: 'attente', reponseAutreFilAvant: 'aVous', reponseAutreFilAttente: 'aVous', repriseDejaRepondue: 'attente', repriseNouveauMessage: 'aVous',
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
-      r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'traitees', r1Gmail: 'traitees',
+      r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'attente', r1Gmail: 'attente',
       r1Close: 'reglees', r1Redecide: 'autre', autreCourt: 'aVous', autreDemarchage: 'aVous',
-      ombreModele: 'traitees', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'futurlog' /* réunion du 21/12 : la réclamation attend Futurlog */, serviceAnnule: 'attente', notification: 'autre',
+      ombreModele: 'attente', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'futurlog' /* réunion du 21/12 : la réclamation attend Futurlog */, serviceAnnule: 'attente', notification: 'autre',
       dateGmail: 'autre', datePerimee: 'autre', dateEquipe: 'attente', ombreAncienne: 'attente', deuxFils: 'autre',
       humainCliente: 'aVous', humainClienteReglee: 'reglees', humainEquipe: 'attente', lecturePanne: 'aVous', lecturePanneSeule: 'aVous', lectureDivergente: 'aVous',
     };
@@ -530,6 +540,40 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal(await nombreDemandesAConfirmer(db, MAINTENANT), 1);
     const [carte] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
     assert.deepEqual([carte?.id, carte?.quoi, carte?.filId, carte?.reponse?.le.toISOString()], [d!.id, 'geste', 'fil-attente', h(2.5).toISOString()]);
+    // CARTE-LISIBLE-1225 : rien de plus en base : aucun fait, aucun texte, et la carte se lit quand même.
+    assert.deepEqual([carte?.faits, carte?.question, carte?.futurlog, carte?.preuve, carte?.sansPiece, carte?.depuis.toISOString()], [[], null, null, null, false, h(2.5).toISOString()]);
+    // Une commande, son colis, son formulaire gardé et la réponse de Futurlog : tout se lit en base ; l'en-tête du formulaire, l'e-mail et le téléphone n'y sont pas.
+    await db.execute(sql`update dossiers set commande = '#15477' where id = ${d!.id}`);
+    await db.insert(s.observationsColis).values({ commande: '#15477', etat: 90, colise: true, premiereVue: h(200), derniereVue: h(1), etatDepuis: h(48), livreeVueLe: h(48) });
+    await db.insert(s.ticketsPortail).values({ ticketFuturlog: '482977', statut: 'attente_nous', statutBrut: 'pending', commande: '#15477', creeLe: h(40), majLe: h(2), messages: 1, dernierMessageLe: h(2), dernierAuteur: 'futurlog', dernierMessageEmpreinte: 'b'.repeat(64), releveLe: h(1), dossierId: d!.id });
+    await db.execute(sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values ('482977', '1', ${h(2).toISOString()}::timestamptz, 'futurlog', ${'Bonjour,\n\n**Erreur de notre part.** Avez-vous une photo du colis ?\n\nCordialement,\nEquipe Supply Chain'})`);
+    const corps = 'Vous avez reçu un nouveau message du formulaire.\n\nNom:\nCliente Exemple\n\nE-mail:\ncliente@exemple.test\n\nTelephone:\n06 00 00 00 11\n\nMessage:\nBonjour, il me manque un flacon.';
+    await garderFils(db, [{ id: 'fil-attente', messages: [{ id: 'm-attente', labelIds: ['INBOX'], date: h(3).getTime(), entetes: {}, de: { nom: 'Boutique', adresse: 'mailer@shopify.com' }, repondreA: { nom: 'Cliente', adresse: 'cliente@exemple.test' }, a: [], objet: 'Nouveau message de client', texte: corps, piecesJointes: false }] }], h(1));
+    await garderLecture(db, `shopify:client:${d!.id}`, { fiches: [{ numero: '#15477', duClient: true, tags: [], commande: { numero: '#15477', creeeLe: '2026-11-01T10:00:00Z', lignesSku: [{ titre: 'Teinture brun', sku: 'T', quantite: 2 }] } }, { numero: '#15478', duClient: false, tags: [], commande: null }], client: null, historique: null }, h(1));
+    const [pleine] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual([pleine?.question, pleine?.ticket, pleine?.futurlog?.texte, pleine?.preuve, pleine?.sansPiece, pleine?.depuis.toISOString(), pleine?.vu],
+      ['Il me manque un flacon.', '482977', 'Erreur de notre part. Avez-vous une photo du colis ?', 'photos', true, h(2).toISOString(), h(3).getTime()]);
+    assert.deepEqual(pleine?.faits.map((f) => f.texte), ['Commande du 1er novembre', '2\u00a0× Teinture brun', 'Colis livré selon Futurlog, vu le 11 novembre', 'Réclamation ouverte le 11 novembre']);
+    // AVIS-PIECES-1225 : ses pièces avec l'avis gardé, la plus récente d'abord ; une vidéo dit pourquoi elle n'est pas lue, une photo pas encore lue ne dit rien, les nôtres n'y sont pas.
+    const piece = (cle: string, type: string) => ({ cle, nom: 'IMG.jpg', type, taille: 90_000, attachmentId: `a-${cle}`, enLigne: false, emailJoint: false });
+    const ecrit = (id: string, n: number, adresse: string, labelIds: string[], pieces: ReturnType<typeof piece>[]) => ({ id, labelIds, date: h(n).getTime(), entetes: {}, de: { nom: 'X', adresse }, repondreA: null, a: [], objet: 'Colis', texte: 'Voici.', piecesJointes: true, pieces });
+    await garderFils(db, [{ id: 'fil-attente', messages: [ecrit('m-attente', 3, 'cliente@exemple.test', ['INBOX'], [piece('1', 'image/jpeg'), piece('2', 'video/mp4'), piece('3', 'image/jpeg')]), ecrit('m-nous', 2.5, 'sav@example.test', ['SENT'], [piece('1', 'video/mp4')])] }], h(0.5));
+    await garderAvis(db, { messageId: 'm-attente', cle: '1' }, { codes: { type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'oui', etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet',
+      attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' } }, h(1));
+    const [avecPieces] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual(avecPieces?.pieces.map((p) => [p.texte.split(/[,:]/)[0]!.trim(), p.ton]), [['Vidéo', 'attention'], ['Photo du produit', 'neutre']]);
+    assert.equal(avecPieces?.sansPiece, false);
+    assert.deepEqual((await lireDemandesAConfirmer(db, MAINTENANT, null))[0]?.pieces, [], 'adresse du SAV inconnue : aucune pièce attribuée à la cliente');
+    await db.execute(sql`delete from lectures_gardees where cle like 'pieces:avis:%'`);
+    // E-mail de Futurlog à lire : le portail n'attend rien de nous ; son dernier message y est quand même cité.
+    await db.execute(sql`update tickets_portail set statut = 'attente_futurlog' where ticket_futurlog = '482977'`);
+    await db.execute(sql`update decisions set motif = 'mail_futurlog_a_lire' where dossier_id = ${d!.id} and motif = 'reponse_attente_suite_equipe'`);
+    const [parMail] = await lireDemandesAConfirmer(db, MAINTENANT, 'sav@example.test');
+    assert.deepEqual([parMail?.quoi, parMail?.mailFuturlog, parMail?.preuve, parMail?.futurlog?.texte, parMail?.depuisQuoi], ['geste', true, null, 'Erreur de notre part. Avez-vous une photo du colis ?', 'futurlog']);
+    await db.execute(sql`update decisions set motif = 'reponse_attente_suite_equipe' where dossier_id = ${d!.id} and motif = 'mail_futurlog_a_lire'`);
+    for (const q of [`delete from tickets_portail where ticket_futurlog = '482977'`, `delete from messages_portail where ticket_futurlog = '482977'`, `delete from observations_colis where commande = '#15477'`,
+      `delete from fils_gardes where fil_id = 'fil-attente'`, `delete from lectures_gardees where cle = 'shopify:client:${d!.id}'`]) await db.execute(sql.raw(q));
+    await db.execute(sql`update dossiers set commande = null where id = ${d!.id}`);
     // REMBOURSER-ET-PREVENIR-1225 : fiche en cours (le service appelle Shopify, ou issue inconnue) : la fiche porte le geste, pas de carte en double. Remboursement fait depuis son
     // message : la carte revient sans jamais reproposer « Rembourser », pour le lui dire. Un remboursement d'avant son message ne compte pas.
     await db.execute(sql`insert into reponses_pretes (dossier_id, fil_id, empreinte, version, gestes, gabarit, passage_id) values (${d!.id}, 'fil-attente', ${'a'.repeat(64)}, 'v', array['remboursement','renvoi']::text[], 'Bonjour', ${p!.id})`);
@@ -599,6 +643,12 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const avec = await demande('ia-attente', true);
     assert.equal(await groupe(await demande('ia-reponse', false)), 'traitees', 'témoin : une vraie réponse sort de la liste');
     assert.equal(await groupe(avec), 'aConfirmer');
+    // SERVICE-A-REPONDU-1225 : il reste un geste, et le service a répondu : la demande est dans les deux onglets, avec son étiquette, à la liste comme au compte.
+    for (const g of ['aConfirmer', 'traitees'] as const) assert.equal((await lireDemandes(db, g, null, MAINTENANT, 1)).lignes.find((l) => l.id === avec)?.groupe, 'aConfirmer', g);
+    assert.equal((await lireDemandes(db, 'aConfirmer', null, MAINTENANT, 1)).lignes.find((l) => l.id === avec)?.serviceAEcrit, true);
+    for (const filtres of [{}, { nonReglees: 2 as const }]) {
+      assert.equal((await compterDemandes(db, null, MAINTENANT, filtres)).traitees, (await lireDemandes(db, 'traitees', null, MAINTENANT, 1, 'recentes', filtres)).lignes.length);
+    }
     await db.insert(s.envoisManuels).values({
       filId: 'fil-ia-attente', dossierId: avec, auteur: 'equipe@example.test', messageGmail: 'm-ia-attente', demandeurHache: 'h', empreinte: 'e', messageId: '<ia-attente-eq@example.test>', statut: 'envoye', creeLe: h(1), envoyeLe: h(1),
     });

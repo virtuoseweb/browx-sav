@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { blocBaseValidee, rendreFiche } from './base-validee.ts';
+import { blocBaseValidee, fichesDuProduit, rendreFiche } from './base-validee.ts';
 import { contenuRetouche, controlerRetouche, fichesProches, parametresRetouche, retirerAttente, retirerLiens, retoucher } from './retouche.ts';
 
 const client = (sortie: unknown, params: any[] = []) => ({
@@ -121,5 +121,17 @@ describe('base validée lue d\'un coup (COPILOTE-1218)', () => {
     const taille = rendreFiche(f(1)).length;
     assert.deepEqual(blocBaseValidee([f(1), f(2), f(3)], taille * 2 + 4)!.ids, [1, 2]);
     assert.equal(blocBaseValidee([]), null);
+  });
+});
+
+describe('FICHES-DU-PRODUIT-0102 : fiches des produits dont la cliente parle', () => {
+  const p = (id: number, produitTitre: string | null) => ({ id, sujet: 'Produit', produitTitre, question: 'Que contient et à quoi sert ce produit ?', reponse: 'Texte.' });
+  const catalogue = [p(1, 'Zelia Lift – Step 1'), p(2, 'Morane Lift – Step 1'), p(3, 'Morane - Pince Ultra Point'), p(4, null)];
+  const ids = (m: string, lues: number[] = []) => fichesDuProduit(catalogue, m, lues).map((f) => f.id);
+  it('la marque nommée passe devant ; deux mots du titre au moins ; déjà lue ou sans produit : jamais', () => {
+    assert.deepEqual(ids('Le step du Zelia Lift, combien de temps ?'), [1, 2]);
+    assert.deepEqual(ids('Le step du Zelia Lift, combien de temps ?', [1]), [2]);
+    assert.deepEqual(ids('Que contient le colis et à quoi sert ce point relais ?'), []);
+    assert.deepEqual(ids(''), []);
   });
 });

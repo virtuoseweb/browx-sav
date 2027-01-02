@@ -198,14 +198,14 @@ par sujet (`application/lib/vocabulaire-synthese.ts`, `A_DECIDER`) : elle nomme 
 
 **Contenu.**
 - Recherche par nom, e-mail ou n° de commande [existe].
-- Un contrôle segmenté : À vous de répondre, À confirmer, À Futurlog de répondre, À la cliente de répondre, Traitées par le service, Réglées, et Autres demandes quand cet onglet n'est
+- Un contrôle segmenté : À vous de répondre, À confirmer, À Futurlog de répondre, À la cliente de répondre, Le service a répondu (non exclusif, SERVICE-A-REPONDU-1225), Réglées, et Autres demandes quand cet onglet n'est
   pas vide (le « reste » ne se cache plus). Chaque demande est dans un seul onglet (`groupeDemande`, `lib/demandes-base.ts`, première règle qui s'applique) :
   1. À vous de répondre : la cliente attend une réponse (envoi d'issue inconnue, exception du jour sans suite, prise par « Je m'en occupe », réponse prévue sans suite). Depuis `A-CONFIRMER-1225` (2026-12-25), une
      demande déjà répondue où il reste un geste, un simple merci et une question de Futurlog n'y sont plus ;
      « À confirmer », juste après : la cliente a sa réponse, il reste un geste de l'équipe (le service a annoncé une suite, `reponse_attente_suite_equipe`), ou Futurlog attend une réponse. Mêmes demandes en tête de la page
      « À confirmer » (`lib/a-confirmer.ts`), sauf celles qui y ont déjà leur fiche ;
   2. Réglées : close, ou dernière décision marquée « C'est réglé » ;
-  3. Traitées par le service : la dernière décision du routeur avait choisi une réponse type ou une réclamation, ou le service a une réponse partie ou prévue
+  3. Traitées par le service (depuis le 2026-12-25, jamais sur la seule ombre) : la dernière décision du routeur avait choisi une réponse type ou une réclamation, ou le service a une réponse partie ou prévue
      (`envois`) ou une réclamation Futurlog prévue ou ouverte (`tickets`), ou la ligne d'ombre de la DERNIÈRE décision du routeur de la demande (`routes_ombre`, `decision_id` égal à cette
      décision ; `meme_message` dit seulement que le message relu au calcul est celui de la décision, jamais que la cliente n'a pas récrit depuis : une ombre calculée sur un
      message plus ancien ne compte pas) dit une réponse type ou une réclamation ; une ombre qui laisserait la demande à l'équipe n'en fait pas une demande traitée ;
@@ -639,6 +639,11 @@ Réponses types / Réponse colis en attente                    Suivi de colis
 La signature est ajoutée à l'envoi.                [Enregistrer]  Annuler
 ```
 
+### 3.8 ter Documents à joindre (`/modeles/documents`, DOCUMENTS-EQUIPE-1228)
+
+Liste tenue par toute l'équipe : ajouter (un fichier, un nom proposé d'après lui), « Voir », renommer, retirer (case de confirmation). Accès par « Documents à joindre » en haut des réponses types et par « Gérer les
+documents » dans « Répondre », dans un nouvel onglet pour garder le texte écrit. Tant que la liste n'est pas ouverte, une phrase le dit.
+
 ### 3.9 Espace Simon
 
 **But.** Garder à Simon tous les écrans techniques, sans qu'ils encombrent l'équipe.
@@ -698,7 +703,20 @@ Les concordances viennent de `scripts/juge-concordance.ts --ecrire` (`docs/archi
 
 ### 3.9 ter À confirmer (`/remboursements`, H12 b lot F ; avant : Remboursements à valider, tranche 5 du plan H9)
 
-**Actions préparées (lot F, 2026-11-20).** En tête de page, « Actions à confirmer » : une fiche par annulation, changement d'adresse ou renvoi
+**Demandes répondues où il reste un geste (A-CONFIRMER-1225, cartes refaites le 2026-12-25, `CARTE-LISIBLE-1225`).** En tête de page (`components/demandes-a-confirmer.tsx`, lecture
+`lib/a-confirmer.ts`, règles pures `lib/carte-a-confirmer.ts`). Demande de Simon : décider en moins de dix secondes, sans ouvrir la conversation. Les cartes sont rangées en quatre
+groupes au plus, dans cet ordre, l'attente la plus longue d'abord : « Futurlog a écrit », « Remboursements », « Colis et commandes », « Autres suites » (raccourcis en tête dès deux groupes).
+Une carte se lit de haut en bas :
+1. la décision, en titre (`decider` donne ensemble la phrase et le bouton principal : ils ne se contredisent jamais) ;
+2. la cliente, la commande, puis l'attente avec ce qu'elle mesure (« Futurlog a écrit il y a … », sinon « nous avons répondu il y a … », sinon « a écrit il y a … » ; c'est aussi l'ordre des cartes), les étiquettes ;
+3. les faits connus, un par étiquette, ce qui presse d'abord : date de commande et produits, état du colis (mêmes règles que « Ce que j'ai vérifié »), retour, réclamation, ce qui est déjà fait
+   (remboursement, renvoi, annulation, adresse), photos reçues. Un fait inconnu ne s'affiche pas. Aucun appel à Shopify ni à Futurlog pour ces faits : les produits et la date de commande
+   viennent de la lecture gardée à l'ouverture de la page de la demande ; jamais ouverte, ils manquent ;
+4. ce que dit la cliente (le seul champ Message d'un formulaire, sans e-mail ni téléphone), ce que dit Futurlog (n° et date, sans salutation ni signature), ce que nous avons promis (les phrases
+   qui annoncent une suite) ; « Lire en entier » déplie le reste ;
+5. les actions, une seule en vert. Futurlog demande des preuves et la cliente n'a rien envoyé : « Répondre à la cliente » passe en vert. Mêmes actions et mêmes gardes qu'avant.
+
+**Actions préparées (lot F, 2026-11-20).** Ensuite, « Actions à confirmer » : une fiche par annulation, changement d'adresse ou renvoi
 préparé par le service (`components/fiche-geste.tsx`). Titre « Commande #…, changement d'adresse » en `display-sm` avec son état, pourquoi en une
 phrase, « Ce que je vais faire » (étapes numérotées), pour l'adresse la consigne et « Ouvrir la commande dans Shopify », la réponse qui partira à
 la cliente (repliée, avec quand elle part), puis UN bouton principal précédé de sa case « Je confirme » (« C'est fait dans Shopify », « Demander
@@ -711,8 +729,8 @@ d'adresse, renvoi, remboursement), chacune avec sa position et une phrase de l'e
 coupe, l'administration ouvre et passe en automatique depuis « Détails techniques ». Fiche née en automatique : « Lancé par le service » ; si
 l'automatique ne joue plus, la fiche le dit et attend un clic. Étapes dites : « Annulez la commande dans Shopify, sans rembourser » (avec le lien),
 annulation lancée dans Shopify, attente d'un transporteur connu avant la réponse à la cliente. Renvoi (H13, fin) : bloc « Renvoyer des articles » sur la
-page d'une demande quand le renvoi n'est pas coupé (constat en boutons radio, « perte » seulement si « Renvoi après une perte » est ouvert, cinq lignes
-référence et quantité, la première visible et requise, les autres sous « Ajouter d'autres articles », case « Je confirme », UN bouton « Préparer le renvoi ») ; la fiche montre les articles, puis, sans preuve
+page d'une demande quand le renvoi n'est pas coupé (constat en boutons radio, « perte » seulement si « Renvoi après une perte » est ouvert ; depuis le 2026-12-28, RENVOI-ARTICLES-1228 :
+articles de la commande cochés avec leur quantité, « Ajouter un article » par nom ou référence, vingt articles au plus, adresse montrée, motif d'un refus sous sa ligne, « L'équipe décide de renvoyer », « Préparer le renvoi » et, à côté, « Préparer un brouillon dans Shopify ») ; la fiche montre les articles, puis, sans preuve
 du premier appel, « Créez le renvoi dans Shopify à 0 € » avec le lien et le champ « Numéro du renvoi créé dans Shopify » (« C'est créé dans Shopify »),
 l'attente de l'expédition et l'alerte « pas encore expédié » une fois posée. Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
 jamais « geste », « ticket » ni un code à l'écran (garde des mots et `lib/fiche-geste-rendu.spec.ts`).

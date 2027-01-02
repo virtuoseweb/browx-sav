@@ -98,6 +98,6 @@ export const TYPES_DE_TEXTE = [
   { cle: 'relance', titre: 'Relances Futurlog', marqueur: 'relance Futurlog', famille: 'etat-brouillon' },
 ] as const;
 export type TypeDeTexte = (typeof TYPES_DE_TEXTE)[number]['cle'];
-// F4, F5 et F8 répondent à un ticket ouvert (ReplySupportRequest, relance tous les 4 jours, core/relance-futurlog.ts) ; F1 à F3 (et tout autre F) en
+// F4, F5 et F8 répondent à un ticket ouvert (ReplySupportRequest, relance tous les 5 jours, core/relance-futurlog.ts) ; F1 à F3 (et tout autre F) en
 // ouvrent un ; tout le reste part à une cliente.
 export const typeDeTexte = (code: string): TypeDeTexte => (code === 'F4' || code === 'F5' || code === 'F8' ? 'relance' : code.startsWith('F') ? 'ticket' : 'reponse');

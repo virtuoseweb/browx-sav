@@ -41,7 +41,8 @@ describe('parcours du premier clic sur base jetable', { skip: locale ? false : '
   const preuves = async () => (await h.sql`select cle, valeur from parametres where cle like 'preuve_%' order by cle`).map((x) => `${x.cle}=${x.valeur}`);
   const journalPreuves = async () => (await h.sql`select auteur, cle, avant, apres from journal_reglages where motif = 'premier_clic' order by id`).map((j) => `${j.auteur}:${j.cle}:${j.avant ?? '-'}>${j.apres}`);
 
-  describe('premier clic, automatique sans clic ni preuve : refus, l\'étape Shopify reste à une personne, aucune preuve posée', () => {
+  // ANNULATION-AUTO-1228 (Simon, 2026-12-28) : la première annulation passe TOUJOURS par un clic, même réglée en automatique (avant : F6 partait sans clic, puis une personne annulait dans Shopify).
+  describe('premier clic, automatique sans clic ni preuve : la fiche attend un clic, rien ne part, aucune preuve posée', () => {
     let p: Phase;
     let p5: Cas;
     const etapes: Record<string, unknown> = {};
@@ -58,25 +59,18 @@ describe('parcours du premier clic sur base jetable', { skip: locale ? false : '
       etapes.etat6 = (await gesteDe('#19018')).map((g) => `${g.etat}:${g.etape}:${g.confirme_par ?? '-'}`);
       await p.passer(11);
       etapes.second = (await gesteDe('#19018')).map((g) => `${g.etat}:${g.etape}:${g.confirme_par ?? '-'}`);
-      // La personne annule dans Shopify (fait du monde) ; cancelledAt relu : fait, fiche à valider, que l'équipe refuse (rien à rembourser par le service ici).
-      p.m.boutique.get('#19018')!.annulee = true;
-      await p.passer(11);
-      etapes.annulee = { g: (await gesteDe('#19018')).map((g) => `${g.etat}:${g.etape ?? '-'}`), f: await fichesDe('#19018') };
-      const [f] = await h.sql`select id from fiches_remboursement where commande = '#19018' and not simulee`;
-      etapes.refus = await H.cliquer(h, p.m, 'refuserRemboursement', { id: String(f!.id), motif: 'Remboursement traité hors du service', retour: '/remboursements' });
+      etapes.fiches = await fichesDe('#19018');
+      await h.sql`delete from gestes where commande = '#19018'`; // la fiche restée ouverte ne concerne pas les courses suivantes
       // Retour aux positions par défaut pour les courses suivantes (base partagée).
       assert.deepEqual((await H.regler(h, { geste_annulation: 'confirme', envoi_actif: 'non' })).manquantes, []);
     });
     it('I : invariants de chaque passage', () => {
       assert.deepEqual(p.manquements, []);
     });
-    it('automatique, aucun clic, preuve absente : F6 sans clic, puis « Annulez dans Shopify » ; aucun orderCancel, aucune preuve ni ligne de journal', async () => {
-      assert.deepEqual(etapes.f6, ['attente_futurlog:attente_constat_f6:-']);
-      assert.deepEqual(etapes.etat6, ['confirme:annulation_shopify_main:-']);
-      assert.deepEqual(etapes.second, etapes.etat6);
-      assert.deepEqual(etapes.annulee, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:3000:false:-'] });
-      assert.equal(etapes.refus, '/remboursements?remboursement=refusee');
-      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser'].includes(x.outil)));
+    it('automatique, aucun clic, preuve absente : la fiche attend un clic, passage après passage ; ni ticket, ni orderCancel, ni fiche de remboursement, aucune preuve ni ligne de journal', async () => {
+      for (const e of [etapes.f6, etapes.etat6, etapes.second]) assert.deepEqual(e, ['a_confirmer:ticket_f6:-']);
+      assert.deepEqual(etapes.fiches, []);
+      assert.ok(!p.m.journalAppels.some((x) => ['creerTicket', 'annuler', 'rembourser'].includes(x.outil)));
       assert.deepEqual(await preuves(), []);
       assert.deepEqual(await journalPreuves(), []);
     });

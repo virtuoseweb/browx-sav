@@ -23,8 +23,12 @@ import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { DocumentsCommande } from '../../../../components/documents-commande.tsx';
+import { listerDocumentsEquipe } from '../../../../../store/documents-equipe.ts';
 import { extraireTva } from '../../../../../core/tva.ts';
 import { modeFactures } from '../../../../../store/factures.ts';
+import { contenuActif } from '../../../../../store/modeles.ts';
+import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
+import { REPONSE_DU_GESTE, commandeAFacturer, texteDuModele } from '../../../../lib/reponses-gestes.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
 import { resumeDemande, resumeVide } from '../../../../lib/resume-demande.ts';
 import type { EnqueteEquipe } from '../../../../lib/enquete-equipe.ts';
@@ -76,6 +80,7 @@ import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
 import { PREFIXES_EXECUTEUR } from '../../../../../store/tableau.ts';
 import type { EtatMain } from '../../../../../store/reglages.ts';
+import { Etiquettes, libelleOuEtiquette } from '../../../../components/etiquettes.tsx';
 import { sujetAffine, texteParleDe } from '../../../../lib/vocabulaire-categories.ts';
 import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts';
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
@@ -119,6 +124,7 @@ export interface DonneesDemande {
   clienteApresHumain?: boolean; // lot L0 : idem, sur un fil HUMAIN (clienteApresReponseGmailEnBase)
   reponseGmailLe: Date | null; // lot E1 : réponse tapée dans Gmail qui compte pour le groupe (lib/demandes-base.ts, faitsDeLaDemande)
   sujet: string | null; // clé de sujet (lib/demandes.ts)
+  etiquettes?: readonly string[]; // tout ce dont elle parle, sujet compris (lib/etiquettes.ts)
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (IA, route d'ombre ou motif) de la dernière décision du routeur ; absent : le sujet seul
   reglages: { arret: boolean; actif: boolean; illisible: boolean };
   jeton: boolean; // un passage peut être lancé tout de suite
@@ -494,7 +500,9 @@ export async function ReponseSimuleeLue({ x, fil }: { x: DonneesDemande; fil: st
 async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
   const d = x.d;
   const prete = await lireReponsePrete(base().db, d.id).catch(() => null);
-  let defaut = TEXTE_PREREMPLI;
+  const facture = prete === null ? await factureAPreparer(x) : null;
+  const modele = facture === null ? null : await contenuActif(base().db, REPONSE_DU_GESTE.facture as never, DOSSIER_MODELES_APP).catch(() => null);
+  let defaut = (modele === null ? null : texteDuModele(modele, facture)) ?? TEXTE_PREREMPLI;
   if (prete !== null) {
     const [lecture, shopify] = await Promise.all([
       x.lecture === null ? null : x.lecture.catch(() => null),
@@ -520,6 +528,14 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
   );
 }
 
+// FACTURE-PREPAREE-1228 (#19988 : « la demande est simple, avec toutes les infos ») : elle parle de facture, la demande attend l'équipe et sa seule commande est nommée (jamais
+// trouvée par la seule adresse, arbitrage 9) : la facture est cochée, sa correction se remplit seule et la réponse type est posée. Il reste à relire et envoyer.
+const FACTURE_COCHEE = ['facture'] as const; // même référence à chaque rendu
+async function factureAPreparer(x: DonneesDemande): Promise<string | null> {
+  const shopify = x.shopify === null ? null : await x.shopify.catch(() => null);
+  return commandeAFacturer({ attend: attendLEquipe(x.groupe), etiquettes: x.etiquettes ?? [], numeros: x.verifiees.numeros, retrouvee: x.verifiees.retrouvee ?? null, fiches: shopify?.etat === 'ok' ? shopify.valeur.fiches : null });
+}
+
 // FACTURES-1219 : factures et documents des commandes de la demande, à voir, corriger et joindre à la réponse. Le n° de TVA écrit par la cliente
 // (core/tva.ts, un seul candidat valide) est proposé dans la correction ; l'équipe le vérifie.
 async function DocumentsLus({ x }: { x: DonneesDemande }) {
@@ -528,7 +544,8 @@ async function DocumentsLus({ x }: { x: DonneesDemande }) {
   const tva = derniere === null ? null : extraireTva(derniere.texte);
   const demande = derniere !== null && /factur|invoice|rechnung|fattura|factura/i.test(derniere.texte);
   const pro = (await modeFactures(base().db).catch(() => 'simple')) === 'pro';
-  return <DocumentsCommande dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} pro={pro} />;
+  const documentsEquipe = await listerDocumentsEquipe(base().db).catch(() => null); // migration 0108 pas encore passée : dit dans le bloc
+  return <DocumentsCommande documentsEquipe={documentsEquipe?.map(({ id, titre, taille }) => ({ id, titre, taille })) ?? null} dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} dejaCoches={(await factureAPreparer(x)) !== null ? FACTURE_COCHEE : []} pro={pro} />;
 }
 
 function Repondre({ x }: { x: DonneesDemande }) {
@@ -738,7 +755,9 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   x: DonneesDemande; enqueteEnMots?: EnqueteEquipe | null; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
-  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, attendLEquipe(groupe));
+  const lu = sujetAffine(sujetAffiche(sujet), x.sousCategorie, attendLEquipe(groupe));
+  // « Autre » ou aucun sujet : le titre dit la première étiquette connue (la santé seulement s'il n'y a rien d'autre).
+  const libelleSujet = libelleOuEtiquette(lu, x.etiquettes ?? []);
   const bref = enBref(sujet);
   // HISTORIQUE-FUTURLOG-1222 : une seule lecture des tickets, pour la conversation et pour « Échanges avec Futurlog » ; ne rejette jamais.
   const commandesFuturlog = [...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])];
@@ -783,6 +802,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         <Suspense fallback={<Titre nom={null} sujet={libelleSujet} perimetre={etiquetteSujet(sujet)} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
           <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
+        {(x.etiquettes?.length ?? 0) > 1 && <Etiquettes cles={x.etiquettes!} />}
         <div className="dm-entete-gestes">
           {/* L'état d'abord, puis les gestes ; « Actualiser » (relire Gmail et Shopify) en dernier, c'est le moins utilisé. */}
           <Marqueur famille={familleEtat(groupe, priseParVous)} titre={sensEtat(groupe, priseParVous)}>

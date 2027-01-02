@@ -22,6 +22,7 @@ import { ETAT_SUJET_EQUIPE, FLUX_EQUIPE, NAVIGATION, REPONSES_TYPES, VALEURS_EQU
 import { REPONDRE, REPONSES_EQUIPE, libelleVariable } from '../../../../lib/vocabulaire-repondre.ts';
 import { listerReponses } from '../../../../../store/reponses-equipe.ts';
 import type { ReponseEquipe } from '../../../../../store/reponses-equipe.ts';
+import { PAGE_DOCUMENTS } from '../../../../lib/vocabulaire-factures.ts';
 import { renommer, supprimer } from '../commandes-reponses-equipe.ts';
 import { corriger, couper } from '../commandes-appris.ts';
 import { ModelesAppris } from '../../../../components/modeles-appris.tsx';
@@ -226,7 +227,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <div className="entete-reglages">
         <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
           phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>}
-          actions={<Link className="bouton bouton-secondaire" href="/modeles/futurlog" data-vers-futurlog>Réponses types Futurlog</Link>} />
+          actions={<><Link className="bouton bouton-secondaire" href="/modeles/documents" data-vers-documents>{PAGE_DOCUMENTS.titre}</Link><Link className="bouton bouton-secondaire" href="/modeles/futurlog" data-vers-futurlog>Réponses types Futurlog</Link></>} />
         <ReglagesEcran ecran="reponses_types" q={recherche} />
       </div>
       <FiltreReponsesTypes parties={[

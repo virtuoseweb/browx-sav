@@ -22,10 +22,11 @@ const { ouvrir, hacherDemandeur } = await import('../store/db.ts');
 const { decoderFil, decoderMessage } = await import('../connectors/gmail.ts');
 const { ErreurFuturlog } = await import('../connectors/futurlog.ts');
 const { ErreurAuthShopify } = await import('../connectors/shopify.ts');
-const { creerEcriture, depotReel, depotGestesReel, depotManuelReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
+const { annulationSansClicReelle, creerEcriture, depotReel, depotGestesReel, depotManuelReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
 const { LIGNE_MANUEL, empreinteTexte } = await import('../connectors/gmail-brouillons.ts');
 const { requeteLierBrouillonManuel, requeteLierFiche, requeteReserverEnvoiManuel } = await import('../store/envois-manuels.ts');
 const { creerGeste, confirmerGeste, noterRenvoiMain, preparerRenvoiReel } = await import('../store/gestes.ts');
+const { demanderBrouillon } = await import('../store/brouillons-renvoi.ts');
 const { annulerValidation, validerFiche, lireFiche, creerFicheEquipe, marquerFaite } = await import('../store/remboursements.ts');
 const { reglerReclamation } = await import('../store/suivi-reclamation.ts');
 const { modesDesFiches } = await import('../application/lib/gestes-page.ts');
@@ -82,7 +83,11 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let renvoiTrouve: () => string | null;
   let plafondEnvois = 60;
   let creer: (d: any) => Promise<any>;
+  let renvoisNotes: null | (() => Promise<string[]>) = null;
   let demandesRenvoi: any[];
+  let variantesRelues: () => any[]; // RENVOI-ARTICLES-1228 : articles hors de la commande, brouillon Shopify (aucun appel réel)
+  let brouillonShopify: (d: any) => Promise<any>;
+  let demandesBrouillon: any[];
   let demandesTva: any[]; // FACTURE-1201 : orderUpdate du vat_number (n° fictif seulement)
   let tvaIssue: (d: any) => Promise<any>;
   let commandes: Record<string, any>;
@@ -114,6 +119,9 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     plafondEnvois = 60;
     creer = async () => { throw new Error('creerRenvoi non attendu'); };
     demandesRenvoi = [];
+    variantesRelues = () => [];
+    brouillonShopify = async () => { throw new Error('creerBrouillon non attendu'); };
+    demandesBrouillon = [];
     demandesTva = [];
     tvaIssue = async () => { throw new Error('poserTva non attendu'); };
     commandes = {};
@@ -143,8 +151,13 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     if (o.confirmer !== false && (o.position ?? 'confirme') === 'confirme') assert.equal((await confirmerGeste(base.db, c.id, MYRIAM, HORLOGE)).ok, true);
     return c.id;
   }
+  const SANS_OBSTACLE = { permise: async (_d: any): Promise<any> => 'permise', obstacle: async (_d: any): Promise<any> => null };
+  let sansClic: { permise(d: any): Promise<any>; obstacle(d: any): Promise<any> } | undefined = SANS_OBSTACLE; // ANNULATION-AUTO-1228
+  let redactionTest: any;
+  // Fin de passage par défaut (`apresDecisions`), comme jobs/passage.ts après les décisions ; le début d'un passage se teste à part.
   function ecriture(mode: 'ombre' | 'brouillon' | 'envoi' = 'ombre', db: any = base.db) {
-    return creerEcriture({
+    const e = creerEcriture({
+      ...(sansClic === undefined ? {} : { annulationSansClic: sansClic }), ...(redactionTest === undefined ? {} : { redaction: redactionTest }),
       depot: depotReel(db, passageId, 'v'), boite: BOITE, plafond: plafondEnvois, passageMode: mode, journal: () => {},
       manuel: { depot: depotManuelReel(db, passageId, 'v'), outils: { async lireBrouillon(id: string) { return brouillons[id] ?? null; }, async supprimerBrouillon() { return 'supprime' as const; } } },
       gestes: {
@@ -157,7 +170,10 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
           async annuler(a: any) { appels.push('annuler'); return annuler(a); },
           async rembourser(d: any) { appels.push('rembourser'); demandes.push(d); return remboursement(d); },
           async chercherRenvoi() { appels.push('chercherRenvoi'); return renvoiTrouve(); },
+          ...(renvoisNotes === null ? {} : { async renvoisNotes() { return renvoisNotes!(); } }),
           async creerRenvoi(d: any) { appels.push('creerRenvoi'); demandesRenvoi.push(d); return creer(d); },
+          async variantes(ids: readonly number[]) { appels.push(`variantes:${ids.join(',')}`); return variantesRelues(); },
+          async creerBrouillon(d: any) { appels.push('creerBrouillon'); demandesBrouillon.push(d); return brouillonShopify(d); },
           async poserTva(d: any) { appels.push('poserTva'); demandesTva.push(d); return tvaIssue(d); },
         },
       },
@@ -178,6 +194,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
         async attendre() {},
       },
     });
+    return { ...e, traiterGestes: (p: { apresDecisions?: boolean } = { apresDecisions: true }) => e.traiterGestes(p) };
   }
   const geste = async (id: number) => (await base.sql`select etat, etape, ticket_id, confirme_par, detail, constat from gestes where id = ${id}`)[0]!;
   const tickets = async () => (await base.sql`select id, code_action, statut, ticket_futurlog from tickets order by id`).map((t) => `${t.code_action}:${t.statut}:${t.ticket_futurlog ?? '-'}`);
@@ -891,6 +908,17 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal(messages.length, 0);
   });
 
+  it('REMBOURSER-ET-PREVENIR-1225 : remboursement à faire par une personne, la cliente écrit pendant l\'attente : la réponse est annulée tout de suite, l\'équipe le voit', async () => {
+    const id = await decorEquipe({ reglages: { geste_remboursement: 'coupe', envoi_manuel_actif: 'oui' } });
+    const m = await reponseLiee(id);
+    await ecriture('ombre').traiterManuels();
+    assert.equal(await manuel(m), 'planifie:-', 'rien de neuf : elle attend');
+    fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Bonjour.'), msgClient('m2', '2026-11-19T12:30:00Z', 'Finalement, je préfère un échange.')] });
+    await ecriture('ombre').traiterManuels();
+    assert.equal(await manuel(m), 'annule:nouveau_message');
+    assert.deepEqual([await exceptionsManuel(), messages.length, nbRembourser()], [['manuel_nouveau_message'], 0, 0]);
+  });
+
   it('demande de l\'équipe sans clic, ou en automatique même cliquée et plafonds posés : aucun appel, la fiche attend', async () => {
     const auto = { geste_remboursement: 'auto', envoi_manuel_actif: 'oui', envoi_actif: 'oui', preuve_refundcreate: 'oui', remboursement_auto_max_centimes: 'sans_plafond', remboursement_auto_max_jour_centimes: 'sans_plafond' };
     for (const [nom, o] of [['sans clic', { valider: false }], ['automatique, non cliquée', { reglages: auto, valider: false }], ['automatique, cliquée', { reglages: auto }]] as const) {
@@ -1259,10 +1287,191 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     await ecriture('envoi').apresDecision(ctx);
     assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:plafond_vide:-'], 'automatique sans plafond : à confirmer');
     await base.sql`truncate gestes restart identity cascade`;
-    await reglages({ gestes_max_par_jour: '1' });
-    await ecriture('envoi').apresDecision(ctx);
-    assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'sous le plafond : née confirmée, sans clic');
-    assert.deepEqual(appels, [], 'préparation : aucune écriture dehors (annulation : aucune lecture non plus)');
+    // ANNULATION-AUTO-1228 (Simon, 2026-12-28) : la première passe par un clic ; ensuite seulement, et sans réserve, le service agit seul.
+    const demandes: any[] = [];
+    let avis = 'permise';
+    sansClic = { ...SANS_OBSTACLE, permise: async (d) => { demandes.push(d); return avis; } };
+    try {
+      await reglages({ gestes_max_par_jour: '1' });
+      let e = ecriture('envoi');
+      await e.apresDecision(ctx);
+      assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], 'aucune annulation encore réussie avec un clic : à confirmer');
+      assert.equal(e.comptes.annulation_auto_attend_premier_clic, 1);
+      assert.equal(demandes.length, 0, 'aucun contrôle payé pour rien');
+      await reglages({ preuve_ordercancel_sans_remboursement: 'oui' });
+      await base.sql`truncate gestes restart identity cascade`;
+      await ecriture('envoi').apresDecision(ctx);
+      assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], 'envoi réel coupé : à confirmer, jamais une fiche muette');
+      assert.equal(demandes.length, 0);
+      await reglages({ envoi_actif: 'oui' });
+      for (avis of ['doute', 'ticket_existant', 'en_echec']) {
+        await base.sql`truncate gestes restart identity cascade`;
+        await ecriture('envoi').apresDecision(ctx);
+        assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], avis);
+      }
+      avis = 'permise';
+      await base.sql`truncate gestes restart identity cascade`;
+      await ecriture('envoi').apresDecision(ctx);
+      assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'sous le plafond : née confirmée, sans clic');
+      assert.deepEqual([demandes.at(-1)!.commande, demandes.at(-1)!.strict], ['#15432', true]);
+      // Demande que le routeur n'a pas conclue (autre langue, « par erreur ») : même chemin, relue par l'IA.
+      await base.sql`truncate gestes restart identity cascade`;
+      const es = { ...ctx, sortie: { ...sortie, motif: 'veto_autoErreur' } };
+      await ecriture('envoi').apresDecision(es);
+      assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'hors vocabulaire fermé, sans réserve');
+      assert.equal(demandes.at(-1)!.strict, false);
+      assert.equal(demandes.at(-1)!.messages.length > 0, true);
+      sansClic = undefined;
+      await base.sql`truncate gestes restart identity cascade`;
+      await ecriture('envoi').apresDecision(es);
+      assert.deepEqual(await gestesReels(), ['a_confirmer:confirme:-:-'], 'contrôle absent : un clic');
+      assert.deepEqual(appels, [], 'préparation : aucune écriture dehors (annulation : aucune lecture non plus)');
+    } finally {
+      sansClic = SANS_OBSTACLE;
+    }
+  });
+  it('ANNULATION-AUTO-1228 : une seule réponse : la voie C se tait quand l\'annulation part sans clic, et part quand la fiche attend un clic', async () => {
+    await base.sql`update decisions set motif = 'intention_annulation_sans_flux' where id = ${decisionId}`;
+    const entree = entreeReprise('Bonjour, je souhaite annuler ma commande #15432 svp.', { intention: 'annulation', a: { numero: '15432' }, b: { numero: '15432' },
+      commande: { etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED', statutFinancier: 'PAID', carrierCode: null, expedieeIlYaJours: null } as any });
+    const ctx = { passageId, mode: 'envoi', filId: FIL, messageGmail: 'm1', decisionId, rejeu: false, demandeurHache: H, entree, sortie: router(entree), commande: null, expeditions: [],
+      intentions: { A: 'annulation', B: 'annulation' }, redaction: { id: 1 } } as any;
+    let demandees = 0;
+    redactionTest = { async reglages() { demandees++; return { ouvert: false }; } };
+    try {
+      await reglages({ mode_cron: 'envoi', envoi_actif: 'oui', geste_annulation: 'auto', gestes_max_par_jour: '5', preuve_ordercancel_sans_remboursement: 'oui' });
+      const e = ecriture('envoi');
+      await e.apresDecision(ctx);
+      assert.equal(demandees, 0, 'aucune réponse de la voie C');
+      assert.equal(e.comptes.reponse_laissee_a_l_annulation, 1);
+      await base.sql`truncate gestes restart identity cascade`;
+      await reglages({ geste_annulation: 'confirme' });
+      await ecriture('envoi').apresDecision(ctx);
+      assert.equal(demandees, 1, 'fiche à confirmer : la réponse suit son chemin');
+      const [n] = await base.sql`select count(*)::int n from gestes`;
+      assert.equal(n!.n, 1, 'une seule fiche');
+    } finally {
+      redactionTest = undefined;
+    }
+  });
+  // Le vrai contrôle (annulationSansClicReelle), sur la base : obstacles relus, IA simulée.
+  const avisIa = (fiche: Record<string, unknown> | null, vus: any[] = []) => ({ messages: { async create(q: any) {
+    vus.push(q);
+    if (fiche === null) throw new Error('panne');
+    return { content: [{ type: 'text', text: JSON.stringify(fiche) }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } };
+  } } }) as any;
+  const NETTE = { demande_annulation_totale: true, condition_ou_alternative: false, veut_modifier_ou_garder: false, autre_commande: false, confiance: 'haute', consigne_detectee: false };
+  const VITE = { maxAttempts: 1, sleep: async () => {} };
+  it('ANNULATION-AUTO-1228, vrai contrôle : IA nette, permise ; doute, panne ou absence de client : un clic ; conversation reprise ou ticket de l\'équipe : un clic, sans appel', async () => {
+    const d = { commande: '#15432', filId: FIL, messages: ['Annulez ma commande.'], strict: false };
+    const juger = async (client: any) => annulationSansClicReelle(base.db, client, passageId, VITE).permise(d);
+    assert.equal(await juger(avisIa(NETTE)), 'permise');
+    assert.equal(await juger(avisIa({ ...NETTE, condition_ou_alternative: true })), 'doute');
+    assert.equal(await juger(avisIa(null)), 'en_echec');
+    assert.equal(await juger(null), 'en_echec');
+    const vus: any[] = [];
+    await base.sql`update fils set etat = 'HUMAIN' where id = ${FIL}`;
+    assert.equal(await juger(avisIa(NETTE, vus)), 'conversation_reprise');
+    await base.sql`update fils set etat = 'AUTO' where id = ${FIL}`;
+    await base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('990001', 'attente_futurlog', 'open', '#15432', now(), now(), 1, now())`;
+    try {
+      assert.equal(await juger(avisIa(NETTE, vus)), 'ticket_existant');
+    } finally {
+      await base.sql`delete from tickets_portail where ticket_futurlog = '990001'`;
+    }
+    assert.equal(vus.length, 0, 'aucun appel payé');
+  });
+  it('ANNULATION-AUTO-1228 : au début d\'un passage, la demande sans clic attend les décisions ; après elles, un message plus récent ailleurs la rend à une personne, prévenue', async () => {
+    await reglages(OUVERT_AUTO);
+    decorH13();
+    sansClic = annulationSansClicReelle(base.db, null, passageId, VITE);
+    try {
+      const id = await annulation(true);
+      let e = ecriture('envoi');
+      await e.traiterGestes({});
+      assert.equal(await gesteA(id), 'confirme:ticket_f6', 'début de passage : rien, elle attend');
+      assert.equal(e.comptes.geste_annulation_attend_les_decisions, 1);
+      assert.deepEqual([appels, await tickets()], [[], []]);
+      // « Finalement je la garde », écrit dans une autre conversation de la même cliente, sans dossier commun.
+      await base.sql`update fils set dernier_message_le = now() - interval '1 hour' where id = ${FIL}`;
+      await base.sql`insert into fils (id, etat, dernier_message, dernier_message_le) values (${FIL2}, 'AUTO', 'm8', now()) on conflict (id) do update set dernier_message_le = now()`;
+      await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, demandeur_hache, decide_le)
+        values (${passageId}, ${FIL2}, 'm8', 'v', 'exception', 'exception', '[]'::jsonb, 'mixed', '§', false, ${H}, now())`;
+      e = ecriture('envoi');
+      await e.traiterGestes();
+      assert.equal(await gesteA(id), 'a_confirmer:ticket_f6', 'la fiche attend un clic');
+      assert.equal(e.comptes.geste_annulation_ecrit_ailleurs, 1);
+      assert.deepEqual(await exceptionsH13(), ['geste_annulation_a_confirmer'], 'l\'équipe est prévenue');
+      assert.deepEqual(await tickets(), []);
+      // Plus ancien que la demande : aucun obstacle, la demande part.
+      await base.sql`truncate gestes restart identity cascade`;
+      await base.sql`update fils set dernier_message_le = now() - interval '2 hours' where id = ${FIL2}`;
+      const id2 = await annulation(true);
+      await ecriture('envoi').traiterGestes();
+      assert.equal(await gesteA(id2), 'attente_futurlog:attente_constat_f6');
+      assert.deepEqual((await tickets()).map((t) => t.split(':').slice(0, 2).join(':')), ['F6:cree']);
+    } finally {
+      sansClic = SANS_OBSTACLE;
+    }
+  });
+  it('ANNULATION-AUTO-1228 : Futurlog a annulé, puis la cliente écrit : Shopify n\'est pas touché, une personne prévenue ; sans nouvelle demande (rien, un merci, un message relu), le service annule', async () => {
+    const avant = commande;
+    for (const [cas, fil, message, motif, retenu] of [
+      ['elle a écrit, le service lui a déjà répondu', FIL, 'm2', 'remboursement_demande', true],
+      ['une autre conversation, message lu au passage suivant', FIL2, 'm9', 'mixed', true],
+      ['un simple merci', FIL, 'm2', 'remerciement_apres_reponse', false],
+      ['le message de la demande, relu', FIL, 'm1', 'remboursement_demande', false],
+      ['rien', null, '', '', false],
+    ] as const) {
+      await base.sql`truncate gestes, tickets, intentions_action restart identity cascade`;
+      await base.sql`delete from decisions where id <> ${decisionId}`;
+      commande = avant; // le faux orderCancel l'annule
+      await reglages(OUVERT_AUTO);
+      decorH13();
+      appels = [];
+      const id = await annulation(true);
+      await base.sql`update gestes set etape = 'ordercancel_apres_f6' where id = ${id}`;
+      await base.sql`update fils set dernier_auteur = 'service', dernier_message_le = now() where id = ${FIL}`;
+      if (fil !== null) {
+        await base.sql`insert into fils (id, etat, dernier_message) values (${fil}, 'AUTO', ${message}) on conflict (id) do nothing`;
+        const [q] = await base.sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+        await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, demandeur_hache, decide_le)
+          values (${q!.id as number}, ${fil}, ${message}, 'v2', 'exception', 'exception', '[]'::jsonb, ${motif}, '§', false, ${H}, now())`;
+      }
+      suivi = { etats: [6], colise: false, colis: [] };
+      sansClic = annulationSansClicReelle(base.db, null, passageId, VITE);
+      try {
+        await ecriture('envoi').traiterGestes();
+        assert.equal(appels.includes('annuler'), !retenu, cas);
+        if (retenu) {
+          assert.equal(await gesteA(id), 'confirme:annulation_shopify_main', cas);
+          assert.deepEqual(await exceptionsH13(), ['geste_annulation_a_confirmer'], cas);
+        }
+      } finally {
+        sansClic = SANS_OBSTACLE;
+      }
+    }
+  });
+  it('ANNULATION-AUTO-1228 : colis préparé entre-temps : aucun ticket d\'annulation, une personne reprend', async () => {
+    await reglages(OUVERT_AUTO);
+    decorH13();
+    const id = await annulation(true);
+    suivi = { etats: [30], colise: true, colis: [] };
+    await ecriture('envoi').traiterGestes();
+    assert.equal((await geste(id)).etat, 'sans_objet');
+    assert.deepEqual(await tickets(), []);
+    assert.equal((await exceptionsH13()).length, 1, 'l\'équipe est prévenue');
+  });
+  it('SUITE-GESTE-1228 : l\'IA a déjà répondu au message, une personne clique : « annulation transmise » part quand même', async () => {
+    await reglages(OUVERT_CONFIRME);
+    decorH13();
+    commandeRelue = { prenom: null, creeeLe: null, annulee: false, remboursement: false, retourExistant: false, articleRembourse: false, statutExpedition: 'UNFULFILLED' };
+    await base.sql`insert into etapes_conversation (dossier_id, evenement, source, etape_avant, etape_apres, code_modele, issue, version_moteur, sujet)
+      values (${dossierId}, 'message:deja-repondu', 'moteur', 'initiale', 'initiale', 'REDACTION', 'envoye', 'v', 'message:m1')`;
+    const id = await annulation(false);
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteA(id), 'attente_futurlog:attente_constat_f6');
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-']);
   });
   // Lot V5 : une préparation qui ne peut pas naître (décision sans dossier) ne reste pas un simple compteur : une exception du message, une seule.
   it('lot V5 : préparation impossible (décision sans dossier) : une exception preparation_impossible_annulation, une seule malgré deux passages, aucune fiche', async () => {
@@ -2104,6 +2313,36 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   const versLaMain = async (id: number) => { await base.sql`update gestes set etape = 'renvoi_shopify_main' where id = ${id} and etape = 'ordercreate'`; };
   const intentionsR = async () => (await base.sql`select type, resultat from intentions_action order by id`).map((r) => `${r.type}=${r.resultat ?? '-'}`);
 
+  it('RENVOI-NOTE-0101 : en automatique, un renvoi déjà noté dans Shopify rend la fiche à une personne, qui garde la main', async () => {
+    renvoisNotes = async () => ['#15440'];
+    try {
+      await reglages({ ...OUVERT_RENVOI_AUTO, preuve_ordercreate: 'oui' });
+      const id = await renvoiPrepare();
+      await ecriture('envoi').traiterGestes();
+      assert.deepEqual([demandesRenvoi.length, (await gesteR(id)).split(':')[0]], [0, 'a_confirmer']);
+      assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+      await ecriture('envoi').traiterGestes();
+      assert.equal(demandesRenvoi.length, 1, 'le clic d\'une personne qui voit la note décide');
+    } finally { renvoisNotes = null; }
+  });
+  it('RENVOI-NOTE-0101 : note illisible : la fiche attend, rien n\'est créé', async () => {
+    renvoisNotes = async () => { throw new Error('réseau'); };
+    try {
+      await reglages({ ...OUVERT_RENVOI_AUTO, preuve_ordercreate: 'oui' });
+      const id = await renvoiPrepare();
+      await ecriture('envoi').traiterGestes();
+      assert.deepEqual([demandesRenvoi.length, await gesteR(id)], [0, 'confirme:ordercreate:-:-']);
+    } finally { renvoisNotes = null; }
+  });
+  it('RENVOI-NOTE-0101 : aucune note : le renvoi automatique part comme avant', async () => {
+    renvoisNotes = async () => [];
+    try {
+      await reglages({ ...OUVERT_RENVOI_AUTO, preuve_ordercreate: 'oui' });
+      const id = await renvoiPrepare();
+      await ecriture('envoi').traiterGestes();
+      assert.equal(demandesRenvoi.length, 1, JSON.stringify([await gesteR(id), appels]));
+    } finally { renvoisNotes = null; }
+  });
   it('H13 fin, P4 : renvoi confirmé de bout en bout : constat, clic, relecture, UN orderCreate, n° gardé, T47 ; suivi à 40 : T48 ; rien rejoué', async () => {
     await reglages(OUVERT_RENVOI);
     const id = await renvoiPrepare();
@@ -2122,7 +2361,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal((await base.sql`select valeur_centimes as v from gestes where id = ${id}`)[0]!.v, 2245, 'valeur relue : prix d\'origine');
     assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
     const t47 = messages.find((m) => m.message.includes(RENVOI));
-    assert.ok(t47 !== undefined && /le produit commandé/.test(t47.message), 'T47 porte le n° du renvoi et la phrase des articles');
+    assert.ok(t47 !== undefined && /pour votre produit\./.test(t47.message), 'T47 porte le n° du renvoi et la phrase des articles');
     // Renvoi pas encore chez Futurlog : on attend ; expédié avec un lien conforme : fait et T48.
     await ecriture('ombre').traiterGestes();
     assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
@@ -2549,4 +2788,148 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.deepEqual(await noterRenvoiMain(base.db, idB, MYRIAM, '#16001', HORLOGE), { ok: true }, 'un autre n° reste accepté');
   });
 
+  // --- RENVOI-ARTICLES-1228 ---
+  const demanderRenvoi = async (lignes: { sku: string; quantite: number }[], constat: 'decision_equipe' | 'futurlog_reconnait_erreur' = 'decision_equipe') => {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [{ key: 'relais', value: 'R1' }], lignes: [{ ...LIGNE_ORIGINE, sku: 'BX KIT 01' }] };
+    suivis[RENVOI] = null;
+    await base.sql`truncate variantes_shopify, brouillons_renvoi restart identity`;
+    await base.sql`insert into variantes_shopify (sku, variante_id, produit_id, titre_produit, statut, lu_le) values ('BX-CADEAU', 41, 7, 'Pinceau fictif', 'ACTIVE', now())`;
+    // `numero_retenu` reste nul, comme dans la demande 449.
+    const r = await preparerRenvoiReel(base.db, { dossierId, auteur: MYRIAM, constat, lignes, formulaire: { commande: '#15432', malgreBrouillon: false } }, HORLOGE);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r as { id: number; position: string };
+  };
+  const CADEAU = { variante: 'gid://shopify/ProductVariant/41', sku: 'BX-CADEAU', stock: 3, prixCentimes: 500, devise: 'EUR' };
+
+  it('RENVOI-ARTICLES-1228 : décision de l’équipe, réglage automatique : rien sans le clic ; après, référence nettoyée et article ajouté relu dans Shopify, UN orderCreate', async () => {
+    await reglages(OUVERT_RENVOI_AUTO);
+    variantesRelues = () => [CADEAU];
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    const { id, position } = await demanderRenvoi([{ sku: 'bx kit 01', quantite: 1 }, { sku: 'BX-CADEAU', quantite: 2 }]);
+    assert.equal(position, 'confirme');
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual([await gesteR(id), appels.includes('creerRenvoi')], ['a_confirmer:ordercreate:-:-', false], 'jamais automatique');
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    await ecriture('ombre').traiterGestes();
+    assert.ok(appels.includes('variantes:41'));
+    assert.deepEqual(demandesRenvoi.map((d) => d.lignes), [[{ variante: 'gid://shopify/ProductVariant/31', quantite: 1 }, { variante: 'gid://shopify/ProductVariant/41', quantite: 2 }]]);
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.equal((await base.sql`select valeur_centimes as v from gestes where id = ${id}`)[0]!.v, 2245 + 1000);
+  });
+
+  it('RENVOI-ARTICLES-1228 : article ajouté en automatique (constat Futurlog) ou brouillon déjà demandé : la fiche revient au clic, aucun orderCreate ; stock court ou article disparu : clos', async () => {
+    await reglages(OUVERT_RENVOI_AUTO);
+    const { id, position } = await demanderRenvoi([{ sku: 'BX-CADEAU', quantite: 1 }], 'futurlog_reconnait_erreur');
+    assert.equal(position, 'auto');
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteR(id), 'a_confirmer:ordercreate:-:-');
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    variantesRelues = () => [{ ...CADEAU, stock: 0 }];
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:stock');
+    await base.sql`truncate gestes, intentions_action restart identity cascade`;
+    const b = await demanderRenvoi([{ sku: 'BX-KIT-01'.replaceAll('-', ''), quantite: 1 }], 'futurlog_reconnait_erreur');
+    await base.sql`insert into brouillons_renvoi (dossier_id, commande, lignes, cle, demande_par) values (${dossierId}, '#15432', '[{"sku":"A","quantite":1}]'::jsonb, ${'a'.repeat(64)}, ${MYRIAM})`;
+    await base.sql`update brouillons_renvoi set etat = 'cree', brouillon_shopify = '1'`;
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteR(b.id), 'a_confirmer:ordercreate:-:-', 'un brouillon existe : jamais un second colis sans une personne');
+    await base.sql`truncate gestes, intentions_action restart identity cascade`;
+    variantesRelues = () => [];
+    const c = await demanderRenvoi([{ sku: 'BX-CADEAU', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, c.id, MYRIAM, HORLOGE)).ok, true);
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(c.id), 'sans_objet:-:-:lignes_hors_commande');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('RENVOI-ARTICLES-1228 : commande renvoyée depuis par Futurlog (BIS) : clos, aucun orderCreate ; fil repris par l’équipe après le clic : protection inchangée', async () => {
+    await reglages(OUVERT_RENVOI);
+    const { id } = await demanderRenvoi([{ sku: 'BXKIT01', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    suivi = { ...suivi, renvoi: true };
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:deja_renvoyee');
+    await base.sql`truncate gestes, intentions_action restart identity cascade`;
+    suivi = { etats: [1], colise: false, colis: [] };
+    const b = await demanderRenvoi([{ sku: 'BXKIT01', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, b.id, MYRIAM, HORLOGE)).ok, true);
+    await base.sql`update fils set etat = 'HUMAIN' where id = ${FIL}`;
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(b.id), 'sans_objet:-:-:fil_humain');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('RENVOI-ARTICLES-1228 : l’équipe a répondu à la cliente après le message (le cas probable de la demande 449) : protection gardée, fiche close, aucun orderCreate', async () => {
+    await reglages(OUVERT_RENVOI);
+    const { id } = await demanderRenvoi([{ sku: 'BXKIT01', quantite: 1 }]);
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Bonjour, mon colis #15432 est perdu.'), { id: 'e1', labelIds: ['SENT'], internalDate: String(Date.parse('2026-11-19T08:30:00Z')), payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'To', value: CLIENTE }, { name: 'Subject', value: 'Re: Commande 15432' }, { name: 'Message-ID', value: '<e1@exemple.test>' }], body: { data: b64('Bonjour, nous vous renvoyons vos produits.') } } }] });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:reponse_equipe');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  const decorBrouillon = async () => {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [{ key: 'relais', value: 'R1' }], lignes: [{ ...LIGNE_ORIGINE, sku: 'BX KIT 01' }] };
+    variantesRelues = () => [CADEAU];
+    await base.sql`truncate variantes_shopify, brouillons_renvoi restart identity`;
+    await base.sql`insert into variantes_shopify (sku, variante_id, produit_id, titre_produit, statut, lu_le) values ('BX-CADEAU', 41, 7, 'Pinceau fictif', 'ACTIVE', now())`;
+  };
+  const demandeB = async (lignes = [{ sku: 'bx kit 01', quantite: 5 }, { sku: 'BX-CADEAU', quantite: 1 }], malgre = false) => {
+    const r = await demanderBrouillon(base.db, { dossierId, commande: '#15432', lignes, auteur: MYRIAM, malgre });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return (r as { id: number }).id;
+  };
+  const etatB = async () => (await base.sql`select etat, brouillon_shopify, code from brouillons_renvoi order by id`).map((b) => `${b.etat}:${b.brouillon_shopify ?? '-'}:${b.code ?? '-'}`);
+
+  it('RENVOI-ARTICLES-1228, brouillon : réservé avant l’unique draftOrderCreate, articles, cliente et adresse d’origine ; ni geste, ni e-mail, ni rejeu ; porte fermée : il attend', async () => {
+    await decorBrouillon();
+    await demandeB();
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.length], [['demande:-:-'], 0], 'renvoi coupé dans Réglages : rien n’est lu ni appelé');
+    await reglages(OUVERT_RENVOI);
+    let vu: string[] = [];
+    brouillonShopify = async () => { vu = await etatB(); return { issue: 'ok', valeur: { id: '123456' } }; };
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(vu, ['en_cours:-:-'], 'réservé avant l’appel');
+    assert.deepEqual(await etatB(), ['cree:123456:-']);
+    assert.deepEqual(demandesBrouillon, [{
+      brouillon: 1, origine: '#15432', client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modeLivraison: 'Point relais fictif', attributs: [{ key: 'relais', value: 'R1' }],
+      lignes: [{ variante: 'gid://shopify/ProductVariant/31', quantite: 5 }, { variante: 'gid://shopify/ProductVariant/41', quantite: 1 }],
+    }]);
+    await ecriture('ombre').traiterGestes();
+    assert.equal(appels.filter((a) => a === 'creerBrouillon').length, 1);
+    assert.deepEqual([(await base.sql`select count(*)::int as n from gestes`)[0]!.n, await lignesEnvois(), messages.length, await exceptions()], [0, [], 0, []]);
+  });
+
+  it('RENVOI-ARTICLES-1228, brouillon : droit manquant : refusé avec son code, une nouvelle demande reste possible ; issue inconnue ou passage coupé : jamais rejoué ; article introuvable : aucun appel', async () => {
+    await reglages(OUVERT_RENVOI);
+    await decorBrouillon();
+    await demandeB();
+    brouillonShopify = async () => ({ issue: 'refuse', code: 'ACCESS_DENIED' });
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(await etatB(), ['refuse:-:ACCESS_DENIED']);
+    await demandeB();
+    brouillonShopify = async () => ({ issue: 'ambigu', code: 'HTTP_503' });
+    await ecriture('ombre').traiterGestes();
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.filter((a) => a === 'creerBrouillon').length], [['refuse:-:ACCESS_DENIED', 'ambigu:-:HTTP_503'], 2]);
+    await base.sql`truncate brouillons_renvoi restart identity`;
+    await demandeB([{ sku: 'BX-RIEN', quantite: 1 }]);
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.filter((a) => a === 'creerBrouillon').length], [['refuse:-:article_introuvable'], 2]);
+    await base.sql`truncate brouillons_renvoi restart identity`;
+    await demandeB();
+    await base.sql`update brouillons_renvoi set etat = 'en_cours', tente_le = now() - interval '20 minutes'`;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([await etatB(), appels.filter((a) => a === 'creerBrouillon').length], [['ambigu:-:processus_coupe'], 2]);
+  });
+
+  it('RENVOI-ARTICLES-1228 : table absente (déploiement avant migration) : les autres actions du passage continuent', async () => {
+    await reglages(OUVERT_RENVOI);
+    await base.sql`alter table brouillons_renvoi rename to brouillons_renvoi_cachee`;
+    try {
+      await ecriture('ombre').traiterGestes();
+    } finally { await base.sql`alter table brouillons_renvoi_cachee rename to brouillons_renvoi`; }
+  });
 });

@@ -68,3 +68,15 @@ describe('lot « Répondre » : réponses types, proposition et réponses de l\'
     }
   });
 });
+
+describe('DOCUMENTS-EQUIPE-1228 : liste de documents tenue par l\'équipe', () => {
+  it('ajouter, renommer, retirer, voir : session relue, ouverts à toute l\'équipe ; retirer exige la confirmation ; rien ne part d\'ici', () => {
+    const s = lire('modeles/commandes-documents.ts');
+    assert.match(s, /roleDe\(adresse, autorisee\(adresse\)[^)]*\) === null\) redirect\('\/connexion'\)/);
+    assert.doesNotMatch(s, /'admin'|reserve_admin|envoi-manuel|gmail|lancerPassage/);
+    for (const nom of ['ajouterDocument', 'renommerDocument', 'retirerDocument']) assert.match(corps(s, nom), /await membre\(\)/, nom);
+    assert.match(corps(s, 'retirerDocument'), /champ\(f, 'confirme'\) !== 'oui'/);
+    const route = readFileSync(new URL('../app/api/document-equipe/route.ts', import.meta.url), 'utf8');
+    assert.ok(route.indexOf('status: 401') > 0 && route.indexOf('status: 401') < route.indexOf('lireDocumentsEquipe(base()'), 'session avant toute lecture');
+  });
+});

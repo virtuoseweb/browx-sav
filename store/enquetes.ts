@@ -15,6 +15,7 @@ import { constatLuOuvert } from './constats-lus.ts';
 import { ecrireDecision, requeteParametre } from './db.ts';
 import { etatsFuturlogDe } from './etats-futurlog.ts';
 import { lireFilsGardes } from './fils-gardes.ts';
+import { colisRevenu } from './logistique.ts';
 import type { Db } from './db.ts';
 import { decisions, enquetes, enquetesAppels, enquetesExamens, mailsFuturlog, parametres, tickets } from './schema.ts';
 
@@ -96,6 +97,7 @@ export function depotEnqueteReel(db: Db, boite: string | null = null): DepotEnqu
         tickets: ts,
         futurlog: etat === undefined ? null : etat.expeditions.map((e) => ({ etat: e.etat, codeEtat: e.codeEtat, colis: e.colis.map((c) => ({ transporteur: c.transporteur, codeEtat: c.codeEtat, dateExpedition: c.dateExpedition })) })),
         mails,
+        ...(d.commande !== null && await colisRevenu(db, d.commande) ? { colisRevenu: true } : {}),
       };
     },
     async derniereEmpreinte(dossierId) {

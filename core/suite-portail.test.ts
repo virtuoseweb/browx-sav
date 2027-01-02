@@ -1,7 +1,7 @@
 // SUITE-PORTAIL-1223 : tri en code de ce que Futurlog écrit sur un ticket. Textes synthétiques, sur les tournures relevées au portail (anonymisées) le 2026-12-23.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ditUneNouvelle, nouvellesDuTicket, sansSignatureFuturlog, sorteReponseFuturlog } from './suite-portail.ts';
+import { ditUneNouvelle, nouvellesDuTicket, sansSignatureFuturlog, sorteReponseFuturlog, ditRecu, nouvelleDite } from './suite-portail.ts';
 
 const SIGNE = '\nBien cordialement,\nEquipe Supply Chain et Support Client\n9h00 – 12h30 | 13h30 – 17h\nT. 0100000000';
 const NUM = '#19541';
@@ -69,4 +69,16 @@ describe('SUITE-PORTAIL-1223 : la suite écrite dit la nouvelle, sinon elle ne p
     ['Nous vérifions l\'avancement de votre commande pour vous donner la situation de votre colis.', false],
     ['Nous comprenons que votre colis n\'est toujours pas livré. Nous vérifions la suite donnée à ce dossier.', false],
   ] as const) it(`${dit ? 'dite' : 'non dite'} : ${t}`, () => assert.equal(ditUneNouvelle(t), dit));
+});
+
+describe('UNE-REPONSE-PAR-DEMANDE-1229', () => {
+  it('colis dit reçu : la nouvelle de sa livraison est dépassée', () => {
+    for (const t of ['J\'ai une question sur ma commande, bien reçue hier.', 'J\'ai reçu mon colis ce matin.', 'Mon colis est bien arrivé, merci.', 'J\'ai enfin reçu ma commande.']) assert.equal(ditRecu(t), true, t);
+    for (const t of ['J\'ai bien reçu votre message, où est mon colis ?', 'Je n\'ai pas reçu mon colis.', 'Je n\'ai pas encore bien reçu ma commande.', 'Je n\'ai rien reçu.', 'Où est mon colis ?']) assert.equal(ditRecu(t), false, t);
+  });
+  it('un retour demandé doit être dit', () => {
+    assert.equal(nouvelleDite('Notre logisticien nous indique que votre commande est colisée et qu\'il demande son retour.', 'Commande colisée, je demande le retour.'), true);
+    assert.equal(nouvelleDite('Notre logisticien nous indique que votre commande est colisée.', 'Commande colisée, je demande le retour.'), false);
+    assert.equal(nouvelleDite('Notre logisticien nous indique que votre colis a été retrouvé.', 'Le colis a été retrouvé.'), true);
+  });
 });

@@ -1619,13 +1619,13 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.match(main, /executerPassage\([^;]*\bmode, modesFlux, apresDecision,/);
     // Lot L6 : l'objet d'écriture existe dans tout mode non rejeu (les envois manuels partent quel que soit le mode), jamais en rejeu ; les envois
     // automatiques (debutDePassage, executerDusSousControle) restent réservés au mode envoi ; hors envoi, seuls les envois manuels sont traités.
-    assert.match(main, /ecriture = rejeu === null \? await d\.ecriture\(base\.db, config, mode, \{ passageId, versionRouteur \}, d\.claude\(config\)\) : null;/);
+    assert.match(main, /ecriture = rejeu === null \? await d\.ecriture\(base\.db, config, mode, \{ passageId, versionRouteur, uneConversation: filCible !== null \}, d\.claude\(config\)\) : null;/);
     // Lot L7a : les étapes viennent de planDuPassage (testé à part) : debut 'envoi' en mode envoi, 'manuels' sinon, 'rien' pour le passage fil.
     assert.match(main, /const plan = planDuPassage\(choix, mode, rejeu\);/);
     assert.match(main, /if \(ecriture !== null && plan\.debut === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
     // Revue de H13 : en `manuels`, les actions laissées en cours par un passage mort sont reprises AVANT tout geste (jobs/actions.ts reconcilierGestes).
     assert.match(main, /else if \(ecriture !== null && plan\.debut === 'manuels'\) \{\s*(\/\/[^\n]*\n\s*)?await ecriture\.reconcilierGestes\?\.\(\);\s*await ecriture\.traiterManuels\(\);\s*await ecriture\.traiterGestes\(\);/);
-    assert.match(main, /if \(ecriture !== null && \(plan\.debut === 'envoi' \|\| plan\.debut === 'manuels'\)\) await ecriture\.traiterGestes\(\);/, 'gestes repris après les envois dus, jamais en passage fil ni campagne');
+    assert.match(main, /if \(ecriture !== null && \(plan\.debut === 'envoi' \|\| plan\.debut === 'manuels'\)\) await ecriture\.traiterGestes\(\{ apresDecisions: bilan\.reussi \}\);/, 'gestes repris après les envois dus, jamais en passage fil ni campagne');
     assert.match(main, /if \(ecriture !== null && plan\.dusApres\) ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
     assert.match(main, /const filsManuels = rejeu === null \? filsBloques\(await requeteFilsManuelsEnAttente\(/);
     assert.match(main, /executerPassage\([^;]*\bapresDecision, rejeu, filsManuels,/);
@@ -1863,7 +1863,7 @@ describe('mode ombre par construction', () => {
     assert.ok(garde > 0 && refus > garde && charge > refus, 'appels filtrés avant le chargement des connecteurs');
     assert.match(s, /\{ connecteursReels, ecritureSurConnecteurs, diffusionSur \} = await import\('\.\.\/\.\.\/jobs\/actions\.ts'\)/);
     assert.equal([...s.matchAll(/jobs\/actions\.ts'/g)].length, 1, 'un seul import');
-    for (const x of ['annuler', 'rembourser', 'creerRenvoi', 'poserTva', 'supprimerBrouillon', 'repondreTicket', 'alerte']) assert.ok(s.includes(`refuser('${x}')`), x);
+    for (const x of ['annuler', 'rembourser', 'creerRenvoi', 'creerBrouillon', 'poserTva', 'supprimerBrouillon', 'repondreTicket', 'alerte']) assert.ok(s.includes(`refuser('${x}')`), x);
     for (const x of ['envoyer: async (d: any) => { captures.push(d);', "throw new Error('repetition : ticket capturé')", 'diffusion: (db: any) => diffusionSur(db, refuser(', "HOTE === DEPART"]) assert.ok(s.includes(x), x);
     assert.doesNotMatch(s, /gmail-envoi|futurlog-support|shopify-ecriture/);
   });
@@ -2301,7 +2301,7 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('), source.indexOf('if (import.meta.main)'));
     // REPONSE-PRETE-1216 : puis les réponses prêtes, pour un passage ordinaire seulement (ni rejeu, ni fil, ni campagne).
-    assert.match(main, /apresVerrou = async \(\) => \{\n\s+await proposerApresVerrou\(base\.db, passageId, suite\);\n\s+if \(reponsesPretes\) await reponsesPretesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+\};/);
+    assert.match(main, /apresVerrou = async \(\) => \{\n\s+await proposerApresVerrou\(base\.db, passageId, suite\);\n\s+if \(reponsesPretes\) await reponsesPretesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+if \(reponsesPretes && mode === 'envoi'\) await cloreSatisfaitesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+\};/);
     assert.match(main, /const reponsesPretes = rejeu === null && filCible === null && campagneCible === null;/);
     assert.equal(main.match(/reponsesPretesApresVerrou\(/g)?.length, 1);
     const ordre = ['await enqueterApresEnvois(bilan);', 'clorePassage(base.db, passageId, cloture)', 'await deverrouiller(base.sql)', 'if (apresVerrou !== null) await apresVerrou();', 'await base.fermer();']

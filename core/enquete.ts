@@ -96,6 +96,7 @@ export interface DonneesDossier {
   // ENQUETE-COMMANDE-EMAIL-1219 : le dossier n'a pas de n° de commande ; commandes Shopify récentes passées avec l'adresse de l'expéditrice.
   // `seule` : une seule, lue comme la commande du dossier (présumée : la cliente ne l'a pas écrite) ; `plusieurs` ou `aucune` : rien n'est lu.
   parEmail?: RattachementEmail;
+  colisRevenu?: boolean; // COLIS-REVENU-1231 : revenu à l'entrepôt sans avoir été remis ; le « livré » du transporteur est le nôtre
   maintenant?: number; // ms : pour les tranches d'ancienneté (commande, expédition) ; absent : aucune tranche
 }
 export const RATTACHEMENTS_EMAIL = ['seule', 'plusieurs', 'aucune'] as const;
@@ -161,6 +162,7 @@ export function construireFaits(d: DonneesDossier): Fait[] {
     const depuis = trancheJours(partis.sort()[0], d.maintenant);
     if (depuis !== null) poser('futurlog', 'expedie_depuis', depuis);
   }
+  if (d.colisRevenu === true) poser('futurlog', 'retour', 'revenu_non_remis');
   if (d.tickets.length === 0) poser('ticket', 'futurlog', 'aucun');
   for (const t of d.tickets) poser('ticket', code(t.code), t.statut);
   // ENQUETE-MAIL-PAR-TICKET (lot C, 2026-11-19), décidé sur les tickets DU DOSSIER, jamais sur ceux que portent les e-mails : un ticket ou aucun
@@ -216,6 +218,7 @@ export const SYSTEME_ENQUETE = [
   '- confiance : nombre entre 0 et 1.',
   "shopify_commande_depuis et futurlog_expedie_depuis : ancienneté en jours, par tranche (0_3, 4_7, 8_14, 15_plus), de la commande et du plus ancien colis parti et pas encore livré. shopify_remboursement : total ou partiel, déjà fait dans Shopify.",
   "shopify_rattachement:email_seule : la cliente n'a pas écrit de n° de commande ; la commande lue est la seule passée récemment avec son adresse e-mail (présumée). email_plusieurs : plusieurs commandes récentes à son adresse, aucune n'est lue. email_aucune : aucune commande récente à son adresse.",
+  "futurlog_retour:revenu_non_remis : le colis est revenu à l'entrepôt sans avoir été remis à la cliente ; un état 90 (livrée) à côté veut dire livré à l'entrepôt, jamais à elle : ni réclamation, ni modèle de colis livré non reçu.",
   "Si les faits ne permettent pas de trancher : etat indetermine, prochaine_action reprise_equipe, modele_conseille aucun.",
 ].join('\n');
 

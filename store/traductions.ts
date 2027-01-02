@@ -4,12 +4,20 @@
 import { eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { traductions } from './schema-fils.ts';
-import { parametres } from './schema.ts';
-import { CLE_REPONSES_LANGUE_CLIENTE } from './reglages.ts';
+import { envois, parametres } from './schema.ts';
+import { LANGUES_ENVOI, cleEnvoiTraduit, estDansLaLangue } from '../core/langue-envoi.ts';
+import type { FilGmail } from '../connectors/gmail.ts';
+import { CLE_ENVOI_LANGUE_CLIENTE, CLE_REPONSES_LANGUE_CLIENTE } from './reglages.ts';
 
 // Réglage « Répondre dans la langue de la cliente » (absent = coupé).
 export async function reponsesDansLaLangue(db: Pick<Db, 'select'>): Promise<boolean> {
   const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_REPONSES_LANGUE_CLIENTE));
+  return l?.valeur === 'oui';
+}
+
+// Réglage « Réponses automatiques dans la langue de la cliente » (LANGUE-CLIENTE-1230, absent = coupé), relu à chaque envoi.
+export async function envoisDansLaLangue(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_ENVOI_LANGUE_CLIENTE));
   return l?.valeur === 'oui';
 }
 
@@ -36,6 +44,23 @@ export async function garderTraduction(db: Pick<Db, 'insert'>, cle: string, t: T
     console.error('traductions_ecriture_echec');
     return false;
   }
+}
+
+// LANGUE-CLIENTE-1230 : français des réponses parties traduites, par identifiant Gmail de nos messages (Gmail remplace notre Message-ID, la ligne d'envoi garde les deux).
+export async function francaisDeNosEnvois(db: Pick<Db, 'select'>, gmailIds: readonly string[]): Promise<Map<string, TraductionGardee>> {
+  if (gmailIds.length === 0) return new Map();
+  const lignes = await db.select({ gmail: envois.gmailMessageId, messageId: envois.messageId }).from(envois).where(inArray(envois.gmailMessageId, [...gmailIds]));
+  const cles = new Map(lignes.flatMap((l) => (l.gmail === null ? [] : [[l.gmail, cleEnvoiTraduit(l.messageId)] as const])));
+  const gardees = await lireTraductions(db, [...cles.values()]);
+  return new Map([...cles].flatMap(([gmail, cle]) => { const g = gardees.get(cle); return g === undefined ? [] : [[gmail, g] as const]; }));
+}
+// Conversation telle que le passage la lit : nos réponses traduites y reprennent leur texte français. Les messages de la cliente et de l'équipe ne changent pas. La base n'est lue que si
+// un de nos messages est écrit dans une des quatre langues ; en échec, la lecture de la conversation échoue (elle attend) plutôt que de juger à l'aveugle.
+export async function nosReponsesEnFrancais(db: Pick<Db, 'select'>, fil: FilGmail): Promise<FilGmail> {
+  const etrangers = fil.messages.filter((m) => m.labelIds.includes('SENT') && LANGUES_ENVOI.some((l) => estDansLaLangue(m.texte, l))).map((m) => m.id);
+  if (etrangers.length === 0) return fil;
+  const gardees = await francaisDeNosEnvois(db, etrangers);
+  return gardees.size === 0 ? fil : { ...fil, messages: fil.messages.map((m) => { const t = gardees.get(m.id); return t === undefined ? m : { ...m, texte: t.texte }; }) };
 }
 
 // Même durée que les lectures gardées (30 jours) : un message plus ancien se retraduit au besoin, d'un clic.

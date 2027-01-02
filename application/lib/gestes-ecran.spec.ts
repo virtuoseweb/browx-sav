@@ -238,7 +238,7 @@ describe('revue H13 (M12) : la suite d’une annulation suit les réglages', () 
     assert.deepEqual(suiteAnnulation(defauts, M, null), { annulation: 'service', remboursement: 'personne' });
     // Réglage illisible (effective null) : comme l'exécuteur (position null = coupé), le remboursement est dit coupé.
     assert.deepEqual(suiteAnnulation({ geste_remboursement: { effective: null } }, M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
-    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto' }), M, '2026-04').annulation, 'personne', 'automatique sans preuve : une personne annule');
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto' }), M, '2026-04').annulation, 'service', 'automatique sans preuve : la fiche attend un clic, puis le service annule');
     assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04').annulation, 'service');
     assert.deepEqual(suiteAnnulation(lu({ geste_remboursement: 'coupe', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
   });
@@ -252,7 +252,7 @@ describe('revue H13 (M12) : la suite d’une annulation suit les réglages', () 
     assert.equal(suiteAnnulation(auto, M, '2026-04').remboursement, 'service_seul');
     assert.equal(suiteAnnulation({ ...auto, ...lu({ preuve_refundcreate: 'non' }) }, M, '2026-04').remboursement, 'service_au_clic', 'automatique sans preuve : jamais seul, attend le clic');
     assert.equal(suiteAnnulation({ ...auto, ...lu({ preuve_refundcreate: 'non' }) }, { ...M, actif: false }, '2026-04').remboursement, 'personne', 'automatique sans preuve, envois coupés');
-    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'personne');
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'service');
   });
 });
 
@@ -268,6 +268,18 @@ describe('réponse montrée sur la fiche', () => {
     assert.deepEqual(reponseDeFiche(auto), { code: 'T54', quand: 'clic' });
     assert.equal(reponseDeFiche({ ...auto, confirmePar: 'myriam@exemple.test' }), null);
     assert.equal(reponseDeFiche({ ...auto, etape: 'attente_constat_f6' as const }), null);
+    assert.deepEqual(reponseDeFiche({ ...g, type: 'retour', voie: 'ticket_f9' }), { code: 'T180', quand: 'clic' });
+    assert.deepEqual(reponseDeFiche({ ...g, type: 'tva', voie: 'orderupdate' }), { code: 'T170', quand: 'clic' });
+  });
+  it('toute fiche qui annonce « la réponse prête ci-dessous » la montre vraiment', async () => {
+    const { GESTE } = await import('./vocabulaire-equipe.ts');
+    for (const [voie, type] of [['ticket_f6', 'annulation'], ['ticket_f9', 'retour'], ['orderupdate', 'tva'], ['ordercreate', 'renvoi']] as const) {
+      if (!GESTE.etapes[voie].some((e) => e.includes('ci-dessous'))) continue;
+      const r = reponseDeFiche({ type, voie, etat: 'a_confirmer', constat: null, simule: false });
+      assert.notEqual(r, null, voie);
+      const texte = await rendreReponseGeste(r!, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 1 }]);
+      assert.equal(texte.etat, 'ok', voie);
+    }
   });
   it('rendue depuis le vrai modèle : T54 et T53 avec la commande et le montant ; T58 sans transporteur : dit, jamais inventé', async () => {
     const t54 = await rendreReponseGeste({ code: 'T54', quand: 'clic' }, '#15432', sourceFichiers);
@@ -284,9 +296,9 @@ describe('H13, fin : renvoi à l’écran', () => {
   it('T47 rendue en entier avant le clic depuis le vrai modèle : articles en phrase fixe, n° du renvoi dit à venir ; sans lignes : illisible (aucun clic « texte vu » sur un texte absent)', async () => {
     const un = await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 1 }]);
     assert.equal(un.etat, 'ok');
-    assert.ok(un.etat === 'ok' && un.texte.includes('le produit commandé') && un.texte.includes(NUMERO_RENVOI_A_VENIR), un.etat === 'ok' ? un.texte : '');
+    assert.ok(un.etat === 'ok' && un.texte.includes('pour votre produit.') && un.texte.includes(NUMERO_RENVOI_A_VENIR), un.etat === 'ok' ? un.texte : '');
     const deux = await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 2 }]);
-    assert.ok(deux.etat === 'ok' && deux.texte.includes('les produits commandés'));
+    assert.ok(deux.etat === 'ok' && deux.texte.includes('pour vos produits.'));
     assert.equal((await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers)).etat, 'illisible');
   });
   // Lot V2 (D-V2) : le renvoi préparé par le service répond par T64, jamais T47 : la fiche montre le texte qui partira (clic = texte vu), à confirmer ou née automatique.

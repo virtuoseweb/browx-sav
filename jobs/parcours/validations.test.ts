@@ -64,7 +64,7 @@ const envoisDu = async (h: BaseHarnais, fil: string) => [...await h.sql`select c
 
 // Lot V2 (D-V2) : P3-T64, un manque prouvé par les lignes. Futurlog : deux unités commandées, une seule dans le colis ; R10 lu et faux (aucune erreur) ; Shopify :
 // livré (deliveredAt) `livreeJO` jours ouvrés avant le message (null : sans date), pays de livraison `pays`, adresse de la commande identique à celle de l'expéditrice (voie 1) sauf `voie2`.
-interface CasManque { n: number; livreeJO: number | null; pays?: string | null; voie2?: boolean; sixManquants?: boolean; demande?: string }
+interface CasManque { n: number; livreeJO: number | null; pays?: string | null; voie2?: boolean; tropManquants?: boolean; demande?: string }
 function casManque(m: Monde, c: CasManque): Cas {
   const cliente = `t64-${c.n}@exemple.test`;
   const texte = (c.voie2 === true ? `Bonjour, il manque un produit dans ma commande ${c.n}, code postal 75001.` : `Bonjour, il manque un produit dans ma commande ${c.n}.`) + (c.demande === undefined ? '' : ` ${c.demande}`);
@@ -73,8 +73,8 @@ function casManque(m: Monde, c: CasManque): Cas {
     commande: commande(`#${c.n}`, c.voie2 === true ? `autre-${c.n}@exemple.test` : cliente, { livraisonLe: c.livreeJO === null ? null : ilYaJoursOuvres(c.livreeJO), ...(c.pays === undefined ? { pays: 'FR' } : { pays: c.pays }) }),
     expedition: {
       ...expedition(`#${c.n}`, 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS), lignes: true }),
-      // Une unité de PF0001 manque ; `sixManquants` : six codes manquent (au-delà des cinq lignes d'un renvoi, conclureRenvoi les refuse).
-      lignesCommande: c.sixManquants === true ? ['PF0001', 'PF0002', 'PF0003', 'PF0004', 'PF0005', 'PF0006', 'PF0007'].map((codeProduit) => ({ codeProduit, quantite: 1 })) : [{ codeProduit: 'PF0001', quantite: 2 }],
+      // Une unité de PF0001 manque ; `tropManquants` : vingt et un codes manquent (au-delà des vingt lignes d'un renvoi, conclureRenvoi les refuse).
+      lignesCommande: c.tropManquants === true ? Array.from({ length: 22 }, (_, i) => ({ codeProduit: `PF${String(i + 1).padStart(4, '0')}`, quantite: 1 })) : [{ codeProduit: 'PF0001', quantite: 2 }],
     },
   };
   H.boutiqueGestes(m, `#${c.n}`, { expedition: 'FULFILLED' });
@@ -251,8 +251,8 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       }])));
       r.premier = await etat();
       const dossierDe = async (c: Cas) => (await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.fil}`)[0]!.dossier_id as number;
-      r.clic7 = await H.cliquer(h, m, 'preparerRenvoiAction', { dossier: String(await dossierDe(p7)), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku_1: 'PF0001', quantite_1: '1' });
-      r.clic4 = await H.cliquer(h, m, 'preparerRenvoiAction', { dossier: String(await dossierDe(p4)), confirme: 'oui', constat: 'perte_confirmee', sku_1: 'PF0001', quantite_1: '1' });
+      r.clic7 = await H.cliquer(h, m, 'preparerRenvoiAction', { dossier: String(await dossierDe(p7)), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku: 'PF0001', quantite: '1' });
+      r.clic4 = await H.cliquer(h, m, 'preparerRenvoiAction', { dossier: String(await dossierDe(p4)), confirme: 'oui', constat: 'perte_confirmee', sku: 'PF0001', quantite: '1' });
       const merci = 'Merci beaucoup !';
       m.classements.push({ texte: merci, sortie: classement({ intention: 'sans_demande', numero: null, passages: [merci] }) });
       const m5 = m.fils.get(p5.fil)!.messages[0]!;
@@ -306,7 +306,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       assert.deepEqual(r.manquements, []);
     });
     it('P7 A : erreur de préparation, constat d\'une personne : renvoi relu puis créé une fois, T47, puis T48 à l\'expédition du renvoi, geste fait', () => {
-      assert.match(r.clic7 as string, /^\/dossiers\/\d+\?action=renvoi_prepare_auto$/);
+      assert.match(r.clic7 as string, /^ok Le renvoi est préparé : je le crée seul/);
       assert.deepEqual(de('premier')['#39207']!.g, []);
       assert.deepEqual(de('troisieme')['#39207'], { d: ['exception:-:commande_incomplete_r10'], e: ['T47'], g: ['renvoi:confirme:attente_expedition_renvoi:-'], t: [] });
       assert.deepEqual(de('cinquieme')['#39207'], { d: ['exception:-:commande_incomplete_r10'], e: ['T47', 'T48'], g: ['renvoi:fait:-:-'], t: [] });
@@ -336,7 +336,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     // T2 annonce une suite, `ANNONCES_ROUTEUR`), et T48 lève le ticket F1 de la commande (`renvoi_expedie`) et la réclamation de la conversation. L'ancien attendu
     // (F1 resté `cree`) était faux : D-F2 b (auto-futurlog.md) lève les réclamations au départ de T48.
     it('P4b A : perte confirmée constatée, renvoi créé une fois, T47 puis T48 dans le fil du T2, geste fait, F1 levé (renvoi_expedie) et réclamation levée', async () => {
-      assert.match(r.clic4 as string, /^\/dossiers\/\d+\?action=renvoi_prepare_auto$/);
+      assert.match(r.clic4 as string, /^ok Le renvoi est préparé : je le crée seul/);
       assert.equal(appels('creerRenvoi', '#39204'), 1);
       assert.deepEqual(r.annules4, []);
       assert.deepEqual(de('cinquieme')['#39204'], { d: ['flux_1_C:T2:colis_immobile_reclamation'], e: ['T2', 'T47', 'T48'], g: ['renvoi:fait:-:-'], t: ['F1:leve'] });
@@ -503,15 +503,15 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       await H.regler(h, { renvois_max_par_jour: '2', renvois_valeur_max_jour_centimes: 'aucun' });
       const q2 = await monter(39309, { livreeJO: 1 });
       plafonds.valeur_vide = { ...q2, etat: await etatT64(h, q2.c, q2.m) };
-      // Renvoi impossible à préparer (six articles manquent, cinq au plus) : aucune réponse ne part, l'équipe reçoit une exception, jamais un silence.
+      // Renvoi impossible à préparer (vingt et un articles manquent, vingt au plus) : aucune réponse ne part, l'équipe reçoit une exception, jamais un silence.
       await H.regler(h, { renvois_valeur_max_jour_centimes: '20000' });
-      const q3 = await monter(39310, { livreeJO: 1, sixManquants: true });
+      const q3 = await monter(39310, { livreeJO: 1, tropManquants: true });
       refus.etat = await etatT64(h, q3.c, q3.m);
       refus.visible = (await photo(h)).aTraiter.some((a) => a.filId === q3.c.fil && a.motif === 'geste_renvoi_manque_lignes_invalides');
       refus.p = q3.p;
     });
     const refus: { etat?: Awaited<ReturnType<typeof etatT64>>; visible?: boolean; p?: Phase } = {};
-    it('P3-T64, renvoi impossible à préparer (six articles manquants) : ni geste, ni orderCreate, ni T4, ni T64 ; exception visible à l\'équipe', () => {
+    it('P3-T64, renvoi impossible à préparer (vingt et un articles manquants) : ni geste, ni orderCreate, ni T4, ni T64 ; exception visible à l\'équipe', () => {
       assert.deepEqual(refus.etat, { d: ['flux_3:-:article_manquant_renvoi', 'exception:-:geste_renvoi_manque_lignes_invalides'], e: [], g: [], t: [], creer: 0 });
       assert.equal(refus.visible, true);
       assert.deepEqual(refus.p!.manquements, []);
@@ -791,8 +791,8 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     const avant = await etatF2(m, c, ticket);
     assert.deepEqual([avant.g, avant.creer], [['renvoi:a_confirmer:ordercreate:service_constat_futurlog'], 0]);
     const dossier = (await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.p3.fil}`)[0]!.dossier_id as number;
-    const cible = await H.cliquer(h, m, 'preparerRenvoiAction', { dossier: String(dossier), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku_1: 'PF0001', quantite_1: '1' });
-    assert.equal(cible, `/dossiers/${dossier}?action=renvoi_deja_ouvert`);
+    const cible = await H.cliquer(h, m, 'preparerRenvoiAction', { dossier: String(dossier), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku: 'PF0001', quantite: '1' });
+    assert.match(cible, /^refus Un renvoi ou une autre action est déjà ouvert/);
     assert.deepEqual(await etatF2(m, c, ticket), avant);
     assert.deepEqual(c.p.manquements, []);
   });

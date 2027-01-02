@@ -29,6 +29,8 @@ node --env-file=/Users/simonberos/Developer/browx-sav/.env scripts/ameliorer/rel
 
 Code 0 : nouveaux cas (marqués `*`), conversations dans `$AMELIORER_DOSSIER/cas.txt`. Code 2 : aucun nouveau cas, s'arrêter et le dire en une ligne. Code 3 : passage en cours ou en échec ; attendre dix minutes, réessayer une fois, puis s'arrêter en disant lequel. `IDS=815,825` limite aux demandes données.
 
+Le relevé montre aussi les réponses de l'IA envoyées depuis 48 heures qui annoncent une suite sans ticket ni geste derrière (`$AMELIORER_DOSSIER/reponses.txt`). Les lire comme la cliente les lirait, et vérifier l'état de la commande dans `observations_colis` : une réponse creuse, fausse ou répétée est un cas, même si la demande n'attend plus l'équipe.
+
 « flux suspendus » dans la sortie : le dire en premier. Un flux suspendu explique à lui seul des demandes laissées à l'équipe, et sa réouverture appartient à Simon.
 
 ### 2. Trouver la cause
@@ -95,7 +97,7 @@ Puis la répétition : vraies conversations, vraie IA, aucun envoi.
 REPETITION_HOTE=<hôte de la copie> RESET=oui DEPUIS=<début du dernier passage, ISO> PASSAGES=3 SORTIE=$AMELIORER_DOSSIER/repetition.txt node --env-file=/Users/simonberos/Developer/browx-sav/.env scripts/ameliorer/repetition.ts
 ```
 
-Pour une seule conversation, ajouter `FIL=<id Gmail>` (sans `PASSAGES`) : une minute au lieu de dix.
+Pour une seule conversation, ajouter `FIL=<id Gmail>` (sans `PASSAGES`) : une minute au lieu de dix. Si le service y a déjà répondu, ajouter `JUSQUA=<date ISO avant cette réponse>` : la copie prendrait notre réponse pour un message de l'équipe.
 
 La copie est une branche Neon du projet de production. Si elle a plus de sept jours, en créer une neuve et garder l'ancienne jusqu'à l'accord de Simon. La répétition rattrape seule les messages reçus depuis la copie.
 

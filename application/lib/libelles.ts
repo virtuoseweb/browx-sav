@@ -290,6 +290,7 @@ const MOTIFS: Record<string, string> = {
   // Livré non reçu
   livre_non_recu_verifications: 'Livré non reçu : vérifications demandées',
   livre_non_recu_suivi_lu: 'Livré non reçu selon le transporteur : vérifications',
+  livree_apres_message: 'Colis livré après son message',
   a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : colis non livrés ou transporteur incertain',
   autre_commande_probable: 'Livré non reçu, commande pas encore expédiée',
   etat_en_retard_possible: 'Livré non reçu, colis encore en transit',
@@ -391,6 +392,7 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     geste_ticket_refuse: 'Futurlog a refusé la demande : à vous', geste_ticket_ambigu: 'Futurlog sans réponse sûre : vérifiez dans MyFuturLog',
     geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
     geste_trop_tard: 'Trop tard chez Futurlog : à vous',
+    geste_annulation_a_confirmer: 'Annulation automatique arrêtée : à confirmer',
     // Relances Futurlog (décision de Brow.X du 2026-11-30, jobs/actions.ts relancerFuturlog).
     relance_futurlog_ambigue: 'Relance Futurlog sans réponse sûre : vérifiez dans MyFuturLog', relance_futurlog_refusee: 'Futurlog a refusé la relance : à vous',
     relance_futurlog_sans_reponse: 'Réclamation sans réponse après les relances : à vous', relance_futurlog_rendu_impossible: 'Relance Futurlog impossible à préparer : à vous',
@@ -480,6 +482,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
   // Lot 5 (2026-11-16) : réponse d'attente partie (MESSAGES_ATTENTE, T15, T18 depuis le lot 6), la demande revient à l'équipe (jobs/actions.ts, exceptionAttente).
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée, suite à l\'équipe',
+  ticket_service_impossible: 'Ticket Futurlog annoncé à la cliente, non créé par le service',
   // Lot A2 (store/enquetes.ts rattacherMailFuturlog) : e-mail de Futurlog sur une réclamation, hors accusé de réception, à lire par une personne.
   mail_futurlog_a_lire: 'Réponse de Futurlog à lire',
   // Lot B (store/suivi-reclamation.ts) : colis relu livré pendant une réclamation F1, position `equipe` de `suivi_reclamation_livre`.

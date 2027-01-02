@@ -6,7 +6,7 @@
 // Message : From = boîte SAV, To = le demandeur relu dans le fil (destinataireDe), Message-ID choisi par nous (C16), In-Reply-To et
 // References sur le Message-ID du dernier message client, objet « Re: <objet> », threadId, pièces du modèle, aucune bannière de test.
 import { randomUUID } from 'node:crypto';
-import { CRLF, base64Lignes, encoderEntete, nomSur, objetDeReponse } from './gmail-brouillons.ts';
+import { CRLF, MIME_JSON_MAX, base64Lignes, corpsEnDeuxParties, encoderEntete, nomSur, objetDeReponse } from './gmail-brouillons.ts';
 import type { PieceBrouillon } from './gmail-brouillons.ts';
 import { ADRESSE, destinataireDe, nouveauMessageId } from './gmail-adresses.ts';
 import { ErreurGmail, codeErreur, retryAfterBrutMs } from './gmail.ts';
@@ -14,6 +14,7 @@ import { porteUnMarqueur } from '../core/a-personnaliser.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const API_FICHIERS = 'https://gmail.googleapis.com/upload/gmail/v1/users/me'; // gros messages : MIME_JSON_MAX
 
 // Aides pures partagées avec l'application (envoi manuel) : déplacées dans ./gmail-adresses.ts, qui n'écrit rien ; réexportées ici.
 export { destinataireDe, nouveauMessageId };
@@ -89,14 +90,15 @@ const AMBIGU = (message: string, statut = 0): ErreurGmail => new ErreurGmail(sta
 // l'appelant) : ErreurGmail au code de Google, avec son Retry-After (`attenteMs`). Un 429 ou une limite de débit n'a rien envoyé : l'appelant
 // peut réessayer (jobs/actions.ts) ; ce module ne réessaie jamais.
 async function poster(c: ConfigEnvoi, mime: string, filId?: string): Promise<{ id: string; threadId: string | null }> {
-  const raw = Buffer.from(mime, 'utf8').toString('base64url');
+  const fil = filId === undefined ? {} : { threadId: filId };
+  const lourd = Buffer.byteLength(mime) > MIME_JSON_MAX ? corpsEnDeuxParties(fil, mime) : null;
   const f = c.fetch ?? globalThis.fetch;
   let res: Response;
   try {
-    res = await f(`${API}/messages/send`, {
+    res = await f(lourd === null ? `${API}/messages/send` : `${API_FICHIERS}/messages/send?uploadType=multipart`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${c.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(filId === undefined ? { raw } : { raw, threadId: filId }),
+      headers: { authorization: `Bearer ${c.token}`, 'content-type': lourd?.type ?? 'application/json' },
+      body: lourd?.octets ?? JSON.stringify({ raw: Buffer.from(mime, 'utf8').toString('base64url'), ...fil }),
     });
   } catch {
     throw AMBIGU('réseau coupé, issue inconnue');
@@ -247,7 +249,8 @@ export async function envoyerAuto(c: ConfigEnvoi, d: CourrierAuto): Promise<{ id
 const normaliser = (id: string): string => id.trim().toLowerCase();
 
 // Relecture : le message du fil qui porte notre Message-ID (réconciliation d'une issue ambiguë), hors brouillon ; null sinon.
-// Gmail peut ne pas garder le Message-ID choisi (routage §10 question 16, non vérifiée) : un message absent ne prouve pas l'absence d'envoi.
+// Gmail remplace le Message-ID choisi (routage §10 question 16, vérifié le 2026-12-30 : 58 envois sur 58) : un message absent ne prouve pas l'absence d'envoi, une issue ambiguë reste à
+// l'équipe et rien n'est renvoyé.
 export function trouverEnvoi(fil: FilGmail, messageId: string): MessageGmail | null {
   const voulu = normaliser(messageId);
   return fil.messages.find((m) => !m.labelIds.includes('DRAFT') && normaliser(m.entetes['message-id'] ?? '') === voulu) ?? null;

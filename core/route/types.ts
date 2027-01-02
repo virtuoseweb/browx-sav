@@ -381,6 +381,9 @@ export interface CommandeLue {
   etat: number; // état minimal des colis : 1, 25, 30, 40, 55, 60, 70, 90 ; 6 = annulée
   etatsColis: number[];
   carrierCode: string | null;
+  // RELAIS-AVANT-COLISAGE-1225 : mode de livraison Shopify « Mondial Relay ». Futurlog ne donne le transporteur qu'une fois le colis fermé (carrierCode null avant) : le
+  // service ne reconnaissait un point relais que quand il était trop tard pour le changer (demande 882).
+  livraisonRelais?: boolean;
   colise: boolean;
   ageColisageMinJO: number | null; // âge minimal (jours ouvrés), depuis le premier passage qui l'a vue colisée
   ageColisageMaxJO: number | null; // âge maximal possible
@@ -421,6 +424,9 @@ export interface CommandeLue {
   // observations_colis.etat_avant_vu_le) ; null si non livrée, illisible ou sans borne sûre. Jamais lus par le routeur avant le lot V2.
   manque?: { sku: string; quantite: number }[] | null;
   livreeLe?: string | null;
+  // LIVREE-APRES-1225 : instant (ISO) où la livraison est connue : Shopify deliveredAt, sinon première vue de l'état livré après une vue non livrée (Futurlog).
+  // null ou absent : inconnu (déjà livrée à la première vue, renvoi). Sert à savoir si la cliente a écrit AVANT la livraison (core/livraison.ts ecritAvantLivraison).
+  livreeConnueLe?: string | null;
   lignes: string[] | null; // OrderLines (libellés) ; null = non lues
   // RENVOI-PROPOSE-1219 : lignes Shopify (titre du produit, SKU, quantité commandée) ; lues par la préparation simulée d'un renvoi seule (core/preparation.ts),
   // jamais par le routeur. Absent : non lues ; null : plus de 50 lignes ou illisibles.

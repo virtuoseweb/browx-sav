@@ -3,11 +3,13 @@
 // recherche dans le titre et le texte. Un clic sur une ligne montre le texte entier à côté (Brow.X, 2026-12-19 : « on ne peut pas voir et choisir
 // un message type avant de l'insérer ») ; seul « Insérer ce texte » le pose dans le champ (geste du parent). Rien n'est envoyé.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { chercherReponses, extrait, morceaux } from '../lib/chercher-reponse.ts';
 import { insecables } from '../lib/typographie.ts';
 
-export interface ElementListe { cle: string; rubrique: string; titre: string; apercu: string; texte: string; aCompleter?: boolean; alerte?: string }
+// Mots trouvés par la recherche, surlignés.
+const Surligne = ({ texte, q }: { texte: string; q: string }) => <>{morceaux(texte, q).map((m, i) => (m.trouve ? <mark key={i} className="lm-trouve">{m.t}</mark> : m.t))}</>;
 
-const plier = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export interface ElementListe { cle: string; rubrique: string; titre: string; apercu: string; texte: string; aCompleter?: boolean; alerte?: string }
 
 export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, onChoisir, remplace = 'Remplace le texte du champ.' }: {
   libelle: string; chercher: string; aucune: string; aCompleter: string; elements: readonly ElementListe[]; onChoisir: (cle: string) => void; remplace?: string;
@@ -26,15 +28,13 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
     document.addEventListener('mousedown', clic);
     return () => document.removeEventListener('mousedown', clic);
   }, [ouvert]);
-  const mots = plier(q).split(/\s+/).filter((m) => m !== '');
-  const vus = useMemo(() => elements.filter((e) => {
-    const t = plier(`${e.titre} ${e.rubrique} ${e.apercu}`);
-    return mots.every((m) => t.includes(m));
-  }), [elements, mots.join(' ')]);
-  const ordre = [...new Set(elements.map((e) => e.rubrique))];
+  const vus = useMemo(() => chercherReponses(elements, q), [elements, q]);
+  // Sans recherche, l'ordre des rubriques du catalogue ; pendant une recherche, la rubrique de la meilleure réponse d'abord.
+  const ordre = [...new Set((q.trim() === '' ? elements : vus).map((e) => e.rubrique))];
   const rubriques = ordre.filter((r) => vus.some((e) => e.rubrique === r));
   const choisir = (cle: string) => { onChoisir(cle); setOuvert(false); setQ(''); setVu(null); };
-  const montre = vus.find((e) => e.cle === vu) ?? null;
+  // Une recherche montre tout de suite le texte du premier résultat (Brow.X, 2026-12-28 : « on perd du temps ») ; sans recherche, rien avant un choix.
+  const montre = vus.find((e) => e.cle === vu) ?? (q.trim() === '' ? null : vus.find((e) => e.rubrique === rubriques[0])) ?? null;
   // Clavier (lot UI 10) : depuis la recherche, ↓ et ↑ montrent la réponse suivante ou précédente dans l'ordre affiché ; Entrée montre la première,
   // puis insère celle qui est montrée. Rien ne s'insère sans qu'on ait vu son texte.
   const affiches = rubriques.flatMap((r) => vus.filter((e) => e.rubrique === r));
@@ -43,6 +43,8 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
     boite.current?.querySelector(`[data-choix-modele="${CSS.escape(cle)}"]`)?.scrollIntoView({ block: 'nearest' });
   };
   const clavier = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // La liste est dans le formulaire « Répondre » : Entrée ici n'envoie jamais la réponse, même sans résultat.
+    if (e.key === 'Enter') e.preventDefault();
     if (affiches.length === 0) return;
     const i = affiches.findIndex((x) => x.cle === montre?.cle);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -50,7 +52,6 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
       const j = i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : affiches.length - 1)) % affiches.length;
       montrer(affiches[j]!.cle);
     } else if (e.key === 'Enter') {
-      e.preventDefault();
       if (montre !== null) choisir(montre.cle);
       else montrer(affiches[0]!.cle);
     }
@@ -62,7 +63,7 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
       </button>
       {ouvert && (
         <div className="lm-panneau carte" id={`${id}-liste`}>
-          <input ref={champ} type="search" className="champ" placeholder={chercher} aria-label={chercher} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={clavier} data-chercher-modele />
+          <input ref={champ} type="search" className="champ" placeholder={chercher} aria-label={chercher} value={q} onChange={(e) => { setQ(e.target.value); setVu(null); }} onKeyDown={clavier} data-chercher-modele />
           <div className="lm-corps">
             <div className="lm-defile">
               {vus.length === 0 && <p className="secondaire marge-nulle">{aucune}</p>}
@@ -72,9 +73,9 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
                   <ul className="lm-liste">
                     {vus.filter((e) => e.rubrique === r).map((e) => (
                       <li key={e.cle}>
-                        <button type="button" className="lm-choix" aria-pressed={e.cle === vu} onClick={() => setVu(e.cle)} onDoubleClick={() => choisir(e.cle)} data-choix-modele={e.cle}>
-                          <span className="lm-titre">{e.titre}{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
-                          <span className="caption secondaire lm-apercu">{e.apercu}</span>
+                        <button type="button" className="lm-choix" aria-pressed={e.cle === montre?.cle} onClick={() => setVu(e.cle)} onDoubleClick={() => choisir(e.cle)} data-choix-modele={e.cle}>
+                          <span className="lm-titre"><span><Surligne texte={e.titre} q={q} /></span>{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
+                          <span className="caption secondaire lm-apercu"><Surligne texte={(q.trim() === '' ? null : extrait(e.texte, q)) ?? e.apercu} q={q} /></span>
                         </button>
                       </li>
                     ))}
@@ -87,7 +88,7 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
                 <>
                   <p className="fort marge-nulle">{montre.titre}</p>
                   {montre.alerte !== undefined && <p className="marge-nulle"><span className="marqueur etat-echec">{montre.alerte}</span></p>}
-                  <div className="lm-texte">{insecables(montre.texte)}</div>
+                  <div className="lm-texte"><Surligne texte={insecables(montre.texte)} q={q} /></div>
                   <div className="rangee lm-actions">
                     <button type="button" className="bouton bouton-principal" onClick={() => choisir(montre.cle)} data-inserer-modele>Insérer ce texte</button>
                     <span className="caption secondaire">{remplace}</span>

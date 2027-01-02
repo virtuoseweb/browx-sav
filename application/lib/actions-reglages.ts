@@ -118,7 +118,8 @@ function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string,
     case 'auto_envoi_coupe': case 'auto_mode': case 'auto_disjoncteur': return action === 'reponse_base' ? 'Automatique demandé, mais rien ne part seul pour l’instant.'
       : 'Automatique demandé, mais rien ne part seul pour l’instant : les fiches attendent votre clic.';
     case 'auto_version_api': return 'Automatique demandé ; pour l’instant, les remboursements attendent votre validation, puis vous les faites dans Shopify.';
-    case 'auto_sans_preuve': return action === 'renvoi'
+    case 'auto_sans_preuve': if (action === 'annulation') return 'Automatique dès qu’une première annulation aura réussi avec votre clic ; d’ici là, chacune attend votre clic.';
+      return action === 'renvoi'
       ? 'Automatique demandé ; tant que Simon n’a pas fait le premier essai, vous créez le renvoi dans Shopify et donnez son numéro.'
       : 'Automatique demandé ; tant que Simon n’a pas fait le premier essai, les remboursements attendent votre validation.';
     case 'auto_sans_plafond_ia': return 'Automatique demandé, mais la limite de dépense du mois n’est pas fixée ou elle est atteinte : la réponse d’attente part comme avant.';
@@ -183,6 +184,7 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     disjoncteurOuvert: (base ? v('disjoncteur_question_produit') : v(CLE_DISJONCTEUR_GESTES)) === 'ouvert',
     plafondJour: remb ? plafondRembDe(v(CLE_PLAFOND_JOUR[action])) : plafondDe(v(CLE_PLAFOND_JOUR[action])),
     ...(remb ? { plafondUnite: plafondRembDe(v(CLE_PLAFOND_UNITE)), preuve: v(CLES_PREUVES.refundcreate) === 'oui', versionApiPermise: versionApiPermise(faits.versionApi?.valeur ?? null), perimetre: per } : {}),
+    ...(action === 'annulation' ? { preuve: v(CLES_PREUVES.ordercancel) === 'oui' } : {}),
     ...(constatLuOuvert ? { constatLu: true } : {}),
     ...(renvoi ? { preuve: v(CLES_PREUVES.ordercreate) === 'oui', plafondsRenvoiComplets: CLES_PLAFONDS_RENVOI.every((k) => plafondDe(v(k)) !== null), plafondsRenvoiManquants: manquants } : {}),
     ...(base && pb !== null ? { plafondsBase: pb, plafondIa: faits.plafondIa ?? null, appelsBaseJour: faits.appelsBaseDuJour ?? 0 } : {}),

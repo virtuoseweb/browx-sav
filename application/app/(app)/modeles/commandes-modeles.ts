@@ -7,7 +7,7 @@ import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
 import { retourCanvas } from '../../../lib/canvas.ts';
-import { controleTexte, estCodeEquipe, marqueursDuTexte, messageRefus, recollerTexte, refusTexteEquipe, remplirMarqueurs, valeurRefusee } from '../../../lib/modeles.ts';
+import { avecSignature, controleTexte, estCodeEquipe, marqueursDuTexte, messageRefus, recollerTexte, refusTexteEquipe, remplirMarqueurs, valeurRefusee } from '../../../lib/modeles.ts';
 import { ErreurModele, VARIABLES_PERMISES, empreinteModele, estCodeModele, marqueursDe, rendreExemple, texteEnvoye, validerModele } from '../../../../core/modeles.ts';
 import type { CodeModele } from '../../../../core/modeles.ts';
 import { RefusModele, contenuActif, enregistrerModele, revenirAuFichier, revenirAVersion, validationUtile, validerTexteEnVigueur } from '../../../../store/modeles.ts';
@@ -147,7 +147,7 @@ function texteSaisi(code: keyof typeof VARIABLES_PERMISES, f: FormData): { refus
     const c = controlerValeur(nom, v);
     if ('refus' in c) return { refus: refusTexteEquipe(c.refus === 'valeur_lien' || c.refus === 'valeur_longue' || c.refus === 'valeur_adresse' ? c.refus : 'valeur_forme', null, permises) };
   }
-  const corps = remplirMarqueurs(brut, saisies);
+  const corps = avecSignature(remplirMarqueurs(brut, saisies));
   // Le parseur accepte un gabarit vide : un texte vide n'est jamais une réponse.
   if (corps.trim() === '') return { refus: refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', permises) };
   const controle = controleTexte(code, corps);

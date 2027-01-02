@@ -248,8 +248,10 @@ export async function lireFils(env: Env, filIds: string[], o: Options & { garde?
   const maintenant = Date.now();
   // Fil supprimé dans Gmail (reprise abandonnée, 404) : jamais redemandé ; dit « supprimée dans Gmail » (ConversationLue), sans nouvel essai.
   const supprimes = g === undefined ? new Set<string>() : await filsAbandonnes(g.db, lus.filter((id) => !gardes.has(id)));
-  const aLire = (o.forcer === true ? lus : lus.filter((id) => !gardes.has(id))).filter((id) => !supprimes.has(id));
-  const perimes = o.forcer === true ? [] : lus.filter((id) => { const x = gardes.get(id); return x !== undefined && maintenant - x.luLe.getTime() > FRAICHEUR_FIL_MS; });
+  // ENVOI-VISIBLE-1228 (#19965, « impossible de voir la facture envoyée ») : une réponse partie depuis la lecture gardée ; le fil est relu tout de suite, sans quoi la
+  // page montre jusqu'à dix minutes la conversation sans cette réponse ni sa pièce jointe.
+  const aLire = (o.forcer === true ? lus : lus.filter((id) => gardes.get(id)?.depasse === true || !gardes.has(id))).filter((id) => !supprimes.has(id));
+  const perimes = o.forcer === true ? [] : lus.filter((id) => { const x = gardes.get(id); return x !== undefined && x.depasse !== true && maintenant - x.luLe.getTime() > FRAICHEUR_FIL_MS; });
   const acces = accesGmail(env);
   if (g !== undefined && perimes.length > 0 && acces !== null) {
     const relire = async () => {

@@ -52,7 +52,8 @@ export async function relirePieces(choisies: readonly PieceChoisie[], outils: Pi
   return lues;
 }
 
-export async function envoyerTicketsManuels(db: Db, outils: OutilsTicketsManuels | null, journal: (l: string) => void = console.log): Promise<Record<string, number>> {
+export async function envoyerTicketsManuels(db: Db, outils: OutilsTicketsManuels | null, journal: (l: string) => void = console.log,
+  nonParti?: (t: { id: number; auteur: string }) => Promise<void>): Promise<Record<string, number>> { // `nonParti` : refus ou issue inconnue
   const comptes: Record<string, number> = {};
   const compter = (k: string, n = 1): void => { comptes[k] = (comptes[k] ?? 0) + n; };
   let r;
@@ -73,6 +74,7 @@ export async function envoyerTicketsManuels(db: Db, outils: OutilsTicketsManuels
       await issueTicketManuel(db, t.id, { statut: 'echec', detail: `piece:${pieces.raison}` });
       compter('tickets_manuels_piece_refusee');
       journal(`ticket manuel ${t.id} : pièce non jointe (${pieces.raison}), rien n'est parti`);
+      await nonParti?.(t);
       continue;
     }
     if (pieces.length > 0) compter('tickets_manuels_pieces', pieces.length);
@@ -91,6 +93,7 @@ export async function envoyerTicketsManuels(db: Db, outils: OutilsTicketsManuels
       await issueTicketManuel(db, t.id, { statut: sur ? 'echec' : 'ambigu', detail: `${sur ? 'refus' : 'ambigu'}:${code}` });
       compter(sur ? 'tickets_manuels_echec' : 'tickets_manuels_ambigu');
       journal(`ticket manuel ${t.id} : ${sur ? 'refusé par Futurlog' : 'issue inconnue, jamais rejoué'} (${code})`);
+      await nonParti?.(t);
     }
   }
   return comptes;

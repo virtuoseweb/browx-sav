@@ -22,7 +22,7 @@ Next dans `application/` (non déployée tant que Simon n'a pas créé le projet
 ## Cible : autonomie de bout en bout (décision de Simon, 2026-10-24)
 
 Le service final traite les cas courants sans validation humaine : ticket Futurlog par API, réponse client,
-une relance unique de la cliente (H7) ; relance des réclamations Futurlog tous les 4 jours sans réponse (décision de Brow.X du 2026-11-30, qui remplace H10 c). La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
+une relance unique de la cliente (H7) ; relance de TOUS les tickets Futurlog sans nouvelle depuis 5 jours, délai réglable par l'équipe (Simon, 2026-12-25, `RELANCE-PORTAIL-1225` ; avant : 4 jours et tickets du service seuls). La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
 modèles fixes, seuil de confiance, limites de débit, interrupteur d'arrêt, journal, file d'exceptions pour les cas hors périmètre.
 Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant), pas par relecture de chaque action.
 
@@ -151,11 +151,20 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   trois jours revient à l'équipe, réponse préparée (`spam_ancien`).
   Amendé le 2026-12-23 (Simon : « pourquoi le système lui-même n'utilise pas les documents […] et vérifier qu'il soit complété avant de faire les actions, je veux plus d'autonomie », `DOCUMENTS-IA-1223`) :
   colis livré non reçu ou erreur de produit : le CODE joint à la réponse de la voie C l'attestation ou les justificatifs (jamais choisis par l'IA) ; le document rendu est lu ; incomplet, une seule nouvelle demande ;
-  attestation remplie, signée, datée, nom ou n° concordant, message qui ne dit rien d'autre (`core/accompagnement.ts`) : la réclamation F3 s'ouvre sans clic, jamais si la commande a déjà eu un ticket Futurlog. F2 (SKU, quantités) garde le clic de l'équipe (`docs/decisions-delegation.md`).
+  attestation remplie, signée, datée, nom ou n° concordant, message qui ne dit rien d'autre (`core/accompagnement.ts`) : la réclamation F3 s'ouvre sans clic, jamais si la commande a déjà eu un ticket Futurlog. F2 : amendé le 2026-12-25 (`PREUVES-FUTURLOG-1225`) : photo du produit lue et erreur ou casse dite par la cliente, le service ouvre le ticket sans clic, à texte fixe (ni SKU ni quantité devinés) ; le modèle F2 rempli garde le clic de l'équipe (`docs/decisions-delegation.md`).
   Précisé le 2026-12-23 au soir (`QUESTION-EN-PLUS-1223`, `FICHIER-NON-RECU-1223`) : une question que l'attestation ne traite pas revient à l'équipe avec l'envoi ; une vidéo n'est jamais dite reçue, un lien de partage est ouvert par une personne.
   Amendé le 2026-12-25 (Simon : « valider la demande de remboursement comme sur Shopify, et le faire devrait entraîner un e-mail automatique », `REMBOURSER-ET-PREVENIR-1225` ; remplace « Aucun texte à la cliente » de
   `REMBOURSEMENT-EQUIPE-1219`) : au clic d'une personne, le service rembourse la somme saisie puis envoie l'e-mail qu'elle a vu, une fois le remboursement relu au même montant, jamais avant ; « À vous de répondre » = la
   cliente attend, un geste restant est dans « À confirmer » avec sa réponse type (`A-CONFIRMER-1225`, `REPONSES-GESTES-1225`, `docs/decisions-delegation.md`).
+  Amendé le 2026-12-25 (Simon : « ouvre now », `SPAM-REPOND-1225`) : un message sorti du spam suit la chaîne ordinaire (remplace « après trois jours, à l'équipe »), avec une excuse du code au-delà de trois jours ;
+  `suite_envoi = envoi` (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-25 (Simon : « Oui, pour l'état seul », `ETAT-SANS-NUMERO-1225`, amende l'arbitrage 9) : sans numéro écrit, la seule commande d'une adresse authentifiée donne son état et son lien, jamais une action
+  (`core/commande-seule.ts`) ; `geste_renvoi` et `geste_adresse` « à confirmer » (`GESTES-OUVERTS-1225`).
+  Précisé le 2026-12-25 (`LIVREE-APRES-1225`, dossier 868) : un message écrit avant la livraison du colis ne reçoit jamais d'attestation de non-réception, mais l'état du jour (`core/livraison.ts`).
+  Amendé le 2026-12-25 (Simon : « il doit s'arrêter si la demande est satisfaite » ; « un remerciement ne signifie pas que le dossier est clos, c'est à juger et à nuancer », `CLOTURE-SATISFAITE-1225`) : une demande finie
+  se ferme seule après relecture de tout le fil par l'IA, jamais sur un merci ou un silence seuls, jamais avec un engagement ou un geste en cours (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-25 (Simon : « il faut que tu fasses les tickets sans avoir besoin d'accord », `TICKET-SERVICE-1225`) : avec sa réponse, le service ouvre seul le ticket Futurlog que les faits prouvent (capture du point
+  relais reçue avant la fermeture du colis, colis immobile), jamais un second par commande ; une démarche n'est annoncée que si elle part ; jamais deux messages d'attente de suite (`docs/decisions-delegation.md`).
 
 ## Secrets
 
@@ -189,3 +198,4 @@ Une leçon nouvelle tient ici en une ligne (20 au plus) ; la retirer dès qu'un 
 - Tests sur base : base jetable migrée (`store/migrer.ts`) et `--test-concurrency=1`, sinon interblocages (40P01) ; 92 suites échouaient déjà à HEAD le 2026-12-15 : juger une modification par comparaison avec HEAD sur base neuve.
 - Gmail : le quota « Units per minute » renvoie des erreurs qu'une sonde peut décoder comme messages ; réessayer et compter les échecs avant de conclure.
 - Futurlog : `GetShipments` sur 60 jours grossit avec le volume (47 s le 2026-11-30, 3 748 lignes) ; un passage en échec `Error:reseau` sans décision se diagnostique en mesurant la durée de cet appel, pas en relançant.
+- Gmail remplace toujours le Message-ID que nous choisissons (58 envois sur 58, 2026-12-30) : reconnaître un de nos messages par `gmail_message_id`, jamais par cet en-tête ; le faux Gmail des parcours, lui, le garde.

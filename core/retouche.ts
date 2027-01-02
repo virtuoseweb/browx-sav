@@ -16,6 +16,8 @@ import { DelaiDepasse, MODELE_ENQUETE, borne } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
 import type { UsageFacture } from './prix-claude.ts';
 
+export { FICHES_RETOUCHE_MAX, fichesProches } from './base-validee.ts';
+
 export const MODELE_RETOUCHE = MODELE_ENQUETE;
 export const MAX_TOKENS_RETOUCHE = 4000;
 export const TEXTE_RETOUCHE_MAX = 5000; // comme le champ Répondre
@@ -131,24 +133,6 @@ export function retirerAttente(texte: string, consigne: string): string {
   const sortie = lignes.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   // Rien d'autre que la salutation : le texte entier reste, la personne le corrige.
   return sortie.split('\n').filter((l) => l.trim() !== '').length <= 1 ? texte : sortie;
-}
-
-// Fiches proches de la consigne et du message de la cliente : mots de quatre lettres et plus en commun, les plus proches d'abord. Aucune : aucune fiche envoyée.
-export const FICHES_RETOUCHE_MAX = 12;
-const MOTS_VIDES = new Set(['bonjour', 'merci', 'votre', 'vous', 'nous', 'avec', 'pour', 'dans', 'cette', 'elle', 'dites', 'dire', 'mais', 'plus', 'tout', 'sont', 'etre', 'avoir', 'fait', 'faire', 'bien', 'leur', 'notre', 'sera', 'peut', 'quand', 'comme', 'cordialement', 'brow', 'commande', 'message', 'reponse', 'produit', 'produits', 'faut', 'etes', 'avez', 'suis', 'elles', 'aussi', 'alors', 'donc']);
-const motsUtiles = (t: string): string[] => (t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((m) => !MOTS_VIDES.has(m)).map((m) => m.replace(/(?:es|s|x)$/, ''));
-export function fichesProches<F extends { question: string; reponse: string; sujet: string; produitTitre: string | null }>(fiches: readonly F[], consigne: string, message: string, max = FICHES_RETOUCHE_MAX): F[] {
-  const deConsigne = new Set(motsUtiles(consigne));
-  const duMessage = new Set(motsUtiles(message));
-  if (deConsigne.size === 0 && duMessage.size === 0) return [];
-  return fiches.map((f, rang) => {
-    const titre = new Set(motsUtiles(`${f.question} ${f.sujet} ${f.produitTitre ?? ''}`));
-    const corps = new Set(motsUtiles(f.reponse));
-    let note = 0;
-    for (const m of deConsigne) note += titre.has(m) ? 6 : corps.has(m) ? 2 : 0;
-    for (const m of duMessage) note += titre.has(m) ? 2 : corps.has(m) ? 0.5 : 0;
-    return { f, note, rang };
-  }).filter((x) => x.note >= 2).sort((a, b) => b.note - a.note || a.rang - b.rang).slice(0, max).map((x) => x.f);
 }
 
 // --- Appel ---

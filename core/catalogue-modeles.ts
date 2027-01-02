@@ -856,9 +856,17 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Commande annulée par une personne, dans Shopify et chez Futurlog", "Aucun montant ni remboursement annoncé comme fait : « Remboursement effectué » le confirme ensuite", "Envoi par une personne de l’équipe"],
     statut: "feu_vert", manques: ["aucun chemin automatique : envoi par une personne de l’équipe seulement", "texte à relire par Brow.X"], feuVertEquipe: true, etapeApres: "attente_feu_vert", attenteDe: "equipe",
   },
+  // --- PRODUIT-MANQUANT-1228 : texte de Brow.X, envoyé par le service à la place de T4 quand un article manque (core/modeles.ts rendreArticleManquant). ---
+  {
+    code: "T200", nomRegistre: "ARTICLE_MANQUANT_JUSTIFICATIFS", nom: "Article manquant : photos et attestation demandées", famille: "reclamation", role: "question", fichier: "client-article-manquant-justificatifs.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Les deux lectures disent « erreur de préparation », article manquant", "Conditions de T4 : commande reconnue, colis entre les mains de la cliente, aucun document déjà demandé", "Attestation de non-détention jointe par le code"],
+    statut: "feu_vert", manques: [], feuVertEquipe: true, etapeApres: "attente_pieces", attenteDe: "cliente",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, F9 (F9-TICKET-RETOUR-1202), T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
 // (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
-export const CODES_NOUVEAUX = ["T23", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "F9", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143", "T190", "T191", "T192", "T193", "T194", "T196", "T197", "T198", "T199"] as const;
+export const CODES_NOUVEAUX = ["T23", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "F9", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143", "T190", "T191", "T192", "T193", "T194", "T196", "T197", "T198", "T199", "T200"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

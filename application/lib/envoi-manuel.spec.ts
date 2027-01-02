@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
-import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
+import { LIGNE_MANUEL, empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { hacherDemandeur, resumerEnvoisDuFil } from '../../store/db.ts';
 import { SIGNATURE_EQUIPE, TEXTE_PREREMPLI } from './libelles.ts';
 import { DOSSIER_MODELES, SIGNATURE_MODELE } from '../../core/modeles.ts';
 import { lireAttestation } from './attestations.ts';
 import { SIGNATURE_CODE } from '../../core/proposition.ts';
-import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
+import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, texteProgramme, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
 import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
 import { ATTESTATIONS } from './vocabulaire-factures.ts';
 
@@ -201,7 +201,7 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     const documents = [{ numero: '#19749', type: 'facture' as const, correction: { societe: 'Institut SAS' } }];
     assert.deepEqual(await preparerEnvoiManuel(d, avec(null), { ...q, documents }), { issue: 'refus', code: 'facture_indisponible', detail: '#19749' });
     assert.deepEqual([d.lignes.length, appels.filter((a) => /\/drafts$/.test(a.url)).length], [0, 0]);
-    assert.equal((await preparerEnvoiManuel(d, avec(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])), { ...q, documents })).issue, 'accepte');
+    assert.equal((await preparerEnvoiManuel(d, avec(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), { ...q, documents })).issue, 'accepte');
     const creation = appels.find((a) => a.init.method === 'POST' && /\/drafts$/.test(a.url))!;
     const brut = Buffer.from((JSON.parse(String(creation.init.body)) as { message: { raw: string } }).message.raw, 'base64url').toString('utf8');
     assert.match(brut, /Content-Type: multipart\/mixed/);
@@ -266,6 +266,31 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     const creation = appels.find((a) => a.init.method === 'POST' && /\/drafts$/.test(a.url))!;
     const brut = Buffer.from((JSON.parse(String(creation.init.body)) as { message: { raw: string } }).message.raw, 'base64url').toString('utf8');
     assert.equal(brut.match(/Content-Disposition: attachment; filename="attestation-[a-z-]+\.pdf"/g)?.length, ATTESTATIONS.length);
+  });
+
+  it('DOCUMENTS-EQUIPE-1228 : chaque refus d\'un fichier a son code, avant toute écriture et sans annuler la réponse automatique ; empreintes écrites avant le brouillon', async () => {
+    const pdf = (n = 20) => { const c = new Uint8Array(n); c.set(Buffer.from('%PDF-1.7')); return c; };
+    const f = (nom: string, contenu = pdf()) => ({ nom, contenu });
+    const avec = (plus: Partial<DepotEnvoiManuel> = {}) => Object.assign(depot({ autoEnAttente: true }), {
+      autoRemplacable: async () => true, annulerAuto: async () => { annulees++; return true; }, piecesPretes: async () => true, documentsEquipe: async () => null as never, lierPieces: async () => true, ...plus,
+    });
+    let annulees = 0;
+    const refuse = async (d: ReturnType<typeof depot>, p: object, code: string) => {
+      simule(routesOk);
+      assert.deepEqual(await preparerEnvoiManuel(d, { ...outilsEnvoiManuelReels(ENV)!, attestationPdf: (c) => lireAttestation(c, DOSSIER_MODELES) }, { ...q, ...p }), { issue: 'refus', code, detail: null });
+      assert.deepEqual([d.lignes.length, annulees, appels.some((a) => /\/drafts$/.test(a.url))], [0, 0, false], code);
+    };
+    await refuse(avec(), { fichiers: [f('a.exe')] }, 'fichier_type_refuse');
+    await refuse(avec(), { fichiers: [f('a.pdf', new Uint8Array())] }, 'fichier_vide');
+    await refuse(avec(), { fichiers: [f('a.pdf', pdf(2_000_001)), f('b.pdf', pdf(2_000_000))] }, 'fichiers_trop_lourds');
+    await refuse(avec(), { fichiers: Array.from({ length: 10 }, (_, i) => f(`${i}.pdf`)), attestations: ['non_reception'] }, 'trop_de_documents');
+    await refuse(avec({ documentsEquipe: async (ids) => ids.map(() => ({ titre: 'x', type: 'application/pdf', contenu: pdf(4_000_000) })) }), { documentsEquipe: [1, 2, 3, 4] }, 'documents_trop_lourds');
+    await refuse(avec(), { documentsEquipe: [1] }, 'document_retire');
+    await refuse(avec({ piecesPretes: async () => { throw new Error('base'); } }), { fichiers: [f('a.pdf')] }, 'fichiers_pas_prets');
+    simule(routesOk);
+    const casse = avec({ lierPieces: async () => { throw new Error('base'); } });
+    assert.deepEqual(await preparerEnvoiManuel(casse, outilsEnvoiManuelReels(ENV), { ...q, fichiers: [f('a.pdf')] }), { issue: 'refus', code: 'fichiers_non_joints', detail: null });
+    assert.deepEqual([casse.lignes[0]!.statut, appels.some((a) => /\/drafts$/.test(a.url))], ['echec', false]);
   });
 
   it('un envoi automatique du fil est planifié, prévu ou d\'issue inconnue : refus reponse_automatique_en_attente, aucun appel Gmail, rien d\'écrit', async () => {
@@ -502,5 +527,16 @@ describe('Server Actions de l\'envoi manuel (garde de source : le fichier a le \
   });
   it('annuler : n\'appelle ni le lancement d\'un passage ni le journal', () => {
     assert.doesNotMatch(corps('annuler'), /lancerPassage|journaliserLancement/);
+  });
+});
+
+describe('texte de la réponse programmée (826, 2026-12-28)', () => {
+  const le = new Date('2026-12-28T09:37:15Z');
+  const m = (minutes: number, texte: string, brouillon = true) => ({ brouillon, texte, date: le.getTime() + minutes * 60_000 });
+  const ancien = m(-310, `${LIGNE_MANUEL}\n\nAncien texte, réponse annulée.`);
+  it('un ancien brouillon annulé n\'est jamais montré à la place : le bon, ou rien', () => {
+    assert.equal(texteProgramme([ancien], le), null, 'lecture de Gmail plus vieille que la réponse');
+    assert.equal(texteProgramme([ancien, m(-0.05, `${LIGNE_MANUEL}\n\nNouveau texte.`)], le), 'Nouveau texte.');
+    assert.equal(texteProgramme([m(0.1, 'Brouillon tapé dans Gmail.'), m(0.1, `${LIGNE_MANUEL}\n\nParti.`, false)], le), null);
   });
 });

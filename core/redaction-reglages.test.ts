@@ -7,7 +7,7 @@ import {
   CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, DEFAUT_APPRIS_MAX, DEFAUT_REDACTION_JOUR, apprisActifsDeValeur,
   apprisMaxDeValeur, redactionEnvoiDeValeur, redactionEnvoiMaxJourDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
 } from './redaction-reglages.ts';
-import { APPRIS_PAR_INTENTION_MAX, DEFAUT_REDACTION_MAX_JOUR, corpsRedaction, redactionEnvoyable } from './redaction.ts';
+import { APPRIS_PAR_INTENTION_MAX, DEFAUT_REDACTION_MAX_JOUR, corpsRedaction, EXCUSE_RETARD, redactionEnvoyable } from './redaction.ts';
 import { SIGNATURE_CODE } from './filtre-texte-ia.ts';
 import { sensDuChangement } from '../store/reglages.ts';
 
@@ -46,6 +46,11 @@ describe('réglages de la voie C', () => {
     assert.equal(corpsRedaction('Bonjour,\n\nSans salutation à variable.', null, null, []), null);
     assert.equal(corpsRedaction(`${G} {adresse}`, null, null, []), null);
     assert.equal(corpsRedaction(`${G} Voir https://exemple.test.`, null, null, []), null, 'filtre de la voie C rejoué');
+    // SPAM-REPOND-1225 : réponse tardive : le code s'excuse une fois, sauf si le texte le fait ; l'état ajouté remplace « nous vérifions l'avancement ».
+    assert.equal(corpsRedaction(G, 'Léa', null, [], null, null, true), `Bonjour Léa,\n\n${EXCUSE_RETARD}\n\nNos formations sont présentées sur notre site.\n\n${SIGNATURE_CODE}`);
+    assert.doesNotMatch(corpsRedaction(`${G} Nous sommes désolés pour l'attente.`, null, null, [], null, null, true)!, /réponse tardive/);
+    assert.equal(corpsRedaction("Bonjour {prenom},\n\nNous vérifions l'avancement de votre commande pour répondre à votre question.", null, null, [], 'Votre colis est livré.', null, true),
+      `Bonjour,\n\n${EXCUSE_RETARD}\n\nVotre colis est livré.\n\n${SIGNATURE_CODE}`);
   });
   it('modèles appris : proposés par défaut (seul « non » les retire) ; 20 par sujet par défaut (5 avant le 2026-11-24), 1 à 20', () => {
     assert.deepEqual([null, 'oui', 'non', 'x'].map(apprisActifsDeValeur), [true, true, false, false]);

@@ -22,7 +22,7 @@ import {
   FORMULES_CLOTURE, LANGUES_COMPRISES, langueDetectee, langueHorsListe, preuveDeLangue, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T9_NUMERO, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule, sujetProduitEcrit, SUJETS_PRODUIT, signalementLu, litigeLu, dommageEcrit,
+  offreDeProduitSeule, offreDeServiceSeule, sujetProduitEcrit, SUJETS_PRODUIT, signalementLu, litigeLu, dommageEcrit,
 } from './route/lexiques.ts';
 import type { Familles, LangueComprise } from './route/lexiques.ts';
 import {
@@ -38,10 +38,12 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { ecritAvantLivraison } from './livraison.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { varianteT4, articleManquantLu, contexteDesPieces, decisionPieceIgnoree, documentSeulementAccompagne, estCodeOuvrablePiece, f3SansClic, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { NON_RETIRE } from './route/non-retire.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -129,22 +131,6 @@ const RETRAIT_EN_DIFFICULTE: readonly RegExp[] = [
   'abholcode*|abholnummer*',
   'kein|keinen code*',
 ].map((m) => motif(m));
-// MODELES-MANQUANTS-1202 (point 2, décision 29) : colis non retiré, revenu ou renvoyé à l'expéditeur (formes repliées : « dépassé » devient « depase »,
-// « d'aller » devient « daler »). Liste fermée, positive : un retrait encore possible, une adresse ou un point relais à changer n'y sont pas.
-const NON_RETIRE: readonly RegExp[] = [
-  'pas retire*',
-  'pas ete retire*',
-  'non retire*',
-  'pas eu le temps de le|la|les recuper*|retir*|chercher',
-  'pas eu le temps daler le|la|les chercher|recuper*',
-  'pas pu daler le|la|les chercher',
-  'retour* a|chez lexpediteur',
-  'retourne* a|chez lexpediteur',
-  'renvoy* a|chez lexpediteur',
-  'delai* de retrait|garde depase*',
-  'delai* depase*',
-].map((m) => motif(m));
-
 // COLIS-IMMOBILE-1223 (Brow.X, commande #19541) : la cliente dit que son colis n'avance plus (formes repliées). Avec cette plainte ET la date du dernier événement lue
 // chez le transporteur, deux jours ouvrés pleins sans mouvement suffisent ; sans elle, le délai de la ligne C (IMMOBILE_N_JO, strictement dépassé) ne change pas.
 const COLIS_BLOQUE_DIT: readonly RegExp[] = [
@@ -629,6 +615,8 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
 // ni mot de demande, de manque ou de problème, en MERCI_MOTS_MAX mots au plus. Un doute : l'équipe, comme avant.
 const MERCI_MOTS_MAX = 60;
 // Lu sur le texte replié (plier), où une lettre doublée est réduite (« attends » : « atends », « attente » : « atente »).
+// « Merci aucun problème, je reviens vers vous » (926, 2026-12-28) : la formule dit que tout va bien, le mot « problème » n'y signale rien.
+const TOUT_VA_BIEN = /\b(?:aucun|pas de|sans)\s+(?:probl[èe]mes?|soucis?)\b/giu;
 const RESTE_A_FAIRE = /\b(?:mais|toujours|pas|jamais|rien|encore|atend\w*|atente|faut|faudrait|besoin|pouvez|pouriez|peux|pourais|voudrais|veux|aimerais|manque\w*|probleme\w*|soucis?|sinon|je souhait\w*|merci d(?:e|) (?!votre|vos|m avoir|nous avoir))\b/;
 // Merci seul en anglais ou en espagnol (503 : « Hi X, Thanks for the quick update regards Y », que A lisait comme une question de suivi) : la phrase
 // entière, un nom au plus après la salutation et après la formule de fin. Un mot libre reste un mot non compris (« parcel lost, thanks ») : A ou B doit
@@ -640,18 +628,34 @@ const merciEtranger = (corps: string): boolean => {
   return MERCI_ETRANGER.test(t) && !DEMANDE_ETRANGERE.test(t);
 };
 export const MOTIF_MERCI = 'remerciement_apres_reponse';
+// REFUS-POLI-1231 (demande 930) : l'équipe a répondu à une proposition (partenariat, collaboration), elle remercie et la décline : rien à répondre. Échec fermé : A et B hors du SAV, un
+// remerciement ET un refus écrits, aucune condition, contre-proposition, commande ni demande. « Pas intéressée par l'avoir, je veux un remboursement » reste à l'équipe.
+const REFUS_POLI = /\b(?:(?:pas|plus) (?:du tout )?interes\w*|ne done(?:rons|rai) pas suite|(?:decline|declinons|decliner)|not interested)\b/;
+const APRES_UN_REFUS = /\b(?:mais|par contre|en revanche|cependant|toutefois|sauf|sinon|plutot|si vous|pouvez|pourriez|pouriez|peux|voudrais|voudrions|veux|voulons|aimerais|aimerions|souhaite(?:rais|rions)|besoin|faut|tarif\w*|prix|codes?|promo\w*|remises?|reduction\w*|convien\w*|manque\w*|probleme\w*|soucis?|atend\w*|atente|rembours\w*|com?mande?\w*|colis|livr\w*|factur\w*|avoir un|echang\w*|renvo\w*|suprim\w*|donees|desinscri\w*|but|however|instead|please|order|refund)\b/;
+const REFUS_MOTS_MAX = 90;
+function refusPoli(e: Pick<Entree, 'messages' | 'A' | 'B'>): boolean {
+  const horsSav = (c: Entree['A']): boolean => c !== null && (c.intention === 'hors_perimetre' || c.intention === 'sans_demande') && c.signaux.length === 0 && c.intentionSeconde == null && c.instructionDetectee !== true;
+  if (!horsSav(e.A) || !horsSav(e.B)) return false;
+  const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n').replace(/<?https?:\/\/\S+/g, ' '); // un « ? » d'adresse web (signature) n'est pas une question
+  if (/\?/.test(corps) || compterMots(corps) > REFUS_MOTS_MAX || e.messages.some((m) => plier(texteSousCitation(m.texte)) !== '')) return false;
+  const t = plier(corps.replace(/['’]/g, ' ')).replace(/\s+/g, ' ');
+  const L = lire(corps);
+  return REFUS_POLI.test(t) && /\b(?:merci|remerci\w*|thank\w*)\b/.test(t) && !APRES_UN_REFUS.test(t) && !L.remboursement && L.signaux.size === 0;
+}
 export function merciApresReponse(e: Pick<Entree, 'messages' | 'imagesEnLigneKo' | 'piecesJointes' | 'texteMasque' | 'A' | 'B'>): boolean {
   if (e.messages.length === 0 || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO) || e.texteMasque.trim() !== '') return false;
   const unAvis = e.A?.intention === 'sans_demande' || e.B?.intention === 'sans_demande';
   if (e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes })
     || (unAvis && !m.texte.includes('?') && plier(texteSousCitation(m.texte)) === '' && merciEtranger(stripQuoted(m.texte))))) return true;
+  if (refusPoli(e)) return true;
   if (e.A?.intention !== 'sans_demande' || e.B?.intention !== 'sans_demande') return false;
   if ([e.A, e.B].some((c) => c.signaux.length > 0 || c.intentionSeconde != null || c.instructionDetectee === true)) return false;
   const corps = e.messages.map((m) => stripQuoted(m.texte)).join('\n');
   if (compterMots(corps) > MERCI_MOTS_MAX || e.messages.some((m) => plier(texteSousCitation(m.texte)) !== '')) return false;
-  const L = lire(corps);
+  const sansFormule = corps.replace(TOUT_VA_BIEN, ' ');
+  const L = lire(sansFormule);
   return !L.remboursement && L.signaux.size === 0 && !Object.entries(L.familles).some(([nom, present]) => present && nom !== 'livre')
-    && !RESTE_A_FAIRE.test(plier(corps.replace(/['’]/g, ' ')));
+    && !RESTE_A_FAIRE.test(plier(sansFormule.replace(/['’]/g, ' ')));
 }
 
 // Interrupteur marche/arrêt par flux (Simon, 2026-11-22) : appliqué à toute sortie du routeur, en un seul point (core/flux.ts couperFlux).
@@ -1045,6 +1049,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
     }
     // Garde de TOUTES les sorties du chemin texte (exception, clos, aucuneAction, envois, T9…) : le test porte sur la route du texte, jamais sur
     // routeAujourdhui (sinon une clôture « Merci » + photo passerait). Placée avant la garde de lecture : un seul motif final.
+    // DEMARCHAGE-PRODUIT-1231 (993) : la photo d'un fournisseur ne rend pas son offre à l'équipe ; le texte a passé toutes les gardes de `demarchage_sans_reponse` et rien ne part.
+    if (pieceInattendue && p.motif === 'demarchage_sans_reponse' && offreDeProduitSeule(e.messages.map((m) => m.texte).join('\n'))) pieceInattendue = false;
     if (pieceInattendue && diagPiece !== null) {
       pieceInattendue = false;
       pointRelaisAGarder = false;
@@ -1953,7 +1959,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (
     (intention === 'hors_perimetre' || intention === 'autre_sav') && e.expediteur.authentifie && !e.expediteur.replyToDifferent && !citationPresente && !aPiece &&
     numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 && e.numerosConnusBase.length === 0 && !livreNonRecu &&
-    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18)
+    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18) && !offreDeProduitSeule(texteT18)
   ) {
     const filNeuf = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
     const deja = e.fil.modeleDejaEnvoye;
@@ -1962,8 +1968,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // lecturePartenariat) : partenariat porteur (l'équipe, signalé), distribution (jamais T161 : l'exception d'avant, où le moteur choisit T69 ou T70),
     // débutante (T160). Un professionnel qui écrit en anglais pour des prix ou un compte de gros : T161 (familleProAnglaise, vocabulaire fermé).
     const pro = langue === 'fr' ? lecturePartenariat(texteFaq) : null;
-    const famille = pro === 'debutante' ? 'ambassadrice' : pro !== null ? null
+    const familleLue = pro === 'debutante' ? 'ambassadrice' : pro !== null ? null
       : langue === 'fr' ? familleNegociation(texteFaq, nomsAdmis()) : langue === 'en' ? familleProAnglaise(texteFaq, nomsAdmis()) : null;
+    // CODE-PARTENARIAT-1228 (demande 948) : « un code promo à partager à ma communauté » dans une proposition de partenariat, ou d'une cliente qui a déjà commandé, n'est pas le
+    // code de première commande (T162) : l'exception d'avant, avec sa réponse préparée.
+    const famille = familleLue === 'code_premiere_commande' && (partenariatEcrit(texteFaq) || clienteACommandeAvantLeMessage()) ? null : familleLue;
     // Le geste commercial est lu « remboursement » par le lexique de l'argent : seul le reste du texte compte pour les familles et la demande d'argent.
     const reste = famille === 'geste_commercial' ? sansGesteCommercial(texteFaq) : texteFaq;
     const sansAutreDemande = famille === 'geste_commercial'
@@ -2059,7 +2068,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // message, sans aucun n° (fort, faible, non ancré ou de la base), sans commande de l'expéditrice avant le message, sans famille, signal, sous-type ni
   // urgence, expéditeur authentifié : aucune réponse, rien pour l'équipe. Tout autre cas : la suite d'avant (T18, son exception demarchage_commercial).
   if (
-    intention === 'hors_perimetre' && offreDeServiceSeule(texteT18) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
+    intention === 'hors_perimetre' && (offreDeServiceSeule(texteT18) || offreDeProduitSeule(texteT18)) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
     nonAncres.length === 0 && e.numerosConnusBase.length === 0 && famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 &&
     sousType === null && e.expediteur.authentifie && !e.expediteur.replyToDifferent && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 &&
     e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification) && !clienteACommandeAvantLeMessage() && !urgenceR9(false)
@@ -2590,6 +2599,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
         // reste validé par une personne, H13).
         if (cmd.etatsColis.length < 1 || !cmd.etatsColis.every((c) => c === 90) || cmd.carrierCode === null || !CARRIER_CONNU.test(cmd.carrierCode))
           return exception('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90');
+        // LIVREE-APRES-1225 (dossier 868) : elle a écrit avant la livraison : l'attestation de non-réception n'a plus d'objet, la voie C donne l'état d'aujourd'hui.
+        if (ecritAvantLivraison(e, cmd)) return exception('livree_apres_message', '§3.1 livré non reçu 90, message antérieur à la livraison (LIVREE-APRES-1225)');
         return avecEnvoi({
           route: 'flux_4',
           codeMessage: 'T7',
@@ -2649,11 +2660,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // fiche des photos (P3b, une personne juge, G4) : aucune photo n'est jugée ici, le manque vient des lignes. La sortie n'a pas de code : T64 part après le renvoi.
       if (e.contexte.renvoiSurManque === true && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && premiereVoie(cmd) && !numeroFaible && manqueRenvoyable(cmd, e.messages[0]?.recuLe ?? null) && !renvoiContredit(texteLu))
         return fin({ route: 'flux_3', motif: 'article_manquant_renvoi', regle: 'T64, registre e-mail 10', actions: [] });
+      // PRODUIT-MANQUANT-1228 : le texte de Brow.X pour un article manquant (T200) part à la place de T4 ; délai de 7 jours passé : non écrit.
+      const variante = varianteT4(articleManquantLu(e), cmd);
       return avecEnvoi({
         route: 'flux_3',
         codeMessage: 'T4',
         motif: 'erreur_preparation_justificatifs',
         regle: '§3.1 erreur de préparation 90, T4',
+        ...(variante === undefined ? {} : { variante }),
         prenom,
       });
     }

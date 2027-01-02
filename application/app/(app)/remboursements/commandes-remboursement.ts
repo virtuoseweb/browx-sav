@@ -21,7 +21,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
-import { motifRefus } from '../../../../core/remboursement.ts';
+import { motifRefus, sommeContredite } from '../../../../core/remboursement.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
 import { annulationFaiteDeFiche } from '../../../../store/gestes.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
@@ -82,6 +82,9 @@ async function sommeRelue(id: number): Promise<number | null> {
 // de suite (rembourser, relire, puis envoyer). Réponse refusée (conversation changée, Gmail muet…) : le remboursement reste validé, l'écran dit d'écrire à la cliente.
 async function valider(f: FormData, id: number, auteur: string): Promise<IssueGeste | string> {
   const { db } = base();
+  // Avant tout : un e-mail qui annonce une autre somme n'est jamais préparé, et rien n'est remboursé.
+  const montant = champ(f, 'prevenir') === 'oui' ? (await lireFiche(db, id))?.montantProposeCentimes ?? null : null;
+  if (montant !== null && sommeContredite(champ(f, 'reponse_texte'), montant)) return 'somme_contredite';
   const relu = await sommeRelue(id);
   const r = await validerFiche(db, { id, auteur, le: new Date(), relu });
   if (!r.ok) return r;

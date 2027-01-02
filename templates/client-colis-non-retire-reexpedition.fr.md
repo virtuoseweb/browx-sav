@@ -35,7 +35,7 @@ Tarifs de réexpédition 5,99 € (point relais) et 7,99 € (domicile) : décis
 
 ## Statut
 
-Ombre seule : route du jour toujours l'exception (`core/route/types.ts` MODELES_OMBRE_SEULE), aucun réglage d'envoi ouvert. Signature G2.
+Par le routeur, ombre seule : route du jour toujours l'exception (`core/route/types.ts` MODELES_OMBRE_SEULE). Depuis le 2026-12-28 (`COLIS-NON-RETIRE-1228`), ce texte part aussi seul, sous `redaction_envoi`, quand le relevé des retours prouve un colis non retiré encore en route (`core/colis-non-retire.ts`). Signature G2.
 Action T181 (`core/route.ts`) : un retour Futurlog est annoncé pour la commande (GetReturns relevé, `retours_futurlog`, lu par le passage), le message dit un colis non retiré ou renvoyé à l'expéditeur (lexique fermé `NON_RETIRE`), intention de suivi, de point relais ou de non-réception lue par A et B, premier message du fil, identité par la voie 1, 2 ou 3, ni remboursement, ni retour Shopify, ni article remboursé, aucune demande d'argent écrite, aucun signalement ni urgence. Sinon la sortie d'avant.
 Suite : la réponse de la cliente (son choix) va à l'équipe, qui fait la réexpédition et envoie la facture de réacheminement (décisions 29 et 39). Ce modèle remplace pour ce cas `client-colis-non-retire.fr.md` (sans code) et ne touche pas T55 (réexpédition ou remboursement, `inactif_champ_non_lu`).
 État après envoi : `attente_choix`, attente de la cliente.

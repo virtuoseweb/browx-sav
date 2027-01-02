@@ -101,10 +101,14 @@ export async function demandeOuverte(db: Pick<Db, 'select'>, commande: string, m
   return (await db.select({ id: dossiers.id }).from(dossiers).where(and(eq(dossiers.commande, commande), sql`not ${closEnSql(maintenant)}`)).limit(1)).length > 0;
 }
 
-// REMBOURSER-ET-PREVENIR-1225 : ce remboursement (même commande, même somme relue) est déjà annoncé par la réponse vue au clic « Je valide », partie ou sur le départ : un seul e-mail.
-export async function remboursementAnnonce(db: Pick<Db, 'execute'>, commande: string, centimes: number): Promise<boolean> {
+// REMBOURSER-ET-PREVENIR-1225 : ce remboursement (même commande, même somme) est déjà annoncé par la réponse vue au clic « Je valide », partie ou sur le départ : un seul e-mail. Fiche pas
+// encore relue (à faire dans Shopify, en cours, issue inconnue) : la somme validée fait foi. Une réponse d'un remboursement plus ancien ne tait pas celui-ci.
+export const ANNONCE_JOURS = 4; // un envoi en attente périme à 3 jours (jobs/actions.ts ENVOI_PERIME_JOURS)
+export async function remboursementAnnonce(db: Pick<Db, 'execute'>, commande: string, centimes: number, le: Date): Promise<boolean> {
+  const depuis = new Date(le.getTime() - ANNONCE_JOURS * 86_400_000).toISOString();
   const l = await db.execute(sql`select 1 from "fiches_remboursement" f join "envois_manuels_remboursement" l on l."fiche_id" = f."id" join "envois_manuels" m on m."id" = l."envoi_manuel_id"
-    where f."commande" = ${commande} and f."difference_relue_centimes" = ${centimes} and m."statut" in ('planifie', 'prevu', 'envoye', 'ambigu') limit 1`);
+    where f."commande" = ${commande} and m."cree_le" >= ${depuis}::timestamptz
+      and (f."difference_relue_centimes" = ${centimes} or (f."etat" in ('a_faire_shopify', 'rembourse_en_cours', 'ambigu') and f."montant_propose_centimes" = ${centimes})) and m."statut" in ('planifie', 'prevu', 'envoye', 'ambigu') limit 1`);
   return (l as unknown as unknown[]).length > 0;
 }
 

@@ -3,11 +3,12 @@
 // fiches de remboursement (<details>).
 import Link from 'next/link';
 import { Marqueur, dateParis } from '../lib/affichage.tsx';
-import { adresseFicheProduit, articlesDuRetour, lectureAncienne, pastilleStock } from '../lib/logistique.ts';
+import { adresseFicheProduit, lectureAncienne, pastilleStock } from '../lib/logistique.ts';
 import type { RetourEcran, StockLu } from '../lib/logistique.ts';
 import { texteSurPourEquipe } from '../lib/mots-equipe.ts';
 import { COLIS_REVENUS, LECTURE, STOCKS } from '../lib/vocabulaire-logistique.ts';
 import { LienCommande } from './crm.tsx';
+import { DetailRetour } from './detail-retour.tsx';
 import { MarqueurRetour } from './marqueur-retour.tsx';
 
 const nombre = (n: number | null): string => (n === null ? STOCKS.inconnu : n.toLocaleString('fr-FR'));
@@ -96,7 +97,7 @@ export interface RetourAffiche extends RetourEcran { transporteur: string | null
 
 const jour = (d: Date): string => dateParis(d).slice(0, 10);
 
-export function TableauRetours({ lignes }: { lignes: readonly RetourAffiche[] }) {
+export function TableauRetours({ lignes, titres = new Map() }: { lignes: readonly RetourAffiche[]; titres?: ReadonlyMap<string, string> }) {
   return (
     <div className="tableau-cadre">
       <table className="empilable lg-tableau" aria-label={COLIS_REVENUS.titre}>
@@ -113,9 +114,7 @@ export function TableauRetours({ lignes }: { lignes: readonly RetourAffiche[] })
           </tr>
         </thead>
         <tbody>
-          {lignes.map((r) => {
-            const a = articlesDuRetour(r.lignes);
-            return (
+          {lignes.map((r) => (
               <tr key={`${r.commande}|${r.annonceLe.toISOString()}`} data-retour={r.commande}>
                 <td data-libelle={COLIS_REVENUS.colonnes.commande}><LienCommande numero={r.commande} className="code" /></td>
                 <td data-libelle={COLIS_REVENUS.colonnes.etat}><MarqueurRetour code={r.etatCode} /></td>
@@ -123,11 +122,10 @@ export function TableauRetours({ lignes }: { lignes: readonly RetourAffiche[] })
                 <td data-libelle={COLIS_REVENUS.colonnes.revenu}>{r.revenuLe === null ? <span className="vide">{COLIS_REVENUS.pasEncore}</span> : jour(r.revenuLe)}</td>
                 <td data-libelle={COLIS_REVENUS.colonnes.transporteur}>{r.transporteur === null ? <span className="vide">{COLIS_REVENUS.transporteurInconnu}</span> : texteSurPourEquipe(r.transporteur, COLIS_REVENUS.transporteurInconnu)}</td>
                 <td data-libelle={COLIS_REVENUS.colonnes.suivi}>{r.numeroSuivi === null ? <span className="vide">{COLIS_REVENUS.pasEncore}</span> : <span className="code">{r.numeroSuivi}</span>}</td>
-                <td data-libelle={COLIS_REVENUS.colonnes.articles} data-articles={`${a.revenus ?? ''}/${a.abimes ?? ''}`}>{COLIS_REVENUS.articles(a.revenus, a.abimes)}</td>
+                <td data-libelle={COLIS_REVENUS.colonnes.articles}><DetailRetour retour={r} titres={titres} /></td>
                 <td data-libelle={COLIS_REVENUS.colonnes.demande} className="lg-facultatif">{r.demande === null ? <span className="vide">{COLIS_REVENUS.aucuneDemande}</span> : <Link href={`/dossiers/${r.demande}`}>{COLIS_REVENUS.voirDemande}</Link>}</td>
               </tr>
-            );
-          })}
+          ))}
         </tbody>
       </table>
     </div>
