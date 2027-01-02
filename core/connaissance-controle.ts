@@ -148,6 +148,9 @@ export function sansTitresProduits(texte: string, mots: ReadonlySet<string>): st
     ? suite.toLowerCase() : suite));
 }
 
+// Une ligne que `controlerInformation` refuserait (téléphone, arobase…) est laissée de côté par la fiche, qui reste écrivable (core/connaissance-fiche.ts).
+export const ligneEcrivable = (ligne: string): boolean => !/@/.test(ligne) && donneesPersonnelles(ligne).length === 0;
+
 // Contrôles refaits côté serveur à chaque écriture (§3.4) ; liste vide : écrivable. Seuls des codes : aucun texte n'est journalisé.
 // `motsProduits` : mots des titres des fiches de la boutique (motsDeTitres), les mêmes pour la recherche (core/connaissance-recherche.ts) et le magasin.
 export function controlerInformation(origine: OrigineInformation, question: string, reponse: string, sources: readonly Source[], sujet = 'x',
