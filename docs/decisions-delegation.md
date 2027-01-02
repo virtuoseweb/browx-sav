@@ -2000,6 +2000,7 @@ Simon : « j'ai l'impression que les pièces ne sont pas lues ou contrôlées pa
   numéro.
 - **Montré** : sous chaque pièce de la conversation, dans le choix des pièces pour Futurlog et sur la carte « À confirmer ». Une vidéo, une photo HEIC ou de plus de 5 Mo dit pourquoi elle n'est pas lue. L'avis ne décide rien : le routeur
   ne le lit pas.
+- **Accord** : Brow.X accepte la lecture de toutes les photos et de tous les PDF reçus, demandés ou non (accord de Brow.X, déclaré reçu par Simon le 2027-01-02, pièce hors dépôt) ; `docs/rgpd/` à jour.
 
 ## Toutes les étiquettes d'une demande (`ETIQUETTES-1225`, 2026-12-25)
 
