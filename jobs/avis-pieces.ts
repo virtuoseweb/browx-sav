@@ -10,6 +10,7 @@ import type { DescriptionPiece } from '../core/route/pieces.ts';
 import { enregistrerAppel, lireCouts } from '../store/appels-ia.ts';
 import { cleAvis, garderAvis, lireAvis } from '../store/avis-pieces.ts';
 import type { Db } from '../store/db.ts';
+import { lecturePiecesOuverte } from '../store/modeles.ts';
 import { lireFilsGardes } from '../store/fils-gardes.ts';
 import { estAdresseBrowX } from './entree.ts';
 
@@ -33,6 +34,7 @@ export function piecesALire(fil: Pick<FilGmail, 'messages'>, boite: string): Des
 
 export async function donnerAvisPieces(db: Db, s: SourcesAvis, lus: readonly FilGmail[] = [], maintenant = new Date(), max = AVIS_MAX_PAR_COLLECTE): Promise<{ lues: number; echecs: number }> {
   const bilan = { lues: 0, echecs: 0 };
+  if (!await lecturePiecesOuverte(db)) return bilan; // « Lecture des pièces » coupée dans Réglages : aucune pièce n'est ouverte ici non plus
   if ((await lireCouts(db, maintenant)).etat === 'atteint') return bilan; // plafond de dépense IA
   const depuis = new Date(maintenant.getTime() - AVIS_JOURS * 86_400_000).toISOString();
   const ids = [...await db.execute<{ id: string }>(sql`select g.fil_id as id from fils_gardes g where g.dernier_message_le > ${depuis}::timestamptz

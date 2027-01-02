@@ -1995,7 +1995,7 @@ Simon : « j'ai l'impression que les pièces ne sont pas lues ou contrôlées pa
 - **Constat** : le passage lisait une pièce seulement si le routeur la demandait, s'arrêtait à la première qu'il ne savait pas ouvrir, et ne gardait ni ne montrait rien. Sur 30 jours, 160 messages de clientes ou de partenaires
   portent des pièces : 176 lisibles, 77 fichiers Excel ou Word, 10 vidéos, 3 de plus de 5 Mo, 2 HEIC. Aucune image entre 5 et 7,4 Mo : relever la limite de taille n'aiderait pas.
 - **Lecture** : après chaque passage, la collecte lit chaque photo ou PDF lisible d'une demande qui n'a pas encore d'avis (30 jours, 25 au plus par collecte, plafond de dépense respecté), même modèle et même consigne neutre
-  qu'avant. Un avis vient aussi de la lecture faite pendant le passage réel, plus précise (n° et prénom attendus) ; jamais d'une ombre ni d'un rejeu.
+  qu'avant. « Lecture des pièces » coupée dans Réglages : rien n'est lu. Un avis vient aussi de la lecture faite pendant le passage réel, plus précise (n° et prénom attendus) ; jamais d'une ombre ni d'un rejeu.
 - **Gardé** : des codes fermés seulement (type, défaut, étiquette, attestation remplie, signée, datée, n° et nom concordants) ou la raison de l'échec, 30 jours, dans `lectures_gardees`. Jamais le contenu, le nom du fichier, un nom ni un
   numéro.
 - **Montré** : sous chaque pièce de la conversation, dans le choix des pièces pour Futurlog et sur la carte « À confirmer ». Une vidéo, une photo HEIC ou de plus de 5 Mo dit pourquoi elle n'est pas lue. L'avis ne décide rien : le routeur

@@ -90,8 +90,8 @@ set -u
 # SUIVI-RECONNU-1230 : jobs/parcours/redaction-envoi.test.ts 82 (+2) ; MIN_TOTAL 2813 + 2 = 2815.
 # LANGUE-CLIENTE-1230 : jobs/parcours/redaction-envoi.test.ts 89 (+7 mesurés, dont 6 parcours de traduction), store/traductions.test.ts 4 (+1) ; MIN_TOTAL 2815 + 8 = 2823.
 # SUIVI-CONTREDIT-1230 : jobs/parcours/redaction-envoi.test.ts 90 (+1) ; MIN_TOTAL 2823 + 1 = 2824.
-# AVIS-PIECES-1225 : fichier neuf jobs/avis-pieces.test.ts 4 ; MIN_TOTAL 2824 + 4 = 2828.
-MIN_TOTAL=2828
+# AVIS-PIECES-1225 : fichier neuf jobs/avis-pieces.test.ts 5 ; MIN_TOTAL 2824 + 5 = 2829.
+MIN_TOTAL=2829
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -99,7 +99,7 @@ plancher_de() {
     application/lib/agent-sav.spec.ts) echo 57 ;;
     application/lib/suivi-base.spec.ts) echo 5 ;;
     store/fils-gardes.test.ts) echo 9 ;;
-    jobs/avis-pieces.test.ts) echo 4 ;; # AVIS-PIECES-1225
+    jobs/avis-pieces.test.ts) echo 5 ;; # AVIS-PIECES-1225
     store/lectures-gardees.test.ts) echo 3 ;;
     store/regler-demandes.test.ts) echo 4 ;;
     store/relance-portail.test.ts) echo 2 ;; # RELANCE-PORTAIL-1225

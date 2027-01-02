@@ -70,6 +70,14 @@ describe('avis donnés par la collecte, sur base jetable', { skip: URL_BASE ? fa
     await base.sql`truncate dossiers_fils cascade`;
     assert.deepEqual(await donnerAvisPieces(base.db, sources(), [FIL], LE), { lues: 0, echecs: 0 });
   });
+  it('« Lecture des pièces » coupée dans Réglages : aucune pièce ouverte, rien en base ; rouverte, la lecture reprend', async () => {
+    await base.sql`insert into parametres (cle, valeur) values ('lecture_pieces_active', 'non') on conflict (cle) do update set valeur = 'non'`;
+    try {
+      assert.deepEqual(await donnerAvisPieces(base.db, sources(), [FIL], LE), { lues: 0, echecs: 0 });
+      assert.deepEqual([lus, (await lireAvis(base.db, refs)).size], [[], 0]);
+    } finally { await base.sql`delete from parametres where cle = 'lecture_pieces_active'`; }
+    assert.equal((await donnerAvisPieces(base.db, sources(), [FIL], LE)).lues, 2);
+  });
   it('panne passagère : rien n’est gardé, reprise à la collecte suivante ; contenu d’un autre format : la raison est gardée', async () => {
     reponse = () => { throw new Anthropic.APIConnectionError({ message: 'coupure' }); };
     assert.deepEqual(await donnerAvisPieces(base.db, sources(), [], LE), { lues: 0, echecs: 2 });
