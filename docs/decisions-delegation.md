@@ -2499,4 +2499,5 @@ Une cliente demande les temps de pose de la gamme qu'elle utilise. Ils sont publ
   ses contrôles habituels (valeur présente dans la fiche citée). Les fiches Early Step 1 et 2 sont marquées « santé » : elles restent à l'équipe, sauf étiquette « service ».
 - **Effets du premier relevé** : 17 fiches deviennent « santé » parce que leur utilisation parle de peau ou d'irritation, donc ne servent plus à une réponse seule ; 5 fiches vérifiées repassent « À vérifier ».
 - **Relevé à lancer à la main** (« Base de connaissance », GitHub Actions) : le seul, le 2026-11-23, s'est arrêté à 10 minutes ; délai porté à 30. Tant qu'il n'est pas relancé, aucune fiche ne change.
-- Mesure (vrai modèle, lecture seule, fiches complétées en mémoire) : 1001, temps de pose exacts 4 fois sur 4 ; avant, aucun.
+- Mesure (vrai modèle, lecture seule, fiches complétées en mémoire) : 1001, temps de pose exacts 6 fois sur 6 ; avant, aucun. Une première consigne demandait de dire ce qui différait de la fiche : 2 brouillons sur 4
+  jugeaient « trop long » un temps permis. Le brouillon donne les valeurs, l'équipe compare.
